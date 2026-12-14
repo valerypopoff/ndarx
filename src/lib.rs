@@ -80,6 +80,17 @@ pub fn benchmark_data_placement(
     })
 }
 
+#[cfg(feature = "allocation-trace")]
+#[napi(js_name = "__ndarxCopyTrace")]
+pub fn copy_trace(finish: bool) -> String {
+    if finish {
+        ndarx_core::allocation_trace::finish()
+    } else {
+        ndarx_core::allocation_trace::record("boundary", 0, 0);
+        String::new()
+    }
+}
+
 /// Local-only owner counters. Absent from ordinary builds and the public facade.
 #[cfg(feature = "benchmark-diagnostics")]
 #[napi(js_name = "__ndarxNativeMemorySnapshot")]

@@ -166,7 +166,11 @@ if (mode === 'ledger-worker') {
   console.log(JSON.stringify({ mode, samples }));
 } else if (mode === 'composition' || mode === 'composition-marking' || mode === 'copy-burst') {
   assert.equal(typeof globalThis.gc, 'undefined', 'composed pressure must not force GC');
-  const traceBatch = process.argv[3] === '--ledger';
+  const traceCopies = process.argv[3] === '--trace-copies';
+  const traceBatch = traceCopies || process.argv[3] === '--ledger';
+  const reportTrace = () => {
+    if (traceCopies) console.log(JSON.stringify({ events: diagnostic.__ndarxCopyTrace(true) }));
+  };
   const diagnostic = traceBatch ? require(join(packageRoot, 'index.js')) : undefined;
   const copyBurst = mode === 'copy-burst';
   if (copyBurst || mode === 'composition-marking') {
@@ -205,6 +209,7 @@ if (mode === 'ledger-worker') {
   const samples = [];
   const checkMemory = (ok, message) => {
     if (!ok) {
+      reportTrace();
       assert.fail(`${message}\n${JSON.stringify({
         mode, node: process.version, v8: process.versions.v8,
         platform: process.platform, arch: process.arch,
@@ -217,10 +222,12 @@ if (mode === 'ledger-worker') {
     batch();
     await turn(); await turn(); await turn();
     samples.push(process.memoryUsage());
+    if (traceCopies) diagnostic.__ndarxCopyTrace(false);
     if (traceBatch) samples.at(-1).ledger = readNativeMemorySnapshot(diagnostic);
     checkMemory(samples.at(-1).rss < 768 * MIB, 'composed allocation RSS reached 768 MiB');
   }
   checkMemory(samples.at(-1).rss - samples[2].rss < 128 * MIB, 'composed allocation retains old batches');
+  reportTrace();
   console.log(JSON.stringify({ mode, samples }));
 } else if (soakParent) {
   assert.equal(typeof globalThis.gc, gcControlParent ? 'function' : 'undefined', 'invalid soak GC policy');

@@ -20,6 +20,7 @@ half = { version = "2", features = ["num-traits"] }
 bytemuck = { version = "1", features = ["derive"] }
 
 [features]
+allocation-trace = ["benchmark-diagnostics", "ndarx-core/allocation-trace"]
 default = ["parallel", "faer-matmul"]
 parallel = ["ndarx-core/parallel"]
 openblas = ["ndarx-core/openblas"]

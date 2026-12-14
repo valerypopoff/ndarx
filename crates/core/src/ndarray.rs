@@ -606,8 +606,15 @@ impl NdArray {
         let itemsize = dtype.itemsize();
         let nbytes = checked_allocation_nbytes(shape, itemsize, "array")?;
         let buffer = if dtype == DType::Float64 {
+            #[cfg(feature = "allocation-trace")]
+            crate::allocation_trace::record("import", 0, nbytes);
             let mut buf = try_take_byte_buffer("array", nbytes)?;
+            #[cfg(feature = "allocation-trace")]
+            crate::allocation_trace::record("reserve", buf.as_ptr() as usize, nbytes);
             buf.extend_from_slice(bytemuck::cast_slice::<f64, u8>(data));
+            #[cfg(feature = "allocation-trace")]
+            crate::allocation_trace::record("filled", buf.as_ptr() as usize, nbytes);
+
             buf
         } else {
             let mut buf = try_take_byte_buffer("array", nbytes)?;
@@ -3047,7 +3054,12 @@ impl NdArray {
     /// Deep copy in logical C order. Binding callers must propagate allocation errors.
     pub fn try_copy(&self) -> NdarxResult<Self> {
         let nbytes = checked_allocation_nbytes(&self.shape, self.dtype.itemsize(), "copy")?;
+        #[cfg(feature = "allocation-trace")]
+        crate::allocation_trace::record("copy", 0, nbytes);
         let mut buffer = try_vec_with_capacity::<u8>(nbytes, "copy")?;
+        #[cfg(feature = "allocation-trace")]
+        crate::allocation_trace::record("reserve", buffer.as_ptr() as usize, nbytes);
+
         if nbytes != 0 {
             if self.is_c_contiguous() {
                 let source = self.read_buffer();
@@ -3057,6 +3069,8 @@ impl NdArray {
                 self.copy_strided_to_c_contiguous(&mut buffer);
             }
         }
+        #[cfg(feature = "allocation-trace")]
+        crate::allocation_trace::record("filled", buffer.as_ptr() as usize, nbytes);
         Self::try_from_contiguous_output(buffer, self.shape.clone(), self.dtype)
     }
 
@@ -3072,7 +3086,13 @@ impl Drop for NdArray {
         // The last surviving handle is not necessarily the original owner.
         if let Some(shared) = Arc::get_mut(&mut self.buffer) {
             if let Some(bytes) = shared.take_pool_bytes() {
+                #[cfg(feature = "allocation-trace")]
+                let (ptr, cap) = (bytes.as_ptr() as usize, bytes.capacity());
+                #[cfg(feature = "allocation-trace")]
+                crate::allocation_trace::record("drop", ptr, cap);
                 crate::pool::return_buffer(bytes);
+                #[cfg(feature = "allocation-trace")]
+                crate::allocation_trace::record("freed", ptr, cap);
             }
         }
     }

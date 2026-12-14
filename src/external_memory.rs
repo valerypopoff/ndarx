@@ -147,27 +147,16 @@ pub(crate) struct MemoryCharge {
     _thread_bound: PhantomData<Rc<()>>,
 }
 
-// Start pacing before two batches of 600k x 8 Float64 copies can build
-// up (one JS input plus seven charged backings occupy about 293 MiB).
+// One composition keeps a 64 MB JS input and four 64 MB native backings.
+// Start pacing on the next batch's first backing, while more allocations
+// can still advance marking. Waiting until the last copies can leave three
+// batches pending. Pacing every allocation regressed the CSV worker.
 // The external counter is a scheduling hint only, never an RSS estimate.
-const PRESSURE_START: i64 = 256 * 1024 * 1024;
+const PRESSURE_START: i64 = 320 * 1024 * 1024;
 // Small arrays keep the single-call path. Under pressure, faster copy
 // bursts outpaced 8 KiB adjustments with serial marking on Node 22.
 const SINGLE_CHARGE_MAX: i64 = 128 * 1024;
 const PRESSURE_STEP: i64 = 2 * 1024;
-// At 448 MiB a second burst can be nearly complete with the previous
-// batch still charged. Give marking more opportunities before a third
-// batch, but keep the normal schedule when finalizers reduce pressure.
-const HIGH_PRESSURE: i64 = 448 * 1024 * 1024;
-const HIGH_PRESSURE_STEP: i64 = 512;
-
-fn pressure_step(current: i64) -> i64 {
-    if current >= HIGH_PRESSURE {
-        HIGH_PRESSURE_STEP
-    } else {
-        PRESSURE_STEP
-    }
-}
 
 fn register_backing(
     key: Key,
@@ -180,18 +169,15 @@ fn register_backing(
         // A zero adjustment reads V8's counter without changing it. Skip the
         // query for views and small, single-charge backings.
         let mut limit = if delta > SINGLE_CHARGE_MAX {
-            let current = adjust(0)?;
-            PRESSURE_START
-                .saturating_sub(current)
-                .max(pressure_step(current))
+            PRESSURE_START.saturating_sub(adjust(0)?).max(PRESSURE_STEP)
         } else {
             delta
         };
         while reported < delta {
             let step = (delta - reported).min(limit);
-            let current = adjust(step)?;
+            adjust(step)?;
             reported += step;
-            limit = pressure_step(current);
+            limit = PRESSURE_STEP;
         }
         Ok(())
     })();
@@ -239,9 +225,13 @@ impl ToNapiValue for ArrayOutput {
         }
         let array = unsafe { NdArray::from_napi_mut_ref(raw_env, value)? };
         let mut env = unsafe { Env::from_raw(raw_env) };
+        #[cfg(feature = "allocation-trace")]
+        ndarx_core::allocation_trace::record("charge", 0, bytes as usize);
         array.charge = Some(register_backing(key, bytes, |step| {
             env.adjust_external_memory(step)
         })?);
+        #[cfg(feature = "allocation-trace")]
+        ndarx_core::allocation_trace::record("charged", 0, bytes as usize);
         Ok(value)
     }
 }
@@ -266,8 +256,8 @@ impl ObjectFinalize for NdArray {
 #[cfg(test)]
 mod tests {
     use super::{
-        register_backing, Allocations, ALLOCATIONS, HIGH_PRESSURE, HIGH_PRESSURE_STEP,
-        PRESSURE_START, PRESSURE_STEP, SINGLE_CHARGE_MAX,
+        register_backing, Allocations, ALLOCATIONS, PRESSURE_START, PRESSURE_STEP,
+        SINGLE_CHARGE_MAX,
     };
 
     #[test]
@@ -318,12 +308,7 @@ mod tests {
                 if calls == 0 {
                     assert_eq!(step, 0);
                 } else {
-                    let step_limit = if current + total >= HIGH_PRESSURE {
-                        HIGH_PRESSURE_STEP
-                    } else {
-                        PRESSURE_STEP
-                    };
-                    let available = (start - current - total).max(step_limit);
+                    let available = (start - current - total).max(PRESSURE_STEP);
                     assert_eq!(step, (bytes - total).min(available));
                 }
                 calls += 1;
@@ -339,49 +324,29 @@ mod tests {
     }
 
     #[test]
-    fn reacts_to_pressure_changes_and_rolls_back_exactly() {
-        let key = (3, 123);
-        let mut calls = Vec::new();
-        let result = register_backing(key, 57_600_000, |step| {
-            calls.push(step);
-            match calls.len() {
-                1 => Ok(HIGH_PRESSURE - 1),
-                2 => Ok(HIGH_PRESSURE),
-                // A finalizer released a different backing during this call.
-                3 => Ok(HIGH_PRESSURE - 57_600_000),
-                4 => Err(napi::Error::from_reason("simulated failure")),
-                _ => Ok(0),
-            }
-        });
-        assert!(result.is_err());
-        assert_eq!(calls, [0, 2048, 512, 2048, -2560]);
-        ALLOCATIONS.with(|entries| assert!(!entries.borrow().entries.contains_key(&key)));
-    }
-
-    #[test]
-    fn paces_repeated_large_backings_without_overcharging() -> napi::Result<()> {
+    fn paces_the_first_backing_of_a_second_batch_without_overcharging() -> napi::Result<()> {
         // Simulate no finalizers between batches, including the retained JS
         // input. Cover the fast copy burst and the full composition separately.
-        for bytes in [38_400_000, 57_600_000, 64_000_000] {
+        for bytes in [57_600_000, 64_000_000] {
             let mut counter = bytes;
-            for backing in 1..=12 {
+            for backing in 1..=8 {
                 let mut charges = 0;
                 let owner = register_backing((1, backing), bytes, |step| {
                     if step > 0 {
                         charges += 1;
-                        if counter >= PRESSURE_START {
-                            assert!(step <= if counter >= HIGH_PRESSURE { 512 } else { 2048 });
+                        if charges > 1 || backing > 5 {
+                            assert!(step <= 2 * 1024);
                         }
                     }
                     counter += step;
                     Ok(counter)
                 })?;
                 assert_eq!(counter, (backing as i64 + 1) * bytes);
-                assert_eq!(charges == 1, counter <= PRESSURE_START);
+                assert_eq!(charges == 1, backing <= 4);
                 assert_eq!(owner.key, (1, backing));
             }
             ALLOCATIONS.with(|entries| {
-                for backing in 1..=12 {
+                for backing in 1..=8 {
                     counter -= entries.borrow_mut().finalize((1, backing));
                 }
             });

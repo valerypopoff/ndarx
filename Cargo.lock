@@ -950,6 +950,7 @@ dependencies = [
  "cblas-sys",
  "faer",
  "half",
+ "libc",
  "libm",
  "matrixmultiply",
  "nalgebra",

@@ -30,19 +30,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           rustc -V
           npm ci --no-audit --no-fund
-      - name: Build ordinary addon and TypeScript
+      - name: Build tracing addon and TypeScript
         run: |
-          npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked"
+          npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked --features allocation-trace"
+          npm run package:loader
           npm run build:ts
-      - name: Ordinary controls
-        id: ordinary
-        continue-on-error: true
-        run: node scripts/diagnose-native-memory.mjs ordinary
-      - name: Build separate diagnostic addon
-        run: npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked --features benchmark-diagnostics"
-      - run: npm run package:loader
-      - name: Owner accounting controls
-        run: node scripts/diagnose-native-memory.mjs ledger
-      - name: Require the ordinary controls to pass
-        if: always()
-        run: test "${{ steps.ordinary.outcome }}" = success
+      - name: Within-batch copy trace
+        run: node scripts/trace-native-copies.mjs

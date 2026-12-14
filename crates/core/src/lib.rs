@@ -10,6 +10,8 @@
 #![allow(clippy::uninit_vec)]
 
 mod accumulation;
+#[cfg(feature = "allocation-trace")]
+pub mod allocation_trace;
 pub mod blas;
 pub mod broadcast;
 pub mod codec;
