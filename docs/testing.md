@@ -492,7 +492,8 @@ addon in the parent masks the [Linux failure](alpha-candidate-evidence.md#a4-run
 ### Focused macOS memory investigation
 
 The diagnostic branch workflow runs on pushes to `codex/mac-memory-21*`.
-It runs only two macOS 15 ARM64 jobs on Node 24.23.0. Each job runs six
+The macOS 26 ARM64 run is a fallback for unavailable macOS 15 capacity.
+It cannot qualify the macOS 15 target. Both jobs pin Node 24.23.0. Each runs six
 rapid-copy trials and three trials of each composition control in fresh
 processes. Debug and release builds use the same child and safety limits.
 The ordinary result is enforced even after the separate diagnostic build.
