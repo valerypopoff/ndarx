@@ -191,64 +191,34 @@ fn concatenate_contiguous(
     if all_same_dtype {
         // Same-dtype path: append directly into reserved output capacity. This
         // avoids zero-filling the full result before immediately overwriting it.
-        if axis == 0 {
+        let outer = checked_shape_size(&out_shape[..axis], "concatenate outer span")?;
+        // Each dense source consists of exactly "outer" whole rows. Resolve
+        // its lock and checked byte span once, even for a very tall matrix.
+        let span = |arr: &NdArray| {
+            let end = arr.offset().checked_add(arr.nbytes()).ok_or_else(|| {
+                NdarxError::ValueError("concatenate: source byte span overflow".to_string())
+            })?;
+            sources.get(arr)?.get(arr.offset()..end).ok_or_else(|| {
+                NdarxError::ValueError("concatenate: source byte span is out of bounds".to_string())
+            })
+        };
+        if outer == 1 {
             for arr in arrays {
-                let src_start = arr.offset();
-                let src_end = src_start.checked_add(arr.nbytes()).ok_or_else(|| {
-                    NdarxError::ValueError("concatenate: source byte span overflow".to_string())
-                })?;
-                let source = sources.get(arr)?;
-                let src = source.get(src_start..src_end).ok_or_else(|| {
-                    NdarxError::ValueError(
-                        "concatenate: source byte span is out of bounds".to_string(),
-                    )
-                })?;
-                out_buffer.extend_from_slice(src);
+                out_buffer.extend_from_slice(span(arr)?);
             }
         } else {
-            let ndim = out_shape.len();
-            let inner: usize = if axis + 1 >= ndim {
-                1
-            } else {
-                checked_shape_size(&out_shape[axis + 1..], "concatenate inner span")?
-            };
-            let outer: usize = if axis == 0 {
-                1
-            } else {
-                checked_shape_size(&out_shape[..axis], "concatenate outer span")?
-            };
-
-            for o in 0..outer {
-                for arr in arrays {
-                    let axis_len = arr.shape()[axis];
-                    let chunk_elems = axis_len.checked_mul(inner).ok_or_else(|| {
-                        NdarxError::ValueError(
-                            "concatenate: chunk element count overflow".to_string(),
-                        )
-                    })?;
-                    let chunk_bytes = chunk_elems.checked_mul(out_itemsize).ok_or_else(|| {
-                        NdarxError::ValueError("concatenate: chunk byte count overflow".to_string())
-                    })?;
-                    let outer_offset = o.checked_mul(chunk_bytes).ok_or_else(|| {
-                        NdarxError::ValueError(
-                            "concatenate: source byte offset overflow".to_string(),
-                        )
-                    })?;
-                    let src_start = arr.offset().checked_add(outer_offset).ok_or_else(|| {
-                        NdarxError::ValueError(
-                            "concatenate: source byte offset overflow".to_string(),
-                        )
-                    })?;
-                    let src_end = src_start.checked_add(chunk_bytes).ok_or_else(|| {
-                        NdarxError::ValueError("concatenate: source byte span overflow".to_string())
-                    })?;
-                    let source = sources.get(arr)?;
-                    let src = source.get(src_start..src_end).ok_or_else(|| {
-                        NdarxError::ValueError(
-                            "concatenate: source byte span is out of bounds".to_string(),
-                        )
-                    })?;
-                    out_buffer.extend_from_slice(src);
+            let mut rows = crate::shape::try_vec_with_capacity(arrays.len(), "concatenate rows")?;
+            for arr in arrays {
+                let bytes = span(arr)?;
+                if !bytes.is_empty() {
+                    rows.push(bytes.chunks_exact(bytes.len() / outer));
+                }
+            }
+            for _ in 0..outer {
+                for source in &mut rows {
+                    out_buffer.extend_from_slice(source.next().ok_or_else(|| {
+                        NdarxError::InternalError("concatenate: missing source row".to_string())
+                    })?);
                 }
             }
         }
@@ -560,6 +530,24 @@ mod tests {
         assert_eq!(result.shape(), &[5]);
         assert!((result.item(&[3]).unwrap() - 4.0).abs() < 1e-10);
         assert!((result.item(&[4]).unwrap() - 5.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn dense_middle_axis_interleaves_repeated_and_empty_sources() -> NdarxResult<()> {
+        let a = NdArray::from_f64_vec(&[1., 2., 3., 4.], &[2, 1, 2], DType::Float32)?;
+        let b = NdArray::from_f64_vec(
+            &[5., 6., 7., 8., 9., 10., 11., 12.],
+            &[2, 2, 2],
+            DType::Float32,
+        )?;
+        let empty = NdArray::from_f64_vec(&[], &[2, 0, 2], DType::Float32)?;
+        let result = concatenate(&[&a, &empty, &b, &a], 1)?;
+        assert_eq!(result.shape(), &[2, 4, 2]);
+        assert_eq!(
+            result.to_f64_vec()?,
+            vec![1., 2., 5., 6., 7., 8., 1., 2., 3., 4., 9., 10., 11., 12., 3., 4.]
+        );
+        Ok(())
     }
 
     #[test]

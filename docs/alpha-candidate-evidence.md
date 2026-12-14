@@ -11,6 +11,128 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A3 successor 483a86d
+
+**2026-12-14. Local A3 passed with a recorded retry.** Branch
+`codex/p61-spdx-repair` at `483a86dd49155c8b29f8628063f39e1c0fbafa78`,
+tree `c0eb9be2205393218b12c3558280c720c70e74ef`, changes five files
+relative to [the Release #17 source](#a3-successor-dd583da). All 699
+files were checked. Development optimizations and the Pyodide harness
+are outside this freeze. A4 remains open.
+
+With empty Windows caches, pinned Rust activation took 20,054 ms,
+locked fetching took 12,275 ms and offline metadata took 166 ms.
+This reproduces a setup cost exceeding 30 seconds. The original macOS
+log cannot apportion that time. Both downloaded-binding suites now
+[prepare sources before testing](releasing.md#ci-release-sequence).
+The two independent generations, license reads, byte comparisons and
+30-second deadline remain intact. Require the hosted macOS check.
+
+- Windows passed all 99 commands in 100 attempts. A Node 24 Git status
+  test took 5,617 ms against 5,000 ms while other builds ran. After those
+  builds ended, the isolated test took 2,726 ms and the SPDX test 996 ms.
+  The full Node 24 native repeat passed at the original limits. Both Node
+  versions passed 5,566 native tests with one skip, 5,459 Wasm tests with
+  108 skips and parity. Rust passed 827 default and 824 scalar checks.
+- All four pinned Linux builds embedded the commit. Both fixture runs
+  matched. I started the first Linux diagnostic run before compiling
+  the loader and JS entry. Two tests failed on missing files. After the
+  build the full diagnostic run passed 571 tests. Debian passed 5,567
+  debug and 29 optimized checks per Node major, plus 30 worker exits each.
+- Windows passed 139,776 bounded comparisons, four memory reports and
+  30 ordinary controls. Peak RSS was 805.06 MiB and maximum growth was
+  68.93 MiB under the separate application limits. Debian passed 79
+  application tests and 34,944 comparisons. All 63 composition controls
+  stayed below 768 MiB peak and 128 MiB growth.
+
+The private archive `target/p61-spdx-a3/private-local-a3-483a86d.zip`
+includes the original failures. All 452 files were rechecked. SHA-256
+`a5b96db9d6bfb1ed410774d3d639bb8aa3377a3360fe4a49c3966a5c1499463f`.
+
+## A4 run 49222420026
+
+**2026-12-14. A4 blocked.** [Release #17](https://github.com/valerypopoff/ndarx/actions/runs/49222420026)
+attempt 1 ran from 09:50:21 to 10:17:41 Tbilisi time. The new branch
+`codex/p61-arm-repair`, dispatch input and run all matched the
+[A3 commit](#a3-successor-dd583da). The one authorized rehearsal ended
+with 42 successes, one failure and seven cancellations under the
+[stop rule](qualification-campaign.md#authorized-execution-only).
+Remote `main` stayed at `5d1616b`. Nothing was tagged or published.
+
+Both [Release #16 regressions](#a4-run-49181733061) passed in this run.
+All four Linux ARM64 runtime jobs used native ARM64 runners. The
+[Alpine Node 22 log](https://github.com/valerypopoff/ndarx/actions/runs/49222420026/job/151436616506)
+confirms the installed addon, 30 telemetry, 44 preprocessing and five
+finance tests, TypeScript and exit 0. On macOS ARM64 Node 24.23.0 the
+[debug](https://github.com/valerypopoff/ndarx/actions/runs/49222420026/job/151426984447)
+and [optimized](https://github.com/valerypopoff/ndarx/actions/runs/49222420026/job/151436616502)
+jobs passed all 21 memory tests including the three composition cases.
+Keep the 768 MiB peak and 128 MiB growth limits.
+
+**New blocker.** The optimized macOS ARM64 Node 24 job failed the
+[deterministic SPDX and notices test](../tests/spec/supply-chain.test.ts#L99).
+Vitest reported 43,841 ms against 30,000 ms. The same test took
+594 ms in the debug job. Each generation invokes
+[`cargo metadata --locked`](../scripts/generate-supply-chain.mjs#L281)
+and reads dependency licenses. The debug job installs Rust and builds
+locally first. The optimized job downloads the binding without that
+preparation. The log identifies a timeout, with no reported content
+mismatch or per-operation timings. Measure cold toolchain and dependency
+setup separately from generation before choosing a repair. Preserve
+both independent generations and the byte-for-byte comparisons.
+
+The 622-entry log archive, job and cancellation receipts, test timings
+and artifact ZIPs are retained in `target/a4-dd583da-r17/`. All eight
+package hashes match manifest SHA-256
+`addd556e2b1673f4f3c24461bd28a048cc48225104b976e4349594b072b73b98`.
+Only the fixed comparison and the inherited comparison's in-progress
+marker were uploaded. No finalized candidate exists for A5.
+The 32 files in `local-evidence-49222420026-1.zip` were rechecked.
+Its SHA-256 is `374d9e5e1b105f3a46579b0f5d1990e26167a47b8a263109eba57ed93af9ec84`.
+
+## A3 successor dd583da
+
+**2026-12-14. Clean local A3 passed.** The local branch
+`codex/p61-arm-repair` points to `dd583daa00e6e11ee38c3c39a1f65537112e6d7d`,
+tree `7ffd8eeb8984d63e266e675c29e44249567a4a8f`. After the
+[inventory stop](#a3-stopped-at-2191fed), the corrected source passed
+the inventory check before the freeze and again after packaging.
+All 699 files, lock hashes and the clean checkout were verified.
+The 12 separate Pyodide changes and this post-run entry are outside the
+freeze. This local result preceded [Release #17](#a4-run-49222420026).
+
+| Check | Local result on this revision |
+| --- | --- |
+| Windows | 99 commands passed from 09:20:17 to 09:45:09 Tbilisi time. Rust passed 827 default, 824 scalar and seven native accounting tests. Node 22.22.3 and 24.15.0 each passed 5,565 native tests with one Linux-only skip, 5,458 scalar Wasm tests with 108 skips and full backend parity. |
+| Linux | All four pinned builds embedded the commit. Two NumPy regenerations matched. Debian x64 Node 22.23.5 and 24.22.3 each passed 5,566 debug tests, 29 optimized checks and 30 sequential worker exits. Both ran the Linux shell failure cases. Process and cold-toolchain regressions passed. Linux diagnostics passed 571 tests. |
+| Applications | Windows passed 139,776 bounded comparisons, install recovery, four memory reports and 30 ordinary controls. Under the separate 1 GiB application limit, batch Float64 peaked at 804.18 MiB and maximum growth was 60.65 MiB in CSV Float64. Debian verified three Wasm flavors, 79 application tests and 34,944 bounded comparisons. |
+| Composition | All 63 extra processes kept the 768 MiB peak and 128 MiB growth limits. The 21 ordinary runs peaked at 375.89 MiB with 0.25 MiB growth, 21 serial runs at 537.44 MiB with 61.13 MiB growth, and 21 serial live-graph runs at 467.17 MiB with 9.59 MiB growth. |
+
+The composition totals include nine optimized Debian runs with the
+[failed macOS job's](#a4-run-49181733061) Node 24.23.0 and V8
+13.6.233.17-node.66. These peaked at 456.29 MiB with maximum growth
+0.12 MiB. That runtime also passed 39 focused tests. Only a hosted
+macOS ARM64 run can close the original platform failure.
+
+**Additional Alpine diagnostic.** The pinned ARM64 Alpine Node 22 image
+under local emulation loaded the new native addon using the matching
+root archive and the ARM64 musl build with SHA-256
+`ec55b8df4d645fe7a5838f2fbfad20f949919093823b80b00b3d4df2b64da5fd`.
+CommonJS, ESM and 30 telemetry, 44 preprocessing and five finance tests
+passed. A separate replay of the original eight archives exercised the
+new shell markers through exit 0. The logs preserve two local harness
+errors involving PowerShell line endings and Alpine tar member names.
+Neither replay establishes native ARM64 behavior or explains the hosted
+illegal instruction.
+
+**Private evidence.** The 446 files in
+`target/p61-arm2-a3/private-local-a3-dd583da.zip` were rechecked after
+archiving. ZIP SHA-256 is
+`d914423a19a94aed6a35676214386a67ec4a193e55b66933deb49fe258146c0a`.
+The separate `target/p61-arm-diagnosis/local-diagnostics-dd583da.zip`
+keeps the experiments, stopped controls and Alpine logs separate from A3.
+The [A4 rehearsal](#a4-run-49222420026) used this exact source.
+
 ## A3 stopped at 2191fed
 
 **2026-12-14.** The first local ARM64 repair commit passed the four

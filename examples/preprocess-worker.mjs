@@ -61,12 +61,13 @@ export const runPreprocessProjection = (samples, rowCount) => {
   const weights = np.array(PROJECTION_WEIGHTS, [COLUMN_COUNT, PROJECTION_WIDTH], 'float64');
   const projected = np.matmul(standardized, weights);
   const standardizedMeans = np.toTypedArray(np.mean(standardized, { axis: 0 }));
-  const projectionValues = np.toTypedArray(projected);
+  // Export only the returned row, regardless of the batch size.
+  const firstProjection = np.toTypedArray(projected.getItem('0,:'));
 
   return {
     standardizedMeans: Array.from(standardizedMeans),
     projectionShape: [...projected.shape],
-    firstProjection: Array.from(projectionValues.subarray(0, PROJECTION_WIDTH)),
+    firstProjection: Array.from(firstProjection),
   };
 };
 

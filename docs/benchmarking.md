@@ -32,7 +32,7 @@ without turning report-only data into a release claim.
 | `crates/core/examples/preallocated_layout.rs` | Compare preallocated core Add across controlled logical-address residues | Virtual placement/lock-order diagnostics only; no allocator, RSS or hardware-cause proof |
 | `crates/core/examples/pool_transitions.rs` | Count System allocation traffic across ordered add-size transitions | Untimed process-wide requests, not pool hits, live bytes, RSS or protected evidence |
 | `benchmarks/diagnostic-slices.mjs` | Generates a valid custom manifest with deterministic neighboring sizes and a provenance/layout sidecar | Report-only; custom manifests are never canonical or release evidence |
-| `benchmarks/workflow-diagnostics.mjs` | Fresh-process Float64 peer and preprocess/projection diagnostics for stable ndarx, pinned `numpy-ts`, and a TypedArray reference; `bench:retained --suite workflow` supplies an installed archive root | Report-only local evidence, even when archive-bound; never a protected baseline, alpha observation, or whole-library speed claim |
+| `benchmarks/workflow-diagnostics.mjs` | Float64 array operations, transfers and preprocessing for stable ndarx, pinned `numpy-ts`, a TypedArray reference and optional [Pyodide with NumPy](#pyodide-with-numpy). `bench:retained --suite workflow` supplies an installed archive root | Report-only local evidence, even when archive-bound; never a protected baseline, alpha observation, or whole-library speed claim |
 | `benchmarks/layout-diagnostics.mjs` + `benchmarks/layout-cases.mjs` | Run matched contiguous, stepped, reversed and transposed Add/copy/matmul fixtures across actual native API layers | Local diagnostic only; unsupported stable cases and shared aliases are explicit, not extra coverage |
 | `benchmarks/creation-views.microbench.mjs` | Selects the original creation/view cases with lazy fixtures and bounded fixed-call batches | Native experimental diagnostic only; no competitor or protected-baseline claim |
 | `crates/core/examples/layout_matmul.rs` | Runs the matching layout catalog with core allocation and immediate destruction in each timing window | Core-only lifetime diagnosis; not interchangeable with JavaScript finalizer timing |
@@ -146,7 +146,7 @@ per batch can raise sampled RSS even when post-GC retained memory remains
 bounded; do not interpret cross-version RSS samples as a fixed-call leak test.
 
 `benchmarks/workflow-diagnostics.mjs` is deliberately separate from the canonical NumPy
-report. It compares the supported Float64 facade with the exact benchmark-local `numpy-ts`
+report. By default it compares the supported Float64 facade with the exact benchmark-local `numpy-ts`
 1.7.0 package and a simple TypedArray implementation for matched operations and the documented
 eight-column preprocessing/projection recipe. `numpy-ts` is MIT licensed and has no declared
 runtime dependencies; it is pinned only in `benchmarks/package.json` and its lockfile, never in
@@ -241,6 +241,124 @@ and failed-output lifecycle coverage.
 The weekly workflow grants only read access to repository contents and pins
 every third-party action to a reviewed commit. Updating an action is therefore
 a dependency review, not an implicit move when a tag changes.
+
+### Pyodide with NumPy
+
+`bench:pyodide` selects `ndarx-stable`, `numpy-ts` and `pyodide-numpy` in the same
+workflow runner. The [Pyodide distribution](https://pyodide.org/en/stable/) is pinned
+in the benchmark dependency tree only. Version 314.0.8 runs CPython 3.14.2
+and the real NumPy 2.4.6 wasm32 wheel. This comparison needs no system Python.
+The separate native Python scorecard and the default workflow peers are unchanged.
+
+From the repository root, prepare the release build and dependencies outside the
+measurement window. Only the preparation step fetches the NumPy wheel from
+jsDelivr. It verifies the Pyodide lockfile SHA-256 before writing to
+`target/pyodide/`. Each runtime checks the cached bytes and loaded versions.
+A missing or corrupt wheel stops the run. For a corrupt file, remove only the
+affected cached wheel and repeat preparation.
+
+```powershell
+npm run build
+npm run bench:install
+npm run bench:install:pyodide
+npm run bench:pyodide:test
+npm run bench:workflow:test
+```
+
+Use a quiet host, fresh output names and the same thread settings for all peers.
+The following PowerShell example requests one thread. The report records the
+environment declarations. It does not measure actual thread counts.
+
+```powershell
+$env:RAYON_NUM_THREADS = $env:OMP_NUM_THREADS = $env:MKL_NUM_THREADS = '1'
+$env:OPENBLAS_NUM_THREADS = $env:NUMEXPR_NUM_THREADS = '1'
+$env:VECLIB_MAXIMUM_THREADS = $env:BLIS_NUM_THREADS = '1'
+npm run bench:pyodide -- --warmups 3 --output benchmarks/reports/pyodide-smoke.json
+npm run bench:pyodide -- --profile full --warmups 3 --output benchmarks/reports/pyodide-full.json
+```
+
+Repeat `--case` to restrict a run, e.g. `--case add-1k --case sum-10m --case preprocess-inline-100k`.
+The default three processes each run six balanced rounds. The full profile
+also starts a new Worker for *each* owned-worker call, including Pyodide startup
+inside that Worker. Use inline cases for a reused runtime. Check
+`cases[].peers["ndarx-stable"].runtime.tier` before describing a result as native.
+
+- Add, sum, concatenate and matrix multiplication reuse prepared inputs.
+  Each call includes exporting an owned flat typed array or wrapping a scalar.
+  These timings include the cost of making the result usable from JS.
+- `roundtrip-100k` and `roundtrip-1m` import one JS vector and export it on
+  each call without arithmetic. They measure the combined cost of both copies.
+- Inline workflows import the eight-column samples and two-column weights
+  on every call, standardize columns, multiply and export the selected result.
+  Preprocessing exports the full projection before retaining its first row.
+  Batch cases return either the full projection or its column means, population
+  standard deviations, minima and maxima.
+- Pyodide runs one prepared Python callable per timed invocation. The
+  [buffer conversions](https://pyodide.org/en/stable/usage/type-conversions.html#buffers)
+  copy JS inputs into Wasm and return owned JS outputs. The runner destroys
+  Python function proxies after use. For numpy-ts the adapter passes the
+  bounded ArrayBuffer span to `frombuffer` and exports via `tobytes()`.
+  Earlier reports using `array()` and `tolist()` include extra element conversion
+  and cannot be compared directly with this adapter.
+
+#### Float32 and retained native packages
+
+The existing smoke and full profiles remain Float64. For the matched Float32
+subset, select the following cases explicitly. Run from the same harness
+revision on each target with a fresh output file, the verified root and
+seven native archives from one run, the cached Pyodide wheel and the
+thread settings above. Use the same command without the `-f32` suffixes
+for the corresponding Float64 cases.
+
+```sh
+npm run bench:retained -- --release-directory release-packages --suite workflow -- --implementation ndarx-stable --implementation pyodide-numpy --case roundtrip-100k-f32 --case roundtrip-1m-f32 --case add-100k-f32 --case sum-1m-f32 --case sum-10m-f32 --case matmul-256-f32 --case batch-full-inline-1k-f32 --warmups 3 --output benchmarks/reports/retained-f32.json
+```
+
+Check the archive digest, target, loaded native binary and every case outcome
+before interpreting times. Use separate reports for Windows, Linux and macOS.
+These are local diagnostics. A failed rehearsal can supply historical bytes
+but cannot establish release acceptance. Native Python runs separately using
+the current eight-case Float64 manifest and its own allocation boundaries.
+
+For a historical release, the verifier compares the root manifest with the
+checkout. Work in a separate checkout with that exact `package.json`.
+Apply only the benchmark harness and its benchmark dependency lock there.
+Use `node benchmarks/pyodide-runtime.mjs --prepare` when the root predates
+the Pyodide npm aliases. Retain the report's runner hashes and package
+provenance. Keep the verifier and the archived manifests unchanged.
+
+To repeat all 25 retained peer cases in one report, replace the case list
+above with the following PowerShell argument array. Use a fresh output path.
+
+```powershell
+$paired = 'roundtrip-100k','roundtrip-1m','sum-1m','sum-10m','add-100k','matmul-256','batch-full-inline-1k'
+$cases = $paired + @($paired | ForEach-Object { "$_-f32" }) + @(
+  'concatenate-2x100k','matmul-512','preprocess-inline-100k','add-1k','add-1m',
+  'sum-1k','sum-100k','preprocess-inline-1k','preprocess-inline-10k',
+  'batch-summary-inline-1k','preprocess-worker-100k'
+)
+$selection = @($cases | ForEach-Object { '--case'; $_ })
+node scripts/benchmark-retained-package.mjs --release-directory release-packages --suite workflow -- --implementation ndarx-stable --implementation pyodide-numpy --warmups 3 --target-ms 75 @selection --output benchmarks/reports/retained-peers.json
+```
+
+Float32 operation fixtures use multiples of one eighth and a Float64 reference.
+Full projection checks all 2,000 outputs against a compensated reference on
+rounded inputs with an absolute plus relative tolerance of 2e-5 each.
+Array outputs must own their Float32 storage. Scalar sums cross into JS
+as numbers. The stable join contract still accepts only Float64. Keep the
+original preprocessing diagnostic's full export on every peer for historical
+comparability, even though the worker example now exports only one row.
+
+The CLI prints each completed case's warm time. In the JSON, `warmSummary.medianNs`
+is the reciprocal of median throughput, in ns per call. `madPercent` is the
+median absolute deviation of throughput relative to its median. Inspect the
+raw rounds before interpreting small differences. Each `cold[]` entry comes
+from a fresh single-peer Node process. `adapterLoadMs` includes package loading,
+provenance and cached wheel verification before fixture setup. Subtract
+`rssBeforeAdapterBytes` from `rssAfterAdapterBytes` for sampled RSS growth
+during that interval. `processWallMs` also includes Node startup, fixture and
+oracle creation, the first task, validation and exit. Warm RSS is shared across
+all selected peers. None of these samples measures peak per-library memory.
 
 ## Controlled gate and diagnostic slices
 

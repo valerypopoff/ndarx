@@ -199,7 +199,10 @@ node examples/preprocess-worker.mjs
 
 It builds a bounded 4,096 x 8 JavaScript-owned `Float64Array` with varied,
 non-collinear columns, clones it into an owned worker, copies it into ndarx,
-standardizes columns, applies a matrix projection, and returns small copied results. The recipe rejects missing,
+standardizes columns, applies a matrix projection, and returns small copied results.
+It slices the first row with `projected.getItem('0,:')` before calling
+`toTypedArray`. The two returned Float64 projection values require a 16-byte
+export regardless of the number of input rows. The recipe rejects missing,
 non-finite, and constant-column input explicitly; it does not transfer native
 array handles or turn Rust parallelism into a public asynchronous ndarray API.
 For the precise accepted matmul/broadcast/layout combinations, see

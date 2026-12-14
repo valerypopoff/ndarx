@@ -96,6 +96,20 @@ vector and no N-API calls under the guard. `toF64Array` and Int32's final public
 conversion remain unchanged. Allocation tests in `preallocated_allocations.rs`
 measure only the fill: the JS-owned destination still allocates.
 
+### Dense joins and reductions
+
+For contiguous same-dtype concatenation, resolve each input's byte span
+once under its ordered storage guard. The axis-zero path appends whole
+spans. Inner-axis joins interleave row chunks, skipping zero-width inputs
+before constructing the chunk iterators. Repeated views share one guard.
+Keep the promoted and strided cases on their checked conversion paths.
+
+`accumulation::sum_dense` specializes complete 8,192-element buffers into
+64 fixed 128-element leaves. The indexed implementation handles the tail.
+Preserve the eight-lane grouping, binary split order, and ordered outer fold
+in both precisions. Run the bitwise equivalence test in `accumulation.rs`
+and the cross-validation recipes after changing either path.
+
 ### Dense transpose matmul
 
 Rank-2 Float64 matmul accepts dense C/F layouts. The core borrows checked,

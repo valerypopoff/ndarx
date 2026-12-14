@@ -33,7 +33,13 @@ parentPort.once('message', async (message) => {
     // Preserve the parent-owned input contract: structured-clone the supplied
     // samples into the worker rather than reconstructing an unrelated fixture.
     fixture.inputs.samples.set(message?.samples);
-    const result = adapter.createRunner(fixture)();
+    const run = adapter.createRunner(fixture);
+    let result;
+    try {
+      result = run();
+    } finally {
+      run.dispose?.();
+    }
     if (local) await readLocalWorkflowContext(local);
     parentPort.postMessage({ ok: true, result });
   } catch (error) {

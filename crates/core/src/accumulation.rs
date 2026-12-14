@@ -43,14 +43,15 @@ pub(crate) fn fast_axis(array: &NdArray, axis: usize) -> bool {
 // 128-element pairwise block. Recursing across buffers changes rounding.
 pub(crate) const BLOCK: usize = 8192;
 
-fn pair<T: Float>(count: usize, start: usize, value: &impl Fn(usize) -> T) -> T {
+#[inline]
+fn leaf<T: Float>(count: usize, start: usize, value: &impl Fn(usize) -> T) -> T {
     if count < 8 {
         let mut total = -T::zero();
         for i in 0..count {
             total = total + value(start + i);
         }
         total
-    } else if count <= 128 {
+    } else {
         let mut lanes = std::array::from_fn::<_, 8, _>(|i| value(start + i));
         let end = count - count % 8;
         for i in (8..end).step_by(8) {
@@ -64,10 +65,39 @@ fn pair<T: Float>(count: usize, start: usize, value: &impl Fn(usize) -> T) -> T 
             total = total + value(start + i);
         }
         total
+    }
+}
+
+fn pair<T: Float>(count: usize, start: usize, value: &impl Fn(usize) -> T) -> T {
+    if count <= 128 {
+        leaf(count, start, value)
     } else {
         let half = (count / 2) / 8 * 8;
         pair(half, start, value) + pair(count - half, start + half, value)
     }
+}
+
+/// A full buffer splits into 64 equal leaves. Give LLVM a fixed-size
+/// slice for each leaf so the eight lanes need no per-element bounds checks.
+/// Retain the exact split tree, including for the irregular final buffer.
+pub(crate) fn sum_dense<T: Float>(values: &[T]) -> T {
+    const { assert!(BLOCK >= 128 && BLOCK.is_power_of_two()) };
+    fn tree<T: Float>(leaves: &[[T; 128]]) -> T {
+        if let [values] = leaves {
+            return leaf(128, 0, &|i| values[i]);
+        }
+        let (left, right) = leaves.split_at(leaves.len() / 2);
+        tree(left) + tree(right)
+    }
+    let (blocks, tail) = values.as_chunks::<BLOCK>();
+    let mut total = T::zero();
+    for block in blocks {
+        total = total + tree(block.as_chunks::<128>().0);
+    }
+    if !tail.is_empty() {
+        total = total + pair(tail.len(), 0, &|i| tail[i]);
+    }
+    total
 }
 
 pub(crate) fn sum<T: Float>(count: usize, pairwise: bool, value: impl Fn(usize) -> T) -> T {
@@ -82,4 +112,46 @@ pub(crate) fn sum<T: Float>(count: usize, pairwise: bool, value: impl Fn(usize) 
         }
     }
     total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dense_sum_preserves_the_indexed_tree_in_both_precisions() {
+        let values: Vec<_> = (0..3 * BLOCK + 129)
+            .map(|i| [1e18, -1e18, 0.1, -0.3, 0., -0., 1.25][i % 7])
+            .collect::<Vec<f64>>();
+        let single: Vec<_> = values.iter().map(|&v| v as f32).collect();
+        for len in [
+            0,
+            1,
+            7,
+            8,
+            127,
+            128,
+            129,
+            BLOCK - 1,
+            BLOCK,
+            BLOCK + 1,
+            2 * BLOCK,
+            values.len(),
+        ] {
+            assert_eq!(
+                sum_dense(&values[..len]).to_bits(),
+                sum(len, true, |i| values[i]).to_bits()
+            );
+            assert_eq!(
+                sum_dense(&single[..len]).to_bits(),
+                sum(len, true, |i| single[i]).to_bits()
+            );
+        }
+        let mut special = vec![-0f64; BLOCK];
+        assert_eq!(sum_dense(&special).to_bits(), 0f64.to_bits());
+        special[0] = f64::INFINITY;
+        assert_eq!(sum_dense(&special), f64::INFINITY);
+        special[BLOCK - 1] = f64::NEG_INFINITY;
+        assert!(sum_dense(&special).is_nan());
+    }
 }

@@ -4,6 +4,7 @@
  * the peer inventory, output contracts and scenario labels are different.
  */
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   createPreprocessDemoSamples,
   PREPROCESS_COLUMN_COUNT,
@@ -19,8 +20,12 @@ export const WORKFLOW_PROJECTION_WEIGHTS = PREPROCESS_PROJECTION_WEIGHTS;
 const freezeCase = (value) => Object.freeze({ dtype: 'float64', ...value });
 
 export const WORKFLOW_DIAGNOSTIC_CASES = Object.freeze([
+  freezeCase({ id: 'roundtrip-100k', kind: 'operation', operation: 'roundtrip', size: 100_000, profile: 'smoke' }),
+  freezeCase({ id: 'roundtrip-1m', kind: 'operation', operation: 'roundtrip', size: 1_000_000, profile: 'full' }),
+  freezeCase({ id: 'add-1k', kind: 'operation', operation: 'add', size: 1_000, profile: 'full' }),
   freezeCase({ id: 'add-100k', kind: 'operation', operation: 'add', size: 100_000, profile: 'smoke' }),
   freezeCase({ id: 'add-1m', kind: 'operation', operation: 'add', size: 1_000_000, profile: 'full' }),
+  freezeCase({ id: 'sum-1k', kind: 'operation', operation: 'sum', size: 1_000, profile: 'full' }),
   freezeCase({ id: 'sum-100k', kind: 'operation', operation: 'sum', size: 100_000, profile: 'smoke' }),
   freezeCase({ id: 'sum-1m', kind: 'operation', operation: 'sum', size: 1_000_000, profile: 'full' }),
   freezeCase({ id: 'sum-10m', kind: 'operation', operation: 'sum', size: 10_000_000, profile: 'full' }),
@@ -38,7 +43,12 @@ export const WORKFLOW_DIAGNOSTIC_CASES = Object.freeze([
       kind: 'workflow', task: 'batch-projection', outputMode, scenario, rows: 1_000, profile: 'full' }))),
 ]);
 
-const CASE_BY_ID = new Map(WORKFLOW_DIAGNOSTIC_CASES.map((benchmarkCase) => [benchmarkCase.id, benchmarkCase]));
+// Explicit selection keeps existing Float64 profiles and peer schedules stable.
+const singlePrecisionCases = WORKFLOW_DIAGNOSTIC_CASES
+  .filter(({ id }) => ['roundtrip-100k', 'roundtrip-1m', 'sum-1m', 'sum-10m', 'add-100k',
+    'matmul-256', 'batch-full-inline-1k'].includes(id))
+  .map(item => freezeCase({ ...item, id: item.id + '-f32', dtype: 'float32' }));
+const CASE_BY_ID = new Map([...WORKFLOW_DIAGNOSTIC_CASES, ...singlePrecisionCases].map((benchmarkCase) => [benchmarkCase.id, benchmarkCase]));
 const MAX_ELEMENTS = 10_000_000;
 const MAX_ROWS = Math.floor(MAX_ELEMENTS / WORKFLOW_COLUMN_COUNT);
 const DEFAULT_TOLERANCE = Object.freeze({ absolute: 1e-9, relative: 1e-10 });
@@ -93,6 +103,7 @@ export function flatFloat64(value) {
 
 function operationOracle(benchmarkCase, inputs) {
   const { operation } = benchmarkCase;
+  if (operation === 'roundtrip') return { values: Float64Array.from(inputs.source), shape: [inputs.source.length] };
   if (operation === 'add') {
     const output = new Float64Array(inputs.left.length);
     for (let index = 0; index < output.length; index += 1) output[index] = inputs.left[index] + inputs.right[index];
@@ -190,22 +201,29 @@ export function preprocessOracle(rows, samples, outputMode) {
 }
 
 function createOperationFixture(benchmarkCase) {
-  const { operation, size } = benchmarkCase;
+  const { operation, size, dtype } = benchmarkCase;
+  const vector = (length, salt) => {
+    const data = makeVector(length, salt);
+    if (dtype === 'float64') return data;
+    // Eighths keep the 256-term products and this periodic sum exactly
+    // representable, so these diagnostics need no relaxed operation tolerance.
+    return Float32Array.from(data, x => Math.round(x * 8) / 8);
+  };
   if (operation === 'add') {
-    const inputs = { left: makeVector(size, 3), right: makeVector(size, 7) };
+    const inputs = { left: vector(size, 3), right: vector(size, 7) };
     return { inputs, expected: operationOracle(benchmarkCase, inputs) };
   }
-  if (operation === 'sum') {
-    const inputs = { source: makeVector(size, 5) };
+  if (operation === 'sum' || operation === 'roundtrip') {
+    const inputs = { source: vector(size, 5) };
     return { inputs, expected: operationOracle(benchmarkCase, inputs) };
   }
   if (operation === 'concatenate') {
-    const inputs = { left: makeVector(size, 11), right: makeVector(size, 13) };
+    const inputs = { left: vector(size, 11), right: vector(size, 13) };
     return { inputs, expected: operationOracle(benchmarkCase, inputs) };
   }
   if (operation === 'matmul') {
     const length = size * size;
-    const inputs = { left: makeVector(length, 17), right: makeVector(length, 19) };
+    const inputs = { left: vector(length, 17), right: vector(length, 19) };
     return { inputs, expected: operationOracle(benchmarkCase, inputs) };
   }
   throw new Error(`unknown operation diagnostic case ${operation}`);
@@ -224,11 +242,14 @@ function fixtureInputHash(inputs) {
 
 export function createWorkflowFixture(benchmarkCase) {
   if (!benchmarkCase || typeof benchmarkCase !== 'object') throw new Error('diagnostic case is required');
-  assert(benchmarkCase.dtype === 'float64', 'workflow diagnostic only supports float64 cases');
+  const single = benchmarkCase.dtype === 'float32';
+  assert(benchmarkCase.dtype === 'float64' || (single && isDeepStrictEqual(CASE_BY_ID.get(benchmarkCase.id), benchmarkCase)),
+    'workflow diagnostic only supports float64 or registered float32 cases');
   const fixture = benchmarkCase.kind === 'operation'
     ? createOperationFixture(benchmarkCase)
     : (() => {
-      const samples = createPreprocessSamples(benchmarkCase.rows);
+      const data = createPreprocessSamples(benchmarkCase.rows);
+      const samples = single ? Float32Array.from(data) : data;
       return { inputs: { samples }, expected: preprocessOracle(benchmarkCase.rows, samples,
         benchmarkCase.task === 'batch-projection' ? benchmarkCase.outputMode : undefined) };
     })();
@@ -238,12 +259,21 @@ export function createWorkflowFixture(benchmarkCase) {
     ...fixture,
     inputHash: fixtureInputHash(fixture.inputs),
     expectedHash: checksum(fixture.expected.values),
-    tolerance: DEFAULT_TOLERANCE,
+    tolerance: !single ? DEFAULT_TOLERANCE : benchmarkCase.kind === 'workflow'
+      ? Object.freeze({ absolute: 2e-5, relative: 2e-5 })
+      : Object.freeze({ absolute: 0, relative: 0 }),
   });
 }
 
 export function verifyWorkflowOutput(fixture, actual, label = 'diagnostic output') {
   assert(fixture?.expected?.values instanceof Float64Array, 'diagnostic fixture expected values are missing');
+  const single = fixture.case.dtype === 'float32';
+  if (fixture.case.operation === 'roundtrip' || (single && fixture.case.operation !== 'sum')) {
+    const Type = single ? Float32Array : Float64Array;
+    assert(actual instanceof Type && actual.byteLength === actual.buffer.byteLength
+      && Object.values(fixture.inputs).every(input => input.buffer !== actual.buffer),
+      `${label} must return an owned ${Type.name}`);
+  }
   const values = flatFloat64(actual);
   const expected = fixture.expected.values;
   assert(values.length === expected.length,
@@ -252,8 +282,9 @@ export function verifyWorkflowOutput(fixture, actual, label = 'diagnostic output
     const received = values[index];
     const target = expected[index];
     const limit = fixture.tolerance.absolute + Math.abs(target) * fixture.tolerance.relative;
-    assert(Number.isFinite(received) && Math.abs(received - target) <= limit,
-      `${label}[${index}] expected ${target}, received ${received}`);
+    if (!Number.isFinite(received) || !(Math.abs(received - target) <= limit)) {
+      throw new Error(`${label}[${index}] expected ${target}, received ${received}`);
+    }
   }
   assert(fixtureInputHash(fixture.inputs) === fixture.inputHash, `${label} mutated diagnostic input`);
   return { length: values.length, sha256: checksum(values), shape: fixture.expected.shape };

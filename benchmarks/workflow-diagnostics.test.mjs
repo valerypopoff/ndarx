@@ -59,6 +59,13 @@ test('workflow diagnostic keeps the peer set counterbalanced and requires a fres
   ]), /must be supplied together/);
 });
 
+test('the three numerical peers share a complete six-round schedule', () => {
+  const implementations = ['ndarx-stable', 'numpy-ts', 'pyodide-numpy'];
+  const args = ['--output', 'fresh.json', ...implementations.flatMap(id => ['--implementation', id])];
+  assert.deepEqual(parseWorkflowDiagnosticArgs(args).implementations, implementations);
+  assert.throws(() => parseWorkflowDiagnosticArgs([...args, '--rounds', '3']), /Williams cycles of 6/);
+});
+
 test('workflow diagnostic rejects ambiguous source and internal-worker arguments', () => {
   const request = Buffer.from(JSON.stringify({ mode: 'cold' })).toString('base64url');
   assert.equal(parseWorkflowDiagnosticArgs(['--worker', request]).workerRequest.mode, 'cold');
@@ -207,6 +214,39 @@ test('workflow diagnostic fixtures fail closed for unsupported dtype, wrong valu
   assert.throws(() => createWorkflowFixture({ ...benchmarkCase, dtype: 'float32' }), /only supports float64/);
 });
 
+test('Float32 cases require an owned output of the requested precision', () => {
+  const [single] = selectWorkflowCases({ caseIds: ['roundtrip-100k-f32'] });
+  const fixture = createWorkflowFixture(structuredClone(single));
+  assert.throws(() => createWorkflowFixture({ ...single, size: 1 }), /registered float32/);
+  const { source } = fixture.inputs;
+  assert.ok(source instanceof Float32Array);
+  assert.throws(() => verifyWorkflowOutput(fixture, source), /owned Float32Array/);
+  assert.throws(() => verifyWorkflowOutput(fixture, Float64Array.from(source)), /owned Float32Array/);
+  verifyWorkflowOutput(fixture, source.slice());
+  const wrong = source.slice();
+  wrong[0] += 1;
+  assert.throws(() => verifyWorkflowOutput(fixture, wrong), /expected/);
+  assert.ok(selectWorkflowCases({ profile: 'full' }).every(c => c.dtype === 'float64'));
+});
+
+test('round trips reject borrowed results and respect bounded typed-array spans', async () => {
+  const [benchmarkCase] = selectWorkflowCases({ caseIds: ['roundtrip-100k'] });
+  const fixture = createWorkflowFixture(benchmarkCase);
+  const { source } = fixture.inputs;
+  assert.throws(() => verifyWorkflowOutput(fixture, source.subarray()), /owned Float64Array/);
+  const padded = new Float64Array(source.length + 2).fill(NaN);
+  padded.set(source, 1);
+  fixture.inputs.source = padded.subarray(1, -1);
+  assert.throws(() => verifyWorkflowOutput(fixture, padded.slice().subarray(1, -1)), /owned Float64Array/);
+  for (const adapter of await createWorkflowAdapters({ include: ['numpy-ts', 'typedarray'] })) {
+    const run = adapter.createRunner(fixture);
+    const first = run();
+    verifyWorkflowOutput(fixture, first, adapter.id);
+    first.fill(NaN);
+    verifyWorkflowOutput(fixture, run(), adapter.id);
+  }
+});
+
 test('workflow diagnostic shares the documented worker recipe fixture exactly', () => {
   assert.deepEqual(createPreprocessSamples(17), createDemoSamples(17));
 });
@@ -220,11 +260,24 @@ test('full-output and summary batch cases match all three independent adapters',
     import {selectWorkflowCases,createWorkflowFixture,verifyWorkflowOutput} from ${JSON.stringify(new URL('./workflow-cases.mjs', import.meta.url).href)};
     const cases=selectWorkflowCases({profile:'full'}).filter(value=>value.task==='batch-projection');
     assert.equal(cases.length,4);
-    for(const adapter of await createWorkflowAdapters()) for(const benchmarkCase of cases) {
-      const fixture=createWorkflowFixture(benchmarkCase);
-      assert.equal(fixture.expected.values.length,benchmarkCase.outputMode==='full'?benchmarkCase.rows*2:8);
-      assert.equal(adapter.supports(benchmarkCase),null);
-      verifyWorkflowOutput(fixture,adapter.createRunner(fixture)(),adapter.id+'/'+benchmarkCase.id);
+    const single=selectWorkflowCases({caseIds:['roundtrip-100k-f32','add-100k-f32','sum-1m-f32',
+      'matmul-256-f32','batch-full-inline-1k-f32']});
+    for(const adapter of await createWorkflowAdapters()) {
+      for(const benchmarkCase of cases) {
+        const fixture=createWorkflowFixture(benchmarkCase);
+        assert.equal(fixture.expected.values.length,benchmarkCase.outputMode==='full'?benchmarkCase.rows*2:8);
+        assert.equal(adapter.supports(benchmarkCase),null);
+        verifyWorkflowOutput(fixture,adapter.createRunner(fixture)(),adapter.id+'/'+benchmarkCase.id);
+      }
+      for(const benchmarkCase of single) {
+        if(adapter.id!=='ndarx-stable') {
+          assert.match(adapter.supports(benchmarkCase),/Float64/);
+          continue;
+        }
+        const fixture=createWorkflowFixture(benchmarkCase);
+        assert.equal(adapter.supports(benchmarkCase),null);
+        verifyWorkflowOutput(fixture,adapter.createRunner(fixture)(),benchmarkCase.id);
+      }
     }
   `], { encoding: 'utf8', timeout: 30_000, windowsHide: true });
   assert.equal(result.error, undefined); assert.equal(result.status, 0, result.stderr);

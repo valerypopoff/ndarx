@@ -302,14 +302,12 @@ above and add negative and positive cases for that binding.
 
 ## P6.1 Prepare one cost-reviewed wider-platform campaign
 
-**2026-12-14.** The [A3 freeze](../alpha-candidate-evidence.md#a3-successor-b42992f)
-at `b42992f` passed locally on a complete repeat.
-[Release #16](../alpha-candidate-evidence.md#a4-run-49181733061)
-passed the previous provenance checks. Repeat A3 for the
-[ARM64 repairs](../alpha-candidate-evidence.md#arm64-repair-controls).
-Require native Linux ARM64 Alpine Node 22 installation and all three
-[memory cases](../testing.md#native-memory-controls) on macOS ARM64
-Node 24, including the optimized build, in the next hosted attempt.
+**2026-12-14.** The [A3 freeze](../alpha-candidate-evidence.md#a3-successor-483a86d)
+at `483a86d` passed locally with a documented retry.
+[Release #17](../alpha-candidate-evidence.md#a4-run-49222420026)
+passed the native Linux ARM64 installations and all three macOS ARM64
+Node 24 [memory cases](../testing.md#native-memory-controls) in both profiles.
+Verify the separate Cargo setup and offline inventory test on hosted runners.
 Retain both Release #11 repairs and the
 [fixture](../testing.md#float32-fixture-reproducibility),
 [worker](../testing.md#native-worker-teardown) and

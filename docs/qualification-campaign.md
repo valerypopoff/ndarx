@@ -5,15 +5,15 @@ of `0.1.0-alpha.1`. The [evidence ledger](alpha-candidate-evidence.md)
 identifies the immutable local A3 result and any stop conditions. This plan
 does not authorize a transfer, a charge, a tag or a registry operation.
 
-**2026-12-14.** The [local A3 freeze](alpha-candidate-evidence.md#a3-successor-b42992f)
-on `codex/p61-probe-repair` is `b42992faadf0f461f02f94c4a20e4a66ae772b3f`.
-[Release #16](alpha-candidate-evidence.md#a4-run-49181733061) passed the
-previously timing-out fixture in all four affected jobs. Verify the
-[ARM64 repairs](alpha-candidate-evidence.md#arm64-repair-controls) on native
-Linux runners and macOS ARM64 Node 24 in both build profiles. Preserve
-the [original memory limits](testing.md#native-memory-controls). Repeat clean
-A3 for changed source and obtain fresh authorization before another
-attempt. Require all runtime jobs, observations and finalization together.
+**2026-12-14.** The [local A3 freeze](alpha-candidate-evidence.md#a3-successor-483a86d)
+on `codex/p61-spdx-repair` is `483a86dd49155c8b29f8628063f39e1c0fbafa78`.
+[Release #17](alpha-candidate-evidence.md#a4-run-49222420026) passed both preceding ARM64 regressions
+but stopped on the macOS ARM64 Node 24 SPDX and notices timeout.
+Preserve the failure and both memory limits. On the fresh attempt, check
+the separate pinned Cargo activation and locked fetch steps, then the
+offline native and Wasm suites with the unchanged SPDX deadline.
+Obtain fresh authorization before another attempt. Require all
+runtime jobs, observations and finalization together.
 
 ## Scope and access
 
@@ -125,7 +125,9 @@ hosted identity is rejected. Only a new hosted run can supply A4 evidence.
 
 1. Confirm a passing [A3 matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix)
    and explicit approval for the ledger SHA, branch and budget. Check for
-   running or queued duplicates. For a new source, push only the approved
+   running or queued duplicates. The [frozen branch](https://github.com/valerypopoff/ndarx/tree/codex/p61-spdx-repair)
+   was pushed and verified at `483a86d`. Recheck it before dispatch.
+   Keep the later peer and optimization work separate. For a new source, push only the approved
    local SHA to a **new** candidate branch. After a runner-capacity stop,
    verify the unchanged frozen branch against the A3 ledger before any
    approved fresh dispatch. Do not push main, open a PR, move an existing

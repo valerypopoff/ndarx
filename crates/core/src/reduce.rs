@@ -5,7 +5,7 @@
 // Implementation: typed/exact integer accumulation and floating-point
 // traversal with contiguous and checked-stride fast paths
 
-use crate::accumulation::{axis_base, fast_axis, logical_offset, sum};
+use crate::accumulation::{axis_base, fast_axis, logical_offset, sum, sum_dense};
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
@@ -90,7 +90,7 @@ fn checked_stride_index(base: isize, step: usize, stride: isize) -> Option<usize
 
 #[inline]
 fn sum_f64(slice: &[f64]) -> f64 {
-    sum(slice.len(), true, |i| slice[i])
+    sum_dense(slice)
 }
 
 #[inline]
@@ -1915,6 +1915,16 @@ fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
     if dtype == DType::Float32 && !matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
         let buffer = a.read_buffer();
         let dense = a.is_c_contiguous() || a.is_f_contiguous();
+        if dense && matches!(op, ReduceOp::Sum | ReduceOp::Mean) {
+            if let Some(values) = try_as_f32(&buffer, offset, size) {
+                let total = sum_dense(values);
+                return Ok(f64::from(if op == ReduceOp::Mean {
+                    total / size as f32
+                } else {
+                    total
+                }));
+            }
+        }
         return reduce_f32_values(op, size, true, |i| {
             let at = if dense {
                 offset + i * 4

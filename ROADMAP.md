@@ -7,11 +7,11 @@ The [competitive plan](docs/competitive-improvement-plan.md) and
 validation. Dated instructions below preserve their original context.
 The [local Windows preview](docs/developer-preview.md#windows-qualification-6f8c108)
 and its [feedback kit](docs/developer-preview.md#windows-feedback-kit-6f8c108)
-passed on one host. The [compiler probe repair](docs/alpha-candidate-evidence.md#a3-successor-b42992f)
-passed clean local A3 at `b42992f` on a separate repeat. [Release #16](docs/alpha-candidate-evidence.md#a4-run-49181733061)
-cleared the earlier provenance timeouts. Linux ARM64 execution and macOS
-ARM64 native memory require hosted verification of the
-[local repairs](docs/alpha-candidate-evidence.md#arm64-repair-controls).
+passed on one host. The [ARM64 successor](docs/alpha-candidate-evidence.md#a3-successor-dd583da)
+passed clean local A3 at `dd583da`. [Release #17](docs/alpha-candidate-evidence.md#a4-run-49222420026)
+passed native Linux ARM64 installs and macOS ARM64 memory checks.
+The [supply-chain repair](docs/alpha-candidate-evidence.md#a3-successor-483a86d)
+passed local A3 at `483a86d`. A4 still needs hosted confirmation on macOS Node 24.
 Large repeated work requires native. The general Wasm
 lifetime issue, hosted qualification, current speed and production readiness
 remain open.
@@ -126,7 +126,7 @@ M0–M8 below are release milestones. The similarly numbered M0–M3 in the
 | M3 | Direct and randomized conformance, safety harnesses and CI policy exist. The batch worker passes the new rejection and recovery tests. | Preserve the regressions, verify P4.0 hosted execution and obtain candidate detector and campaign evidence. |
 | M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | A5 promotion binding, protected authority and exact hosted execution. |
 | M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project integrations and exact retained link/sample evidence. |
-| M6 | A3 passed at `b42992f`. [Release #16](docs/alpha-candidate-evidence.md#a4-run-49181733061) exposed two ARM64 blockers. | Resolve the Linux crash and macOS memory failure, requalify the source, then complete a newly authorized rehearsal, A5 with fresh blind tasks, authorized A6 and seven clean days. |
+| M6 | [A3 passed at `483a86d`](docs/alpha-candidate-evidence.md#a3-successor-483a86d). The previous A4 stopped on the SPDX and notices test. | Verify the offline suites in a fresh authorized rehearsal. Follow with A5 using fresh blind tasks, authorized A6 and seven clean days. |
 | M7 | Not started. | Three validated alphas, six installed applications, upgrade and incident drills and 30 monitored days. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 

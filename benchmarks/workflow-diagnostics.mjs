@@ -55,6 +55,8 @@ const WORKFLOW_WORKER_URL = new URL('./workflow-worker.mjs', import.meta.url);
 const RUNNER_FILES = Object.freeze([
   THIS_FILE,
   fileURLToPath(new URL('./workflow-adapters.mjs', import.meta.url)),
+  fileURLToPath(new URL('./pyodide-runtime.mjs', import.meta.url)),
+  fileURLToPath(new URL('./pyodide-workflow.py', import.meta.url)),
   fileURLToPath(new URL('./workflow-cases.mjs', import.meta.url)),
   fileURLToPath(new URL('../examples/preprocess-contract.mjs', import.meta.url)),
   fileURLToPath(WORKFLOW_WORKER_URL),
@@ -220,7 +222,8 @@ performance floor nor alpha-candidate evidence.
 Options:
   --profile <smoke|full>        Case selection (default: smoke).
   --case <id>                   Select one bounded case; repeat to select more.
-  --implementation <id>         ndarx-stable, numpy-ts, or typedarray; repeat to select.
+  --implementation <id>         ndarx-stable, numpy-ts, typedarray, or pyodide-numpy.
+                                Repeat to select. Pyodide needs bench:install:pyodide first.
   --processes <n>               Fresh processes per peer/case, at least 3 (default: 3).
   --rounds <n>                  Complete Williams-order rounds (default: 6).
   --warmups <n>                 Unmeasured warmed runs per peer (default: 1).
@@ -378,6 +381,15 @@ function unsupportedResult(adapter, benchmarkCase) {
 }
 
 async function runWarmWorker(request) {
+  const runners = new Map();
+  try {
+    return await measureWarmWorker(request, runners);
+  } finally {
+    for (const { run } of runners.values()) run.dispose?.();
+  }
+}
+
+async function measureWarmWorker(request, runners) {
   assert(typeof globalThis.gc === 'function', 'workflow diagnostic worker requires node --expose-gc');
   const retained = retainedContext(request);
   const local = await readLocalWorkflowContext(request);
@@ -391,7 +403,6 @@ async function runWarmWorker(request) {
   assert(request.rounds % schedule.length === 0, 'worker request has incomplete Williams cycles');
   let sink = null;
   const lifecycle = createComparisonLifecycle({ clearSink: () => { sink = null; } });
-  const runners = new Map();
   const validation = new Map();
   for (const adapter of supported) {
     const fixture = createWorkflowFixture(benchmarkCase);
@@ -399,9 +410,9 @@ async function runWarmWorker(request) {
       packageRoot: retained.packageRoot, releaseProvenance: retained.releaseProvenance,
       expectedReleaseSha256: retained.expectedReleaseSha256,
     }, local);
+    runners.set(adapter.id, { fixture, run });
     sink = await run();
     validation.set(adapter.id, verifyWorkflowOutput(fixture, sink, `${benchmarkCase.id}/${adapter.id} setup`));
-    runners.set(adapter.id, { fixture, run });
   }
   const records = new Map(supported.map((adapter) => [adapter.id, {
     implementation: adapter.id,
@@ -461,8 +472,14 @@ async function runColdWorker(request) {
   const retained = retainedContext(request);
   const local = await readLocalWorkflowContext(request);
   const benchmarkCase = selectWorkflowCases({ caseIds: [request.caseId], profile: 'full' })[0];
+  // Cold children load only one implementation. Warm processes deliberately
+  // share all peers, so their RSS cannot be attributed to individual libraries.
+  const rssBeforeAdapterBytes = process.memoryUsage.rss();
+  const loadStarted = performance.now();
   const [adapter] = await createWorkflowAdapters({ include: [request.implementation],
     packageRoot: retained?.packageRoot ?? local?.localPackageRoot, verifyInstalledSource: !retained });
+  const adapterLoadMs = performance.now() - loadStarted;
+  const rssAfterAdapterBytes = process.memoryUsage.rss();
   const unsupported = unsupportedResult(adapter, benchmarkCase);
   if (unsupported) {
     if (local) await readLocalWorkflowContext(local);
@@ -480,9 +497,14 @@ async function runColdWorker(request) {
     packageRoot: retained.packageRoot, releaseProvenance: retained.releaseProvenance,
     expectedReleaseSha256: retained.expectedReleaseSha256,
   }, local);
-  const started = performance.now();
-  const output = await run();
-  const elapsedMs = performance.now() - started;
+  let output, elapsedMs;
+  try {
+    const started = performance.now();
+    output = await run();
+    elapsedMs = performance.now() - started;
+  } finally {
+    run.dispose?.();
+  }
   const correctness = verifyWorkflowOutput(fixture, output, `${benchmarkCase.id}/${adapter.id} cold first task`);
   if (local) await readLocalWorkflowContext(local);
   return {
@@ -491,6 +513,9 @@ async function runColdWorker(request) {
     caseId: benchmarkCase.id,
     implementation: adapter.id,
     status: 'pass',
+    adapterLoadMs,
+    rssBeforeAdapterBytes,
+    rssAfterAdapterBytes,
     taskElapsedMs: elapsedMs,
     correctness,
     peer: portablePeerProvenance(adapter),
@@ -643,6 +668,9 @@ export function createWorkflowDiagnosticReport(options, caseReports, metadata = 
       targetBatchMilliseconds: options.targetMs,
       counterbalance: 'Williams order within each fresh-process warm diagnostic',
       coldMeasurement: 'fresh Node process wall time plus first task; separate from warmed task timings',
+      adapterMeasurement: 'fresh single-peer load including provenance checks, before fixtures, with RSS sampled at both endpoints',
+      operationMeasurement: 'prepared inputs in the case dtype and owned JS output, except roundtrip which also imports on each call',
+      workflowMeasurement: 'import samples and weights, standardize, project and export requested JS results on every call',
       workerMeasurement: 'owned Worker creation, typed-array clone, task, message, and termination in every call',
       gcPolicy: COMPARISON_NODE_GC_POLICY,
       rssPolicy: COMPARISON_RSS_OBSERVATION_POLICY,
@@ -650,6 +678,7 @@ export function createWorkflowDiagnosticReport(options, caseReports, metadata = 
       caveats: [
         'Raw durations are local diagnostics, not a protected scorecard or release claim.',
         'RSS is sampled before/after batches and after finalizer draining; it is not a true process peak.',
+        'Warm processes share all peers. Only cold adapter RSS samples isolate a single implementation.',
         'Event-loop delay and stage attribution require separate instrumentation runs and are intentionally absent here.',
         ...(metadata.localInstalledSource ? ['Local installed cold/owned-worker wall times include source identity checks; not retained-mode startup timing.'] : []),
       ],
@@ -666,6 +695,7 @@ export function createWorkflowDiagnosticReport(options, caseReports, metadata = 
 
 export async function collectWorkflowDiagnostic(options, {
   invokeWorker = invokeWorkflowDiagnosticWorker,
+  onCaseComplete,
 } = {}) {
   const retained = retainedContext(options);
   const local = await readLocalWorkflowContext(options);
@@ -708,6 +738,7 @@ export async function collectWorkflowDiagnostic(options, {
       peers,
       results,
     });
+    onCaseComplete?.(caseReports.at(-1), caseReports.length, selectedCases.length);
   }
   if (local) await readLocalWorkflowContext(local);
   return caseReports;
@@ -758,7 +789,13 @@ async function main() {
     console.log(JSON.stringify(await executeWorkflowDiagnosticWorker(options.workerRequest)));
     return;
   }
-  const report = await runWorkflowDiagnostic(options);
+  const report = await runWorkflowDiagnostic(options, {
+    onCaseComplete({ id, results }, count, total) {
+      const times = results.map(row => `${row.implementation} ${row.warmSummary
+        ? (row.warmSummary.medianNs / 1e6).toPrecision(4) + ' ms' : row.status}`);
+      console.error(`[${count}/${total}] ${id} (warm)  ${times.join('  ')}`);
+    },
+  });
   console.log(`workflow diagnostic wrote ${report.cases.length} case(s) to ${options.output}`);
 }
 

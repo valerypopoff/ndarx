@@ -2,10 +2,10 @@
 
 **Reconciled 2026-12-14.** [plan.md](../plan.md) owns scheduling.
 The [application protocol](implementation/08-application-acceptance.md)
-replaces the former external tester requirement. The [A3 successor](alpha-candidate-evidence.md#a3-successor-b42992f)
-passed locally at `b42992f`. Repeat A3 on the [ARM64 repairs](alpha-candidate-evidence.md#arm64-repair-controls)
-before validating both [Release #16 blockers](alpha-candidate-evidence.md#a4-run-49181733061) in a newly authorized
-[single non-publishing campaign](qualification-campaign.md).
+replaces the former external tester requirement. The [A3 successor](alpha-candidate-evidence.md#a3-successor-483a86d)
+passed locally at `483a86d`. [Release #17](alpha-candidate-evidence.md#a4-run-49222420026) passed both preceding ARM64 regressions
+and stopped on the SPDX and notices timeout. Verify the offline suites
+in the next [authorized campaign](qualification-campaign.md).
 Historical approvals apply only to their original attempts.
 
 **Historical status from 2026-09-26.** A1/A2 source work
@@ -142,8 +142,8 @@ the separate protected publication approval and authority requirements.
 | A0 | Ledger, operator access, matrix, blind grading and authority | Prepare alongside A1–A3 | PARTIAL. Confirm access and task readiness. |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | PASSED on a complete repeat at `b42992f`. Repeat for any source change. |
-| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 1–2 hours plus queues for one attempt. Replan any repair. | OPEN. Run `49181733061` stopped on ARM64 Alpine Node 22. macOS ARM64 Node 24 exceeded the absolute RSS limit in the release build. |
+| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | PASSED at `483a86d` with a documented retry. Repeat for any source change. |
+| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 1–2 hours plus queues for one attempt. Replan any repair. | OPEN. Run `49222420026` stopped on the macOS ARM64 Node 24 supply-chain metadata timeout. |
 | A5 | Same-bundle installed applications, blind grading and decision after A4 | Rehearse before freeze and finish within candidate lifetime | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
 
