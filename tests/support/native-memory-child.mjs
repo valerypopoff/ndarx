@@ -164,8 +164,14 @@ if (mode === 'ledger-worker') {
   }
   assert.ok(samples.at(-1).rss - samples[7].rss < 128 * MIB, 'ordinary allocation retains repeated batches');
   console.log(JSON.stringify({ mode, samples }));
-} else if (mode === 'composition') {
+} else if (mode === 'composition' || mode === 'composition-marking') {
   assert.equal(typeof globalThis.gc, 'undefined', 'composed pressure must not force GC');
+  // Keep a nontrivial JS object graph reachable across every native batch.
+  // A nearly empty heap can finish serial marking before old backings pile up.
+  if (mode === 'composition-marking') {
+    assert.ok(process.execArgv.includes('--no-concurrent-marking'));
+    globalThis.markingRoots = Array.from({ length: 1_200_000 }, (_, i) => ({ i }));
+  }
   const rows = 1_000_000;
   const width = 8;
   const input = new Float64Array(rows * width);

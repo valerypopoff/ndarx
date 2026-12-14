@@ -111,7 +111,12 @@ describe('candidate rehearsal and promotion firewall', () => {
         for (const row of rows) {
           const runner = host === '${{ matrix.os }}' ? row.os
             : host === '${{ matrix.settings.host }}' ? row.host : host;
-          expect(runner).toMatch(/^(ubuntu-(latest|24\.04)|windows-2025|macos-15(-intel)?)$/);
+          if (runner === 'ubuntu-24.04-arm') {
+            expect(id).toBe('test-native-linux-runtime');
+            expect(row.runtime_platform).toBe('linux/arm64');
+          } else {
+            expect(runner).toMatch(/^(ubuntu-(latest|24\.04)|windows-2025|macos-15(-intel)?)$/);
+          }
           const total = totals[runner.split('-')[0] as keyof typeof totals];
           total[0] += copies;
           total[1] += copies * minutes;

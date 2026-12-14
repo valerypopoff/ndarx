@@ -5,15 +5,15 @@ of `0.1.0-alpha.1`. The [evidence ledger](alpha-candidate-evidence.md)
 identifies the immutable local A3 result and any stop conditions. This plan
 does not authorize a transfer, a charge, a tag or a registry operation.
 
-**2026-12-14.** The [local A3 freeze](alpha-candidate-evidence.md#a3-successor-24a09f1)
-on `codex/p61-group-repair` is `24a09f1cd563a0b0e944dd38746d0ca838479626`.
-[Release #15](alpha-candidate-evidence.md#a4-run-49173456038) passed the
-Ubuntu process tests and both macOS ARM64 Node 22
-[composition checks](testing.md#native-memory-controls). Four required
-jobs timed out in the provenance fixture after assembly. Resolve that
-timeout, repeat clean A3 and obtain fresh authorization before another
-attempt. Require all Linux ARM64 runtime jobs, the four observations and
-finalization in the same attempt. Preserve the original memory limits.
+**2026-12-14.** The [local A3 freeze](alpha-candidate-evidence.md#a3-successor-b42992f)
+on `codex/p61-probe-repair` is `b42992faadf0f461f02f94c4a20e4a66ae772b3f`.
+[Release #16](alpha-candidate-evidence.md#a4-run-49181733061) passed the
+previously timing-out fixture in all four affected jobs. Verify the
+[ARM64 repairs](alpha-candidate-evidence.md#arm64-repair-controls) on native
+Linux runners and macOS ARM64 Node 24 in both build profiles. Preserve
+the [original memory limits](testing.md#native-memory-controls). Repeat clean
+A3 for changed source and obtain fresh authorization before another
+attempt. Require all runtime jobs, observations and finalization together.
 
 ## Scope and access
 
@@ -61,7 +61,7 @@ listed group. Job limits apply separately to each matrix child.
 | Native builds | 4 L, W, 2 M | 16 L, 4 W, 7 M | 32 L, 8 W, 12 M | 25 |
 | Wasm build, assembly | 2 L | 5, 1 | 12, 3 | 30, 10 |
 | Direct native tests, both majors | 2 L, 2 W, 4 M | Incomplete | 14 L, 20 W, 24 M | 20 |
-| Debian 12 and Alpine 3.24, x64 and arm64, both majors | 8 L including QEMU | Incomplete | 8 × 8 | 20 |
+| Debian 12 and Alpine 3.24, x64 and arm64, both majors | 4 L x64 + 4 L ARM64, native | Incomplete | 8 × 8 | 20 |
 | Packed Wasm, temporary registry | 4 L | Incomplete | 2 × 7, 2 × 10 | 20, 30 |
 | Four observations, final evidence | 2 L | Incomplete | 60, 4 | 90, 10 |
 

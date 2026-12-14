@@ -224,9 +224,27 @@ const expectedLinuxRuntimeRows = (includeRustTarget) => PLATFORM_PACKAGES
       node,
       image: runtime.images[node],
       runtime_platform: `linux/${arch === 'x64' ? 'amd64' : 'arm64'}`,
-      qemu: arch === 'arm64',
+      host: arch === 'arm64' ? 'ubuntu-24.04-arm' : 'ubuntu-24.04',
     };
   }));
+
+const requireNativeLinuxRunner = (errors, source, jobName) => {
+  const job = workflowJobBlock(source, jobName);
+  const runners = job.filter((line) => /^    runs-on:/.test(line));
+  const commands = parseWorkflowRunCommands(source, jobName);
+  const guard = commands.indexOf('case "$RUNNER_ARCH:$NDARX_RUNTIME_PLATFORM" in');
+  const docker = commands.findIndex((command) => command.startsWith('docker run '));
+  if (
+    runners.length !== 1 || runners[0] !== '    runs-on: ${{ matrix.settings.host }}'
+    || job.some((line) => /setup-qemu-action/i.test(line))
+    || guard < 0 || docker <= guard
+    || commands[guard + 1] !== 'X64:linux/amd64|ARM64:linux/arm64) ;;'
+    || !/^\*\) .+; exit 1 ;;$/.test(commands[guard + 2])
+    || !commands[docker].includes('--platform "$NDARX_RUNTIME_PLATFORM"')
+  ) {
+    errors.push(`${jobName} must run each Linux image on its native runner architecture`);
+  }
+};
 
 /** Validate package metadata and exact source/retained runtime matrix tuples. */
 export const validateRuntimeSupportSources = ({
@@ -310,6 +328,9 @@ export const validateRuntimeSupportSources = ({
       parseWorkflowMatrixRows(promotionWorkflow, 'verify-published-linux-runtime', 'settings'),
       expectedLinuxRuntimeRows(false),
     );
+
+    requireNativeLinuxRunner(errors, releaseWorkflow, 'test-native-linux-runtime');
+    requireNativeLinuxRunner(errors, promotionWorkflow, 'verify-published-linux-runtime');
 
     const expectedNodeMajors = [...SUPPORTED_NODE_MAJORS];
     for (const job of [

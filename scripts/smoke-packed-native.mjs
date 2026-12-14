@@ -104,6 +104,7 @@ try {
     `${JSON.stringify({ private: true, type: 'commonjs' }, null, 2)}\n`,
     'utf8',
   );
+  console.error(`Installing packed ndarx and ${platformPackage} in a clean consumer`);
   runNpm(
     [
       'install',
@@ -126,6 +127,7 @@ try {
     ));
   }
 
+  console.error('Packed install and legal files verified. Starting native CommonJS smoke.');
   const cjsSmokePath = join(consumerDirectory, 'smoke.cjs');
   await writeFile(
     cjsSmokePath,

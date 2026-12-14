@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -59,7 +60,7 @@ describe('runtime support contract', () => {
       '            node: 22',
       `            image: ${RUNTIME_FLOORS.glibc.images[22]}`,
       '            runtime_platform: linux/amd64',
-      '            qemu: false',
+      '            host: ubuntu-24.04',
       '',
     ].join('\n');
     const incompleteReleaseWorkflow = releaseWorkflow.replace(removedTuple, '');
@@ -101,6 +102,66 @@ describe('runtime support contract', () => {
       'publish-candidate.yml verify-published must execute exactly one reviewed runtime-environment assertion',
       'publish-candidate.yml verify-published-linux-runtime must execute exactly one reviewed runtime-environment assertion',
     ]));
+  });
+
+  it('rejects emulated or mismatched Linux runners in rehearsal and promotion', () => {
+    const sources = {
+      packageJson: readManifest('package.json'),
+      releaseWorkflow: readWorkflow('release.yml'),
+      promotionWorkflow: readWorkflow('publish-candidate.yml'),
+      ciWorkflow: readWorkflow('ci.yml'),
+    };
+    for (const key of ['releaseWorkflow', 'promotionWorkflow'] as const) {
+      const source = sources[key];
+      for (const [before, after, error] of [
+        ['host: ubuntu-24.04-arm', 'host: ubuntu-24.04', 'exact supported runtime tuples'],
+        ['runs-on: ${{ matrix.settings.host }}', 'runs-on: ubuntu-24.04', 'native runner architecture'],
+        ['ARM64:linux/arm64', 'X64:linux/arm64', 'native runner architecture'],
+        ['--platform "$NDARX_RUNTIME_PLATFORM"', '--platform linux/amd64', 'native runner architecture'],
+      ]) {
+        const mutated = source.replaceAll(before, after);
+        expect(mutated).not.toBe(source);
+        expect(validateRuntimeSupportSources({ ...sources, [key]: mutated }))
+          .toContainEqual(expect.stringContaining(error));
+      }
+    }
+  });
+
+  it.runIf(process.platform === 'linux')('reports the failing Linux phase and preserves its exit code', () => {
+    for (const published of [false, true]) {
+      const source = readWorkflow(published ? 'publish-candidate.yml' : 'release.yml');
+      const body = source.split("<<'NDARX_RUNTIME'\n")[1].split('\n          NDARX_RUNTIME')[0];
+      const phases = [
+        'Checking linux-arm64-musl runtime',
+        ...(published ? ['Installing verification CLI'] : []),
+        'Installing dependencies',
+        published ? 'Verifying public native install' : 'Testing installed native package',
+      ];
+      // Exercise the real POSIX shell body, including the report redirections.
+      // Simulate a command dying after printing success, as in rehearsal 16.
+      for (let fail = 0; fail <= phases.length; fail++) {
+        const result = spawnSync('/bin/sh', ['-c', `
+          count=0
+          stub() {
+            count=$((count + 1))
+            echo "output-$count"
+            if [ "$count" = "$FAIL" ]; then return 132; fi
+          }
+          node() { stub; }
+          npm() { stub; }
+          ${body}
+        `], {
+          env: { FAIL: String(fail), EXPECTED_TARGET: 'linux-arm64-musl',
+            EXPECTED_FLOOR: 'musl', NDARX_PROVENANCE_MODE: 'required' },
+          encoding: 'utf8', timeout: 5000,
+        });
+        const status = fail ? 132 : 0;
+        expect(result.status, result.stderr).toBe(status);
+        const markers = result.stderr.trim().split('\n').filter(line => !line.startsWith('output-'));
+        expect(markers).toEqual([...phases.slice(0, fail || phases.length), `Linux runtime exit=${status}`]);
+        if (published) expect(result.stdout).toBe(!fail || fail === phases.length ? 'output-4\n' : '');
+      }
+    }
   });
 
   it('accepts only the tested Node 22 and 24 major lines', () => {

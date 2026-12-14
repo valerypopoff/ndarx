@@ -1,15 +1,19 @@
 # A1.4/A2 completion record and A3 candidate-validation matrix
 
-**2026-12-14.** The [process repair at `24a09f1`](alpha-candidate-evidence.md#a3-successor-24a09f1)
-passed all 99 Windows commands, Linux gates and four pinned Linux builds.
+**2026-12-14.** The [compiler probe repair at `b42992f`](alpha-candidate-evidence.md#a3-successor-b42992f)
+passed all 99 Windows commands, Linux gates and four pinned Linux builds
+in a fresh repeat. Finish the heavy Linux builds before running timed tests.
+Use dedicated temporary storage for the Debian suites and keep failed logs.
 Keep `cargo test --locked -p ndarx-node external_memory --features benchmark-diagnostics`
-and both ordinary and serial-marking composition cases in the matrix.
+and all three [composition cases](testing.md#native-memory-controls) in the matrix.
+Verify the Linux phase failure controls in a real POSIX shell and inspect
+the [native runner mapping](releasing.md#linux-release-builds) in both workflows.
 Keep the bounded-command tests on both Linux Node majors, including timeout
-and cancellation. [Release #15](alpha-candidate-evidence.md#a4-run-49173456038)
-passed those hosted regressions and the macOS ARM64 Node 22 memory checks.
-Before the next A3, exercise the provenance fixture with a cold Rust
-toolchain on Node 22 and 24. Require no automatic download, the existing
-10-second deadline and the complete input digest including the tail.
+and cancellation. Exercise the provenance fixture with a cold Rust
+toolchain on both majors. Require no automatic download, the existing
+10-second deadline and the full input digest. [Release #16](alpha-candidate-evidence.md#a4-run-49181733061)
+requires separate checks of the ARM64 Alpine Node 22 installation and
+macOS ARM64 Node 24 release-build composition with serial marking.
 
 Commit reconciliation (updated 2026-09-23): A1.4/A2 is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
@@ -129,6 +133,7 @@ A4 bundle and the [application protocol](implementation/08-application-acceptanc
 - [x] The repaired successor `48c620e` cleared both regressions locally and passed fresh A3. Hosted verification is open.
 - [x] The native memory repair `73aa805` passed clean A3 and 36 additional composition runs with the original limits. Its macOS memory checks passed in Release #15.
 - [x] The process repair `24a09f1` passed clean A3 and all 570 Linux diagnostics. Release #15 stopped on the provenance fixture.
+- [x] The probe repair `b42992f` passed a fresh A3 repeat. Release #16 passed the four affected fixture assertions and exposed two ARM64 blockers.
 - [x] The handoff names the remaining hosted, operator and application gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by

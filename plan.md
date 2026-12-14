@@ -22,12 +22,12 @@ have separate [release criteria](PRODUCT.md#alpha-exit-criteria).
 and Wasm adapters, both dual-precision examples and local install tooling exist.
 There is no qualified current release. The [Windows preview](docs/developer-preview.md#windows-qualification-6f8c108)
 is locally qualified at `6f8c108`. Use the retained files for that revision.
-The [Linux process repair](docs/alpha-candidate-evidence.md#a3-successor-24a09f1)
-passed clean A3 at `24a09f1`. [Release #15](docs/alpha-candidate-evidence.md#a4-run-49173456038)
-cleared the Ubuntu process tests and macOS ARM64 Node 22 memory checks.
-Four later jobs timed out in a benchmark provenance fixture. ARM64 Linux
-runtime validation and retained observations remain incomplete.
-No candidate was finalized.
+The [compiler probe repair](docs/alpha-candidate-evidence.md#a3-successor-b42992f)
+passed clean A3 at `b42992f` on a separate repeat. [Release #16](docs/alpha-candidate-evidence.md#a4-run-49181733061)
+passed the provenance fixture in all four previously affected jobs. The
+ARM64 Alpine Node 22 job exited with an illegal instruction under QEMU.
+The macOS ARM64 Node 24 job also logged a 790 MiB composition failure
+before cancellation. No candidate was finalized.
 Later working-tree changes are outside the qualified revisions.
 
 ## What changes the order
@@ -67,8 +67,8 @@ discovery and workflow policy. These controls passed at the Windows freeze.
 | 4. Rehearsed | [P4.3 applications](docs/developer-preview.md#p43-installed-application-rehearsal) | T/B in both precisions and F in Float64 passed the 20-row installed matrix and negative controls. A3 rechecked all 18 example files. |
 | 5. Rehearsed | [P4.4 blind AI evaluations](docs/developer-preview.md#p44-blind-integration-rehearsal) | Both Windows tasks passed unaided with fresh installs and hidden inputs. Repeat with fresh sessions and fixtures against A4. |
 | 6. Rehearsed locally | [P4.5 application evidence](docs/developer-preview.md#p45-promotion-rehearsal) | Local gates reject incomplete or mismatched evidence. Use the [A5 runbook](docs/application-evidence.md) on a real A4 bundle. |
-| 7. Passed P6.1 / A3 | [Frozen repair at `24a09f1`](docs/alpha-candidate-evidence.md#a3-successor-24a09f1) | Preserve the clean branch and local evidence. Repeat A3 if the source changes. |
-| 7b. **Next** A3–A4 | [Release #15 provenance timeout](docs/alpha-candidate-evidence.md#a4-run-49173456038) | Prevent optional compiler discovery from downloading a toolchain. Test a cold environment on both Node majors with the same deadline and full checksum. Repeat clean A3, then obtain authorization for a [full rehearsal](docs/qualification-campaign.md) with eight archives and four observations. |
+| 7. Passed P6.1 / A3 | [Frozen repair at `b42992f`](docs/alpha-candidate-evidence.md#a3-successor-b42992f) | Preserve both local attempts and the frozen branch. Repeat A3 if the source changes. |
+| 7b. **Next** A3–A4 | [ARM64 repair controls](docs/alpha-candidate-evidence.md#arm64-repair-controls) | Repeat clean A3 and obtain authorization for one [full rehearsal](docs/qualification-campaign.md). Require native Linux ARM64 installs and macOS ARM64 Node 24 debug and optimized composition with all three controls. Preserve 768 MiB peak and 128 MiB growth limits. |
 | 7c. P6.2 / A5–A6 | [Experimental npm alpha](docs/implementation/04-preview-and-release.md#p62-verify-a5-promote-and-monitor) | Rerun applications and blind tasks on the unexpired A4 bundle, review A5 and obtain separate protected approval to promote those bytes on `next`. Verify public installs and observe seven clean days. |
 | 8. M7–M8 | [Beta operations](docs/implementation/08-application-acceptance.md#a6-and-m7-observe-real-releases) | Add signal analysis, image processing and regression. Validate three public alphas, the six-application matrix, 30 monitored days and the full beta contract before beta promotion. |
 
@@ -138,7 +138,7 @@ Never combine runs from different candidates into a pass.
 | P4.5 | A5 replay and promotion gates implemented and tested locally. Real candidate evidence, approval and hosted verification remain open. |
 | Performance M0–M3 | Current same-artifact timing inconclusive. No current accepted NumPy/peer ratio. Preserve Q1/Q2 decisions and retry budgets. The 80% NumPy throughput target needs comparable evidence before any claim. |
 | P3b.1–2 | Design completed, repair on hold. The last repeated large Wasm workload exceeded the 1 GiB stop. Reopen only with a testable ownership hypothesis. |
-| P6.1–2 | A3 passed at `24a09f1`. A4 stopped on the provenance fixture. Hosted success, A5 evidence, protected publication and post-release validation remain open. |
+| P6.1–2 | A3 passed at `b42992f`. A4 remains blocked on Linux ARM64 execution and macOS ARM64 native memory. Hosted success, A5 evidence, protected publication and post-release validation remain open. |
 
 ## Scope and release decisions
 

@@ -503,24 +503,27 @@ known means, scales and all 64 correlations. It uses the same RSS ceiling and
 requires less than 128 MiB growth from iteration three to ten, without exposed
 GC or special V8 flags. This catches facade retention missed by the simple loop.
 Run the ordinary gate first. A separate regression repeats the exact profile
-in a fresh process with background marking disabled. Both runs retain the
+in a fresh process with background marking disabled. A third process
+keeps 1.2 million small JS objects reachable to exercise serial marking
+with more work per cycle. All three runs retain the
 same inputs, three event-loop turns, ten samples, numerical assertions,
 768 MiB absolute RSS and 128 MiB growth limits. On a limit violation the
 child prints the runtime, batch number and all samples collected to that
-point. The second command is a stress control only.
+point. The last two commands are additional stress controls.
 
 ```sh
 node tests/support/native-memory-child.mjs composition
 node --no-concurrent-marking tests/support/native-memory-child.mjs composition
+node --no-concurrent-marking tests/support/native-memory-child.mjs composition-marking
 ```
 
 The native binding charges each backing once per environment. Small
 backings need one adjustment and shared views need none. For capacity
 above 128 KiB, a [zero adjustment](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/api/api.cc#L9334-L9352)
 reads the isolate's external memory counter. The first charge covers the
-available space up to 448 MiB or one 128 KiB step, whichever is larger,
+available space up to 448 MiB or one 8 KiB step, whichever is larger,
 capped at the actual capacity. Report any remainder in steps of at most
-128 KiB. This gives [V8](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/heap/heap.cc#L1550-L1586)
+8 KiB. This gives [V8](https://github.com/nodejs/node/blob/v24.23.0/deps/v8/src/heap/heap.cc#L1323-L1373)
 more chances to advance marking under pressure. The counter differs from
 process RSS. The scheduling threshold neither rejects allocations nor
 changes the RSS limits. No collection is forced.

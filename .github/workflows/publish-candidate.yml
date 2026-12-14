@@ -368,61 +368,55 @@ jobs:
             node: 22
             image: node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365
             runtime_platform: linux/amd64
-            qemu: false
+            host: ubuntu-24.04
           - target: linux-x64-gnu
             floor: glibc
             node: 24
             image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
             runtime_platform: linux/amd64
-            qemu: false
+            host: ubuntu-24.04
           - target: linux-x64-musl
             floor: musl
             node: 22
             image: node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
             runtime_platform: linux/amd64
-            qemu: false
+            host: ubuntu-24.04
           - target: linux-x64-musl
             floor: musl
             node: 24
             image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
             runtime_platform: linux/amd64
-            qemu: false
+            host: ubuntu-24.04
           - target: linux-arm64-gnu
             floor: glibc
             node: 22
             image: node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365
             runtime_platform: linux/arm64
-            qemu: true
+            host: ubuntu-24.04-arm
           - target: linux-arm64-gnu
             floor: glibc
             node: 24
             image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
             runtime_platform: linux/arm64
-            qemu: true
+            host: ubuntu-24.04-arm
           - target: linux-arm64-musl
             floor: musl
             node: 22
             image: node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
             runtime_platform: linux/arm64
-            qemu: true
+            host: ubuntu-24.04-arm
           - target: linux-arm64-musl
             floor: musl
             node: 24
             image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
             runtime_platform: linux/arm64
-            qemu: true
-    runs-on: ubuntu-24.04
+            host: ubuntu-24.04-arm
+    runs-on: ${{ matrix.settings.host }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
-
-      - name: Enable arm64 execution through QEMU
-        if: matrix.settings.qemu
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-        with:
-          platforms: arm64
 
       - name: Download only the named prior-run candidate artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -441,6 +435,10 @@ jobs:
           NDARX_RUNTIME_PLATFORM: ${{ matrix.settings.runtime_platform }}
           NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
         run: |
+          case "$RUNNER_ARCH:$NDARX_RUNTIME_PLATFORM" in
+            X64:linux/amd64|ARM64:linux/arm64) ;;
+            *) echo "Runner $RUNNER_ARCH cannot qualify $NDARX_RUNTIME_PLATFORM natively" >&2; exit 1 ;;
+          esac
           docker run --rm --interactive \
             --platform "$NDARX_RUNTIME_PLATFORM" \
             --volume "$GITHUB_WORKSPACE:/workspace" \
@@ -450,11 +448,16 @@ jobs:
             --env NDARX_PROVENANCE_MODE="$NDARX_PROVENANCE_MODE" \
             "$NDARX_RUNTIME_IMAGE" sh -s > post-publish-report.json <<'NDARX_RUNTIME'
           set -eu
+          trap 'echo "Linux runtime exit=$?" >&2' EXIT
+          echo "Checking $EXPECTED_TARGET runtime" >&2
           node scripts/assert-runtime-environment.mjs \
             --target "$EXPECTED_TARGET" \
             --floor "$EXPECTED_FLOOR" >&2
+          echo "Installing verification CLI" >&2
           npm install --global npm@11.15.0 >&2
+          echo "Installing dependencies" >&2
           npm ci --ignore-scripts >&2
+          echo "Verifying public native install" >&2
           node scripts/verify-published-release.mjs \
             --release-directory candidate-evidence/release-packages \
             --provenance "$NDARX_PROVENANCE_MODE"

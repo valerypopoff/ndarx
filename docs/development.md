@@ -74,6 +74,9 @@ thread-local registry keys by environment and storage identity, counts views
 once, and releases the charge in the last wrapper's N-API finalizer. Never hold
 its borrow across `adjust_external_memory` (which can trigger collection), call
 N-API from core/Rayon destructors, or move a charged wrapper between threads.
+Keep the small-backing fast path independent of the high-pressure reporting
+step. When changing either, repeat the [serial marking controls](testing.md#native-memory-controls)
+and the installed CSV worker. A change can help one and delay collection in the other.
 Typed-array exports are independent JS-owned copies and have their own runtime
 accounting. Each thread-local byte pool/arena has a 79.96875 MiB total
 retained-capacity ceiling, with a separate 32 MiB surplus allowance inside it.

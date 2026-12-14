@@ -73,6 +73,10 @@ describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', ()
     expect(run('composition', '--no-concurrent-marking').samples).toHaveLength(10);
   }, 65_000);
 
+  it('reclaims old native batches during serial marking of a live JS object graph', () => {
+    expect(run('composition-marking', '--no-concurrent-marking').samples).toHaveLength(10);
+  }, 65_000);
+
   it('isolates concurrent environments and finalizes live arrays on worker teardown', () => {
     expect(run('workers', '--expose-gc').workers).toBe(6);
   }, 65_000);

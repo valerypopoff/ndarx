@@ -11,6 +11,154 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## ARM64 repair controls
+
+**2026-12-14. Local diagnostics after [Release #16](#a4-run-49181733061).**
+No macOS host or native Linux ARM64 runner participated in these checks.
+Preserve the failed hosted evidence and require both jobs on the successor.
+
+The unchanged composition passed locally on Debian x64 with Node 24.23.0
+and V8 13.6.233.17-node.66, matching the failed job's engine versions.
+With serial marking and 1.2 million additional reachable JS objects, the
+previous reporting schedule exceeded 768 MiB on all three Node 24 runs
+at batch three and all three Node 22.23.5 runs at batch six. An instrumented
+Node 24 probe showed 244, 488 and 732 MiB of live native backings. This
+reproduces delayed reclamation under marking pressure. The hosted log
+alone cannot identify which backings were still live on macOS.
+
+At the same 448 MiB pressure threshold, 64 and 32 KiB steps still let two
+batches accumulate in the probe. At 16 KiB, Node 22 grew by roughly 122 MiB
+in the new stress case. The [8 KiB schedule](testing.md#native-memory-controls)
+keeps the existing fast path through 128 KiB and reports only actual capacity.
+The optimized diagnostic build passed 18 Debian runs across the original,
+serial and additional live-graph cases. The six live-graph runs peaked at
+452.3 MiB with less than 1 MiB growth. One original serial run still grew
+122.1 MiB, close to the 128 MiB limit. Keep that check independent.
+All 20 Windows CSV worker controls passed with the optimized addon on
+Node 22.22.3 and 24.15.0 across both precisions. The main-thread sampler
+peaked at 646.7 MiB and maximum warm growth was 61.1 MiB.
+Local traces are in `target/p61-arm-diagnosis/`.
+
+Both workflows now select [architecture-matched runners](releasing.md#linux-release-builds)
+and preserve the eight pinned runtime tuples. Linux shell tests inject
+exit 132 after each command prints output, verify the last phase and
+check that later commands stay unexecuted. A native run must still verify
+the actual installation and addon. The original signal's cause is unknown.
+
+## A4 run 49181733061
+
+**2026-12-14. Cancelled on a required job failure.**
+[Release #16](https://github.com/valerypopoff/ndarx/actions/runs/49181733061)
+attempt 1 ran from 03:56:18 to 04:19:34 Tbilisi time. The single dispatch
+used `mode=rehearsal` on `codex/p61-probe-repair`. The branch and
+`source_revision` matched the [clean A3 commit](#a3-successor-b42992f)
+`b42992faadf0f461f02f94c4a20e4a66ae772b3f`. Remote `main` remained at
+`5d1616b`. GitHub recorded 32 successes, one failure and 17 cancellations.
+All 19 prerequisites, seven native builds, Wasm, assembly and the four
+x64 Linux runtime jobs passed. The observation ZIP contains only the
+in-progress marker for the first fixed-thread comparison. No candidate
+record or A5 input exists.
+
+**Provenance.** Ubuntu Node 24 passed all 571 diagnostic tests. Fifteen
+job logs show the two-case fixture passing in 1.47–2.91 seconds. The four
+[previously affected jobs](#a4-run-49173456038) passed that assertion
+under its unchanged 10-second deadline. All four jobs ended cancelled.
+
+| Fixture in the release matrix | Node 22 | Node 24 |
+| --- | --- | --- |
+| Packed Wasm | [2,046 ms](https://github.com/valerypopoff/ndarx/actions/runs/49181733061/job/151303610156) | [2,354 ms](https://github.com/valerypopoff/ndarx/actions/runs/49181733061/job/151303609985) |
+| Linux x64 GNU native | [1,583 ms](https://github.com/valerypopoff/ndarx/actions/runs/49181733061/job/151303610514) | [1,940 ms](https://github.com/valerypopoff/ndarx/actions/runs/49181733061/job/151303610304) |
+
+**ARM64 Alpine Node 22.** The [failed job](https://github.com/valerypopoff/ndarx/actions/runs/49181733061/job/151303610241)
+reported Alpine 3.24.1 and musl 1.2.6. QEMU 10.2.3 then reported signal 4
+(illegal instruction), exit 132. The combined step has no completion
+marker between the runtime assertion and `npm ci`. No successful install
+or addon invocation appears in that log. The failing process is unknown.
+The [campaign stop](qualification-campaign.md#authorized-execution-only)
+was requested at 04:19:16.
+
+The local diagnostic replay used all 699 source files, the workflow's
+pinned ARM64 Node 22 Alpine image and all eight verified archives. The
+runtime assertion, clean install, CommonJS and ESM checks, examples, 30
+telemetry, 44 preprocessing and five financial tests and TypeScript
+declarations passed on Node 22.23.1 with npm 10.9.8. The replay did
+not verify parity with the hosted emulator. Keep that hosted gate
+open. See `arm-22-checkout.log`. The earlier preparation error in
+`arm-22-local.log` used a subdirectory archive missing the assertion script.
+
+**macOS ARM64 Node 24.** This [cancelled release-build job](https://github.com/valerypopoff/ndarx/actions/runs/49181733061/job/151303610215)
+logged a failed [composition test](../tests/spec/native-memory.test.ts#L73)
+at 04:19:03, before cancellation. The ordinary case passed. With
+`--no-concurrent-marking`, Node 24.23.0 sampled RSS of 362.48, 545.67
+and 790.00 MiB in the first three batches. Batch three exceeded the
+768 MiB ceiling by 22 MiB. The third sample had under 5 MiB of JS heap
+in use. The debug job passed, so preserve both build modes when
+investigating. Keep the original ceiling and warm-growth limit.
+
+The private set in `target/a4-b42992f-r16/` includes the 616-entry log ZIP,
+macOS samples, fixture timings, job outcomes, archive hashes and local
+diagnostic inputs. The eight package hashes match the manifest with SHA-256
+`c445dc75eb4d22c054e51695e1d41f01ed74df45c21be539040619eb50b5bb72`.
+Use these files only for diagnosis.
+
+| File | SHA-256 |
+| --- | --- |
+| `logs-49181733061-1.zip` | `5fb4af5436427b8315224fa626c153f1941eebb326e2669eda0380c1da5e804a` |
+| `release-packages-49181733061-1.zip` | `5b02811641867a7ca6f6ed353408a2c2b638564adf28a0d22eb5778c91a4bbb6` |
+| `candidate-observations-49181733061-1.zip` | `0db79528c4782637fb8c01723b36f5e83304f187f7b0aeee5dfc5fc98fea60f8` |
+| `local-evidence-49181733061-1.zip` | `0abb92e5e3b463938cb53197cbdf5652a2467dd20e861c815f7fa5b1c1370de3` |
+
+## A3 successor b42992f
+
+**2026-12-14. Clean local A3 passed on a separate repeat.** Branch
+`codex/p61-probe-repair` points to
+`b42992faadf0f461f02f94c4a20e4a66ae772b3f`, tree
+`6da57927a5754b79ce73d55e6bdf8fa828b0eec1`. The
+[Release #15](#a4-run-49173456038) repair sets `RUSTUP_AUTO_INSTALL=0`
+on the optional compiler probe. Both the default and explicit opt-in
+regressions failed before the fix. The probe deadline, output cap, report
+checks, workflow, native code and memory limits are unchanged.
+
+**First local stop.** The initial Debian Node 24 debug suite recorded
+`ETIMEDOUT` at the provenance assertion and a cleanup hook timeout.
+The case took 44.27 seconds during a concurrent ARM64 build. This checkout
+already had the pinned Rust toolchain. Nine subsequent instrumented compiler
+probes took 15–48 ms. After the builds, the case took 1.36 and 1.52 seconds
+on Node 22 and 24 with empty rustup homes. The original stall has no
+per-operation trace. Keep its cause open. The first 89 Windows commands
+and the diagnostic runs are separate from the passing receipts. Retain
+`target/p61-probe-a3/stopped-b42992f.zip` with 162 files and SHA-256
+`b0b76060934c9a89a02068c62103ef4a00a4819153c40114d570cce2bc6d47ce`.
+
+**Changed conditions.** The repeat used a fresh detached checkout, new
+dependencies and build outputs, dedicated Debian test scratch on tmpfs
+and completed all four Linux cross-builds before starting timed suites.
+All 699 reviewed files matched. The 99 Windows commands passed from
+03:30:43 to 03:55:00 Tbilisi time. The two-case fixture took 1.32 and
+1.38 seconds in the full Debian suites under its original 10-second limit.
+
+| Gate | Result on the clean repeat |
+| --- | --- |
+| Compiler discovery | All nine focused tests passed on Windows and Linux on both Node majors. The loopback controls detected downloads by the unguarded rustup proxy. Both platforms passed all 46 provenance tests on each major with empty toolchain homes and no test download requests. |
+| Linux isolation | Eight Linux fixture runs covered absent Rust and cold rustup with default, enabled and disabled automatic installation. All returned the same digest for 1,000,003 Float64 values in 1.21–1.34 seconds. All 66 comparisons, 571 diagnostics and 20 real Linux process exit controls passed. |
+| Windows x64 | Rust passed 827 default, 824 no-default and six binding accounting tests. Node 22.22.3 and 24.15.0 each passed 5,563 native and 5,457 scalar Wasm tests with 106 skips. Both parity checks passed. Windows diagnostics passed 569 with two skips. |
+| Linux and packages | All four pinned Linux builds embedded the commit. Fixture regeneration matched both CPU settings. Debian Node 22.23.5 and 24.22.3 each passed 5,563 debug tests, 28 optimized regressions and 30 worker exits. Debian Node 24 verified the root tarball, three Wasm flavors, 79 application tests and 34,944 bounded comparisons. |
+| Applications | Windows passed installs, recovery, 139,776 bounded comparisons, four explicit-GC runs and 30 ordinary controls. Peak RSS reached 804.46 MiB in Float64 batch processing and growth reached 75.99 MiB in Float32 contiguous export. The 12 CSV controls peaked at 648.36 MiB with maximum growth 61.36 MiB. |
+| Composition | All 36 extra fresh processes passed. The 18 ordinary processes peaked at 374.70 MiB with maximum warm growth 0.28 MiB. The 18 serial-marking runs peaked at 552.74 MiB with maximum growth 122.23 MiB. Keep the original 768 MiB absolute and 128 MiB growth limits. |
+| Audits | Both root npm audits found zero vulnerabilities. Strict Cargo audit retained the existing two exceptions. The isolated legacy benchmark install reported five high and three critical findings. |
+
+The private set in `target/p61-probe-quiet-a3/` contains 445 verified files
+including full command receipts and 15 build output hashes.
+
+| File | SHA-256 |
+| --- | --- |
+| `a3-index.json` | `5d7da18f1cea4777fb020bac5de668edf3b2494545f594292d31c3010948eb69` |
+| `composition-index.json` | `77e2ed0719698935bc5471f28254ab73176a040885a8462a4500cb2f78782140` |
+| `docker-index.json` | `18e3dd155af78f48d1259de4d65ac90f1767582f9ab1f381af3e69403b4e074b` |
+| `linux-native-index.json` | `a69f42dc8a8fdf875fa5e56fbee0971bbcfb6de12c980bc0fa4920384b4c286e` |
+| `regression.log` | `a77b1ac96d809824e4885e6885936394a3081d70822ea02ca6d3b04eca73a90c` |
+| `private-local-a3-b42992f.zip` | `af9dbcf94524d628ea92b2bbd711fc15629e3b54431180d7ecd3ace02f389aab` |
+
 ## A4 run 49173456038
 
 **2026-12-14. Cancelled after required test failures.**

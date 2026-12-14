@@ -181,6 +181,19 @@ The same ephemeral registry rehearses recovery without altering retained archive
 
 ## Linux release builds
 
+Run the packed and public-install checks on machines matching the
+container architecture. Both workflows select `ubuntu-24.04` for x64
+and [`ubuntu-24.04-arm` for ARM64](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories).
+Reject a runner mismatch before starting Docker. Preserve the pinned
+Debian and Alpine images, both Node majors and all eight runtime rows.
+If a runner is unavailable, keep the gate open. Emulated runs are diagnostic.
+
+Use the last phase marker and the shell exit status to distinguish a
+runtime check that printed success before crashing from a failed install
+or native test. Markers go to stderr so the public verification report
+contains only JSON. The packed test also marks the clean consumer install
+and the first native load. Preserve the entire failed log.
+
 The four Linux targets share one `build-native` step in `release.yml`.
 Use the digest-pinned matrix image and stream the quoted script to
 `docker run --rm -i` on standard input. The runner owns the checkout.

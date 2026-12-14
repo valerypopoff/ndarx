@@ -152,7 +152,11 @@ pub(crate) struct MemoryCharge {
 // total to pace only the high-pressure part. These are scheduling parameters,
 // not allocation limits. See docs/testing.md for the two regression workloads.
 const PRESSURE_START: i64 = 448 * 1024 * 1024;
-const PRESSURE_STEP: i64 = 128 * 1024;
+// Keep the single-call path for small arrays independent of the pacing
+// granularity. At high pressure, 128 KiB steps left multiple full batches
+// pending during serial marking of a live JS object graph.
+const SINGLE_CHARGE_MAX: i64 = 128 * 1024;
+const PRESSURE_STEP: i64 = 8 * 1024;
 
 fn register_backing(
     key: Key,
@@ -163,8 +167,8 @@ fn register_backing(
     let mut reported = 0;
     let result = (|| -> Result<()> {
         // A zero adjustment reads V8's counter without changing it. Skip the
-        // query for views and for capacity that already fits in a single step.
-        let mut limit = if delta > PRESSURE_STEP {
+        // query for views and small, single-charge backings.
+        let mut limit = if delta > SINGLE_CHARGE_MAX {
             PRESSURE_START.saturating_sub(adjust(0)?).max(PRESSURE_STEP)
         } else {
             delta
@@ -247,21 +251,22 @@ impl ObjectFinalize for NdArray {
 
 #[cfg(test)]
 mod tests {
-    use super::{register_backing, Allocations, ALLOCATIONS, PRESSURE_START, PRESSURE_STEP};
+    use super::{
+        register_backing, Allocations, ALLOCATIONS, PRESSURE_START, PRESSURE_STEP,
+        SINGLE_CHARGE_MAX,
+    };
 
     #[test]
     fn paces_only_high_pressure_capacity_and_skips_shared_views() -> napi::Result<()> {
         let s = PRESSURE_STEP;
+        let small = SINGLE_CHARGE_MAX;
         let start = PRESSURE_START;
         for (current, bytes, expected) in [
             (start, 1, vec![1]),
-            (start, s, vec![s]),
+            (start, small, vec![small]),
             (0, 64_000_000, vec![0, 64_000_000]),
-            (start - 2 * s, 2 * s, vec![0, 2 * s]),
-            (start - 2 * s, 3 * s + 7, vec![0, 2 * s, s, 7]),
-            (start - 1, s + 1, vec![0, s, 1]),
-            (start, s * 2, vec![0, s, s]),
-            (start + s, s * 2 + 1, vec![0, s, s, 1]),
+            (start - 2 * small, 2 * small, vec![0, 2 * small]),
+            (start - small, small + s + 7, vec![0, small, s, 7]),
         ] {
             let key = (1, 2);
             let mut steps = Vec::new();
@@ -288,8 +293,35 @@ mod tests {
     }
 
     #[test]
+    fn paces_large_backings_across_and_above_the_pressure_threshold() -> napi::Result<()> {
+        let bytes = 64_000_000;
+        let start = PRESSURE_START;
+        for current in [start - bytes / 3, start - 1, start, start + bytes] {
+            let key = (1, 42);
+            let mut total = 0;
+            let mut calls = 0;
+            let owner = register_backing(key, bytes, |step| {
+                if calls == 0 {
+                    assert_eq!(step, 0);
+                } else {
+                    let available = (start - current - total).max(8 * 1024);
+                    assert_eq!(step, (bytes - total).min(available));
+                }
+                calls += 1;
+                total += step;
+                Ok(current + total)
+            })?;
+            assert_eq!(total, bytes);
+            ALLOCATIONS.with(|entries| {
+                assert_eq!(entries.borrow_mut().finalize(owner.key), bytes);
+            });
+        }
+        Ok(())
+    }
+
+    #[test]
     fn failed_charge_rolls_back_only_successful_steps() {
-        let steps = [0, PRESSURE_STEP * 2, PRESSURE_STEP, 7];
+        let steps = [0, SINGLE_CHARGE_MAX, PRESSURE_STEP, 7];
         for fail_at in 0..steps.len() {
             let key = (2, 4);
             let mut calls = Vec::new();
@@ -298,7 +330,7 @@ mod tests {
                 if calls.len() == fail_at + 1 {
                     return Err(napi::Error::from_reason("simulated charge failure"));
                 }
-                Ok(PRESSURE_START - 2 * PRESSURE_STEP)
+                Ok(PRESSURE_START - SINGLE_CHARGE_MAX)
             });
             assert!(result.is_err());
             let mut expected = steps[..=fail_at].to_vec();
