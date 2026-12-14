@@ -141,6 +141,11 @@ checking the first four boxes.
 
 ## 2. Starting-state capture and change boundary
 
+Run `npm run compat:check` on the intended checkout before creating the
+candidate commit. If test definitions changed, regenerate the inventory
+with `npm run compat:matrix`, review both generated files and recheck.
+Keep the post-build inventory gate. See the [stopped attempt](alpha-candidate-evidence.md#a3-stopped-at-2191fed).
+
 **Owner:** implementer. **Expected duration:** 30–60 minutes including the failing test.
 
 1. Recheck `git status --short`, `git diff --stat`, branch and full HEAD. The planning

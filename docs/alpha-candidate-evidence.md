@@ -11,6 +11,17 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A3 stopped at 2191fed
+
+**2026-12-14.** The first local ARM64 repair commit passed the four
+Linux builds and the native and scalar Wasm suites. The Windows
+`07-compat-inventory` gate failed because the generated inventory
+still listed 2,017 static test definitions. Regeneration found 2,019
+and changed only the count and timestamps. Run `npm run compat:check`
+before freezing and retain the same check inside A3. The stopped logs
+in `target/p61-arm-a3/` belong to `2191fed` only. Repeat the full gate
+on the corrected source.
+
 ## ARM64 repair controls
 
 **2026-12-14. Local diagnostics after [Release #16](#a4-run-49181733061).**
