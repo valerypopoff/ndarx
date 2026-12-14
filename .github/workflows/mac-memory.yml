@@ -9,7 +9,7 @@ permissions:
 jobs:
   memory:
     name: macOS ARM64 Node 24.23.0 (${{ matrix.profile }})
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     strategy:
       fail-fast: false

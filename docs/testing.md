@@ -492,8 +492,7 @@ addon in the parent masks the [Linux failure](alpha-candidate-evidence.md#a4-run
 ### Focused macOS memory investigation
 
 The diagnostic branch workflow runs on pushes to `codex/mac-memory-21*`.
-The macOS 26 ARM64 run is a fallback for unavailable macOS 15 capacity.
-It cannot qualify the macOS 15 target. Both jobs pin Node 24.23.0. Each runs six
+It runs only two macOS 15 ARM64 jobs on Node 24.23.0. Each job runs six
 rapid-copy trials and three trials of each composition control in fresh
 processes. Debug and release builds use the same child and safety limits.
 The ordinary result is enforced even after the separate diagnostic build.
@@ -544,20 +543,23 @@ backings need one adjustment and shared views need none. For capacity
 above 128 KiB, a [zero adjustment](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/api/api.cc#L9334-L9352)
 reads the isolate's external memory counter. Use this only as a
 [scheduling hint](https://nodejs.org/api/n-api.html#napi_adjust_external_memory).
-The first charge covers available space up to 320 MiB or one 2 KiB step,
-whichever is larger, capped at actual capacity. Report the remainder in
-steps of at most 2 KiB to give [V8](https://github.com/nodejs/node/blob/v24.23.0/deps/v8/src/heap/heap.cc#L1323-L1373)
-more chances to advance incremental marking. No collection is forced.
+The local experimental schedule starts splitting charges at 256 MiB,
+using steps of at most 2 KiB after the initial headroom. At or above
+448 MiB the bound falls to 512 bytes. Each adjustment returns the
+counter used to select the next bound. A drop below 448 MiB restores
+2 KiB steps. Every step is capped by the remaining capacity. The goal
+is to give [V8](https://github.com/nodejs/node/blob/v24.23.0/deps/v8/src/heap/heap.cc#L1323-L1373)
+more opportunities to advance marking without forcing collection or
+inflating the charge. The smaller steps can cost more N-API calls.
 
-For these two inputs, the retained JS buffer and four native buffers
-occupy roughly 275 or 305 MiB. If all remain charged, pacing starts
-within the first backing of batch two. At 448 MiB the copy burst could
-reach the last allocation of that batch before pacing started. Smaller
-steps also matter on Node 22. Check the first charge, step bound and
-exact total in the Rust ledger tests. Compare RSS and live backing bytes
-in fresh diagnostic processes. Only the uninstrumented checks establish
-the ordinary limits. Keep the copy burst separate from the original
-composition because their allocation timing differs.
+The frozen release candidate uses a 320 MiB threshold and 2 KiB steps.
+Preserve it for comparison. The prototype increased Windows Node 24
+debug copy peaks from 323.74 to 542.95 MiB even though both passed.
+Its effect on macOS remains unknown. Keep it isolated pending a matched
+baseline and repair comparison. Test exact totals, changing pressure
+and partial failure rollback in the Rust ledger tests. Compare RSS
+and live backing bytes in separate diagnostic processes. Only the
+uninstrumented controls establish the ordinary limits.
 
 On a failed query or charge, release the ledger entry and reverse only
 the accepted bytes. The last owner's finalizer subtracts a successful
