@@ -10,6 +10,11 @@ uplinks:
     url: https://registry.npmjs.org/
 
 packages:
+  # No upstream lookup for the bootstrap rehearsal, even after public launch.
+  'ndarx-bootstrap-probe*':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
   '@*/*':
     access: $all
     publish: $authenticated

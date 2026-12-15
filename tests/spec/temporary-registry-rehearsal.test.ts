@@ -98,8 +98,8 @@ describe('temporary registry auth isolation', () => {
       resolve(repositoryRoot, 'scripts', 'verdaccio-alpha.yaml'),
       'utf8',
     );
-    expect(config.match(/^\s+publish: \$authenticated$/gm)).toHaveLength(2);
-    expect(config.match(/^\s+unpublish: \$authenticated$/gm)).toHaveLength(2);
+    expect(config.match(/^\s+publish: \$authenticated$/gm)).toHaveLength(3);
+    expect(config.match(/^\s+unpublish: \$authenticated$/gm)).toHaveLength(3);
     expect(config).not.toMatch(/^\s+publish: \$all$/m);
     expect(config).not.toMatch(/^\s+unpublish: \$all$/m);
   });

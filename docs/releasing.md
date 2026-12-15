@@ -316,11 +316,47 @@ global publication concurrency group. It copies all eight revalidated tarballs
 to a private temporary directory, records their SHA-512 integrities from those
 bytes, and rechecks each private copy immediately before `npm publish`. The
 retained evidence directory is never a late npm path read after registry
-preflight. Registry preflight checks every
-root/platform dist-tag, rejects a SemVer downgrade, and compares the registry's
-SHA-512 integrity with the retained bytes. An exact archive is reused; a
-mismatch or unreadable response aborts. npm publication is not transactional,
-so platform archives publish first and the root archive last.
+preflight.
+
+### Publishing and resuming without a latest tag
+
+The [publication planner](../scripts/publication-plan.mjs) reads one public
+registry document per package before any writes. It checks the package name,
+the selected tag and the exact version's SHA-512 integrity together.
+An unversioned `npm view` can return success with empty output when only
+`next` exists. A query for a specific version can miss an existing name.
+Neither result proves a name is available.
+
+| Registry state | Publisher action |
+| --- | --- |
+| All names absent | Allow an authorized alpha.1 bootstrap start. |
+| Some names absent, all present names match the approved archive | Allow an authorized bootstrap resume. Publish only missing archives. |
+| Exact archive and correct tag | Skip the write. |
+| Exact archive with a missing or older tag | Repair the tag without republishing. |
+| Existing package, new version | Allow a later authorized OIDC release. Reject this state for bootstrap. |
+| Conflicting integrity, newer selected tag, invalid data or failed lookup | Stop before writing. |
+
+Only an explicit registry package-not-found response counts as absence.
+Complete platform changes before activating the root. The approval expiry
+is checked immediately before each write. After interruption, recheck
+the same approved manifest and all eight names. Never move `latest` to
+work around an alpha lookup failure.
+
+The temporary registry job now exercises synthetic first publication
+before seeding its separate containment baseline. To run just the local
+bootstrap checks with Docker and the release npm CLI available, use
+
+```sh
+node --input-type=module -e "import { rehearseBootstrap } from './scripts/rehearse-temporary-registry.mjs'; await rehearseBootstrap()"
+```
+
+The check plans recovery after each platform upload and after the root,
+removes and restores a synthetic platform tag, publishes a second synthetic
+alpha and verifies downgrade rejection. Verdaccio supplies a default
+`latest` on reads, so [the loopback tests](../tests/spec/publication-plan.test.ts)
+cover actual next-only and missing-tag documents separately. Local registry
+credentials cannot validate hosted OIDC. Full retained-artifact qualification
+and protected approval are still required.
 
 npm's [`npm trust` requirements](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
 require a package to exist before its trusted publisher can be configured.
@@ -439,7 +475,7 @@ npm package versions are immutable and a published release is not treated as tra
 5. create a new `alpha.N` version for all eight packages, repeat A3–A5 on the new retained evidence and publish through the normal authority path, and
 6. point `next` at the forward fix only after its full post-publication matrix passes. Never move `latest` during alpha containment.
 
-Before executing against npm, print and peer-review the exact eight package names from `scripts/package-contract.mjs` and confirm the currently resolved tags with read-only `npm view <name> dist-tags --json`. The equivalent mutation shapes are `npm dist-tag rm <name> next` (or `npm dist-tag add <name>@<known-good> next`) and `npm deprecate <name>@<broken-version> "<message>"`. The protected `npm-publication` environment, not an ordinary development shell, owns real registry mutations. The temporary-registry rehearsal above exercises this order safely on every candidate.
+Before executing against npm, print and peer-review the exact eight package names from `scripts/package-contract.mjs` and inspect the `dist-tags` field with a read-only GET of `https://registry.npmjs.org/<name>` for each package. The equivalent mutation shapes are `npm dist-tag rm <name> next` (or `npm dist-tag add <name>@<known-good> next`) and `npm deprecate <name>@<broken-version> "<message>"`. The protected `npm-publication` environment, not an ordinary development shell, owns real registry mutations. The temporary-registry rehearsal above exercises this order safely on every candidate.
 
 ## Prerelease and stable-release gate
 

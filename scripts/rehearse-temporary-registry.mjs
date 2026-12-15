@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -16,6 +17,8 @@ import {
   platformPackageName,
   platformOptionalDependencies,
 } from './package-contract.mjs';
+import { planPublication } from './publication-plan.mjs';
+import { createRegistryClient } from './verify-published-release.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
 
 const VERDACCIO_IMAGE =
@@ -442,29 +445,68 @@ const releaseDirectoryFromArgs = (argv) => {
   return argv[flag + 1];
 };
 
-export const main = async ({ argv = process.argv, environment = process.env } = {}) => {
-  const releaseDirectory = releaseDirectoryFromArgs(argv);
-  const archives = await loadReleaseArchives(releaseDirectory, { root });
-  const currentTarget = currentPlatformTarget();
-  if (!archives.platformTarballs.has(currentTarget)) {
-    throw new Error(`retained archives do not include current target ${currentTarget}`);
+// Exercise first publication separately from the stable-baseline containment
+// checks. Only the local registry can serve these synthetic package names.
+async function checkBootstrap({ temporaryRoot, client, registry, registryNpm, publish, publisherEnvironment }) {
+  const pack = async version => {
+    const { publishOrder } = await createSyntheticPackageSet({
+      temporaryRoot, label: version, rootPackageName: 'ndarx-bootstrap-probe', version,
+    });
+    const packed = parseJsonOutput(registryNpm([
+      'pack', ...publishOrder.map(p => p.directory), '--ignore-scripts', '--json', '--offline',
+    ], { env: publisherEnvironment, capture: true }), 'bootstrap archives');
+    return publishOrder.map(({ name }) => {
+      const item = packed.find(p => p.name === name);
+      assert.ok(item?.integrity && item.filename === `${name}-${version}.tgz`);
+      return { name, integrity: item.integrity, tarball: join(temporaryRoot, item.filename) };
+    });
+  };
+  const version = '0.1.0-alpha.1';
+  const packages = await pack(version);
+  const plan = bootstrapSession => planPublication(packages, {
+    registry: client, version, npmTag: 'next', authorityMode: 'bootstrap', bootstrapSession,
+  });
+  // At each interruption the exact prefix must be reusable, with only the
+  // remaining suffix eligible for publication. The root is always last.
+  for (let i = 0; i <= packages.length; i++) {
+    const steps = await plan(i === 0 ? 'start' : 'resume');
+    assert.deepEqual(steps.map(s => s.action), packages.map((_, j) => j < i ? 'skip' : 'publish'));
+    if (i < packages.length) publish(steps[i].entry.tarball, 'next');
   }
+  // Verdaccio 6 normalizes a missing latest to the highest version. The
+  // loopback metadata tests separately cover npm's next-only responses.
+  for (const { name } of packages) {
+    assertDistTags(name, (await client.getPackageMetadata(name))['dist-tags'], {
+      expected: { next: version },
+    });
+  }
+  const first = packages[0].name;
+  const tag = (...args) => registryNpm(['dist-tag', ...args, `--registry=${registry}`], { env: publisherEnvironment });
+  tag('rm', first, 'next');
+  const recovery = await plan('resume');
+  assert.deepEqual(recovery.map(s => s.action), packages.map((_, i) => i === 0 ? 'retag' : 'skip'));
+  tag('add', `${first}@${version}`, 'next');
+  assert.ok((await plan('resume')).every(s => s.action === 'skip'));
+  // Plan a later release against existing names. Only exercise the registry
+  // state transition here. Trusted publisher identity requires hosted approval.
+  const later = '0.1.0-alpha.2';
+  const laterPackages = await pack(later);
+  const laterPlan = () => planPublication(laterPackages, {
+    registry: client, version: later, npmTag: 'next', authorityMode: 'oidc',
+  });
+  const next = await laterPlan();
+  assert.ok(next.every(s => s.action === 'publish'));
+  for (const { entry } of next) publish(entry.tarball, 'next');
+  assert.ok((await laterPlan()).every(s => s.action === 'skip'));
+  await assert.rejects(plan('resume'), /backward/);
+  console.log('First publication, every partial bootstrap, tag recovery and later alpha passed.');
+}
 
-  const rootPackageName = archives.rootPackage.name;
-  const candidateVersion = archives.rootPackage.version;
-  const { baseline: baselineVersion, forwardFix: forwardFixVersion } =
-    syntheticRecoveryVersions(candidateVersion);
-  const platformNames = PLATFORM_PACKAGES.map(({ target }) =>
-    platformPackageName(rootPackageName, target));
-  const allPackageNames = [rootPackageName, ...platformNames];
-  const containmentOrder = [rootPackageName, ...platformNames];
-  const activationOrder = [...platformNames, rootPackageName];
-
+async function withTemporaryRegistry(environment, exercise) {
   const npmCli = resolveNpmCli(environment);
   const runNpm = (args, options = {}) =>
     run(process.execPath, [npmCli, ...args], options);
   const temporaryRoot = await mkdtemp(join(tmpdir(), 'ndarx-registry-rehearsal-'));
-  const currentConsumerDirectory = join(temporaryRoot, 'consumer-current');
   const containerName = `ndarx-alpha-registry-${randomUUID()}`;
   let containerMayExist = false;
   let failure;
@@ -531,16 +573,74 @@ export const main = async ({ argv = process.argv, environment = process.env } = 
       ],
       { env: publisherEnvironment },
     );
-    const readDistTags = (name) => parseJsonOutput(
-      registryNpm(
-        ['view', name, 'dist-tags', `--registry=${registry}`, '--json'],
-        { capture: true, env: anonymousEnvironment },
-      ),
-      `${name} dist-tags`,
-    );
-    const assertAllTags = (expected, absent) => {
+    // Synchronous npm commands can outlast the local server's keep-alive
+    // timeout while the event loop is blocked. Never reuse a stale socket.
+    const client = createRegistryClient({
+      registryUrl: registry,
+      fetchImpl: (url, options) => fetch(url, {
+        ...options, headers: { ...options.headers, connection: 'close' },
+      }),
+    });
+    const context = { temporaryRoot, client, registry, registryNpm, publish, publisherEnvironment };
+    await checkBootstrap(context);
+    if (exercise) await exercise({ ...context, anonymousEnvironment, runNpm });
+  } catch (error) {
+    failure = error;
+    if (containerMayExist) emitContainerLogs(containerName, environment);
+  }
+
+  const cleanupFailures = [];
+  if (containerMayExist) {
+    try {
+      cleanupContainer(containerName, environment);
+    } catch (error) {
+      cleanupFailures.push(error);
+    }
+  }
+  try {
+    await rm(temporaryRoot, { recursive: true, force: true });
+  } catch (error) {
+    cleanupFailures.push(error);
+  }
+  if (cleanupFailures.length > 0) {
+    failure = failure
+      ? new AggregateError(
+          [failure, ...cleanupFailures],
+          'temporary registry rehearsal and cleanup both failed',
+        )
+      : new AggregateError(cleanupFailures, 'temporary registry cleanup failed');
+  }
+  if (failure) throw failure;
+}
+
+// A focused local check never substitutes for the full retained-archive job.
+export const rehearseBootstrap = () => withTemporaryRegistry(process.env);
+
+export const main = async ({ argv = process.argv, environment = process.env } = {}) => {
+  const releaseDirectory = releaseDirectoryFromArgs(argv);
+  const archives = await loadReleaseArchives(releaseDirectory, { root });
+  const currentTarget = currentPlatformTarget();
+  if (!archives.platformTarballs.has(currentTarget)) {
+    throw new Error(`retained archives do not include current target ${currentTarget}`);
+  }
+
+  const rootPackageName = archives.rootPackage.name;
+  const candidateVersion = archives.rootPackage.version;
+  const { baseline: baselineVersion, forwardFix: forwardFixVersion } =
+    syntheticRecoveryVersions(candidateVersion);
+  const platformNames = PLATFORM_PACKAGES.map(({ target }) =>
+    platformPackageName(rootPackageName, target));
+  const allPackageNames = [rootPackageName, ...platformNames];
+  const containmentOrder = [rootPackageName, ...platformNames];
+  const activationOrder = [...platformNames, rootPackageName];
+  await withTemporaryRegistry(environment, async ({
+    temporaryRoot, client, registry, registryNpm, publish, publisherEnvironment, anonymousEnvironment, runNpm,
+  }) => {
+    const currentConsumerDirectory = join(temporaryRoot, 'consumer-current');
+    const readDistTags = async name => (await client.getPackageMetadata(name))['dist-tags'];
+    const assertAllTags = async (expected, absent) => {
       for (const name of allPackageNames) {
-        assertDistTags(name, readDistTags(name), { expected, absent });
+        assertDistTags(name, await readDistTags(name), { expected, absent });
       }
     };
 
@@ -551,7 +651,7 @@ export const main = async ({ argv = process.argv, environment = process.env } = 
       version: baselineVersion,
     });
     for (const entry of baselinePackages.publishOrder) publish(entry.directory, 'latest');
-    assertAllTags(
+    await assertAllTags(
       { latest: baselineVersion },
       ['next', FORWARD_FIX_STAGING_TAG, ANONYMOUS_PROBE_TAG],
     );
@@ -560,7 +660,7 @@ export const main = async ({ argv = process.argv, environment = process.env } = 
       packageName: rootPackageName,
       version: baselineVersion,
     });
-    assertDistTags(rootPackageName, readDistTags(rootPackageName), {
+    assertDistTags(rootPackageName, await readDistTags(rootPackageName), {
       expected: { latest: baselineVersion },
       absent: [ANONYMOUS_PROBE_TAG],
     });
@@ -570,7 +670,7 @@ export const main = async ({ argv = process.argv, environment = process.env } = 
       publish(archives.platformTarballs.get(target), 'next');
     }
     publish(archives.rootTarball, 'next');
-    assertAllTags(
+    await assertAllTags(
       { latest: baselineVersion, next: candidateVersion },
       [FORWARD_FIX_STAGING_TAG, ANONYMOUS_PROBE_TAG],
     );
@@ -642,7 +742,7 @@ console.log('Temporary-registry anonymous root-only install passed.');
         ['deprecate', spec, deprecation, `--registry=${registry}`],
         { env: publisherEnvironment },
       );
-      assertDistTags(name, readDistTags(name), {
+      assertDistTags(name, await readDistTags(name), {
         expected: { latest: baselineVersion },
         absent: ['next', FORWARD_FIX_STAGING_TAG],
       });
@@ -668,7 +768,7 @@ console.log('Temporary-registry anonymous root-only install passed.');
     for (const entry of forwardFixPackages.publishOrder) {
       publish(entry.directory, FORWARD_FIX_STAGING_TAG);
     }
-    assertAllTags(
+    await assertAllTags(
       { latest: baselineVersion, [FORWARD_FIX_STAGING_TAG]: forwardFixVersion },
       ['next'],
     );
@@ -682,12 +782,12 @@ console.log('Temporary-registry anonymous root-only install passed.');
         ['dist-tag', 'rm', name, FORWARD_FIX_STAGING_TAG, `--registry=${registry}`],
         { env: publisherEnvironment },
       );
-      assertDistTags(name, readDistTags(name), {
+      assertDistTags(name, await readDistTags(name), {
         expected: { latest: baselineVersion, next: forwardFixVersion },
         absent: [FORWARD_FIX_STAGING_TAG],
       });
     }
-    assertAllTags(
+    await assertAllTags(
       { latest: baselineVersion, next: forwardFixVersion },
       [FORWARD_FIX_STAGING_TAG, ANONYMOUS_PROBE_TAG],
     );
@@ -703,33 +803,7 @@ console.log('Temporary-registry anonymous root-only install passed.');
       environment: anonymousEnvironment,
     });
     console.log('Synthetic forward-fix publication and next retarget passed without moving latest.');
-  } catch (error) {
-    failure = error;
-    if (containerMayExist) emitContainerLogs(containerName, environment);
-  }
-
-  const cleanupFailures = [];
-  if (containerMayExist) {
-    try {
-      cleanupContainer(containerName, environment);
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  try {
-    await rm(temporaryRoot, { recursive: true, force: true });
-  } catch (error) {
-    cleanupFailures.push(error);
-  }
-  if (cleanupFailures.length > 0) {
-    failure = failure
-      ? new AggregateError(
-          [failure, ...cleanupFailures],
-          'temporary registry rehearsal and cleanup both failed',
-        )
-      : new AggregateError(cleanupFailures, 'temporary registry cleanup failed');
-  }
-  if (failure) throw failure;
+  });
 
   console.log(
     `Temporary registry rehearsal passed for ${currentTarget} via ${VERDACCIO_IMAGE}.`,

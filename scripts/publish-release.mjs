@@ -11,9 +11,9 @@ import { getPhysicalTemporaryDirectory } from './physical-temporary-directory.mj
 import { assertPublicationArchive, stagePublicationArchives } from './publish-archive-snapshot.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
 import { assertUnexpired, verifyPromotion } from './application-promotion.mjs';
+import { createRegistryClient } from './verify-published-release.mjs';
+import { planPublication } from './publication-plan.mjs';
 import {
-  assertBootstrapRegistryState,
-  assertDistTagNotDowngraded,
   assertPublishAuthority,
   hasNpmWriteCredential,
   isolatedOidcNpmEnvironment,
@@ -199,104 +199,29 @@ const packages = await stagePublicationArchives(
   retainedPackages, archives.stagingDirectory, publishArchiveDirectory,
 );
 
-const npmOutput = (result) => `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
-const isNpmNotFound = (result) => /E404|404 Not Found/i.test(npmOutput(result));
-
-// Publication jobs are serialized in the workflow, and this second guard
-// handles out-of-order or resumed runs. Check every package because a previous
-// partial release may have advanced a platform tag without publishing root.
-const existingPackageNames = [];
-for (const { name } of packages) {
-  const result = spawnNpm(['view', name, 'dist-tags', '--json'], {
-    capture: true,
-  });
-  if (result.status !== 0) {
-    if (isNpmNotFound(result)) {
-      if (authorityMode === 'oidc') {
-        throw new Error(
-          `OIDC publication requires the trusted publisher to be configured on existing package ${name}`,
-        );
-      }
-      continue;
-    }
-    process.stderr.write(npmOutput(result));
-    throw new Error(`Could not read npm dist-tags for ${name}`);
-  }
-  let distTags;
-  try {
-    distTags = JSON.parse(result.stdout);
-  } catch (error) {
-    throw new Error(`Could not parse npm dist-tags for ${name}: ${error.message}`);
-  }
-  if (distTags === null || typeof distTags !== 'object' || Array.isArray(distTags)) {
-    throw new Error(`npm returned invalid dist-tags for ${name}`);
-  }
-  existingPackageNames.push(name);
-  const currentVersion = distTags[npmTag];
-  if (currentVersion === undefined) continue;
-  if (typeof currentVersion !== 'string') {
-    throw new Error(`npm returned a non-string ${npmTag} tag for ${name}`);
-  }
-  assertDistTagNotDowngraded({
-    candidateVersion: rootPackage.version,
-    currentVersion,
-    packageName: name,
-    npmTag,
-  });
-}
-
-const unpublishedPackages = [];
-const reusedPackages = [];
-const candidateStates = new Map();
-for (const entry of packages) {
-  const { name, integrity } = entry;
-  const spec = `${name}@${rootPackage.version}`;
-  const result = spawnNpm(['view', spec, 'dist.integrity', '--json'], {
-    capture: true,
-  });
-  if (result.status === 0) {
-    let publishedIntegrity;
-    try {
-      publishedIntegrity = JSON.parse(result.stdout);
-    } catch (error) {
-      throw new Error(`Could not parse npm integrity for ${spec}: ${error.message}`);
-    }
-    if (publishedIntegrity !== integrity) {
-      throw new Error(
-        `Refusing to overwrite ${spec}: registry integrity ${publishedIntegrity ?? '(missing)'} does not match the retained archive`,
-      );
-    }
-    console.log(`Registry already contains the exact retained archive for ${spec}; skipping it.`);
-    candidateStates.set(name, 'matching');
-    reusedPackages.push(entry);
+// Finish all reads before the first write. Preserve platform-first order even
+// when resuming a mix of missing archives and missing tags.
+const registry = createRegistryClient();
+const plan = await planPublication(packages, {
+  registry, version: rootPackage.version, npmTag, authorityMode, bootstrapSession,
+});
+const registryFlag = `--registry=${registry.registryUrl}/`;
+let published = 0;
+for (const { entry, action } of plan) {
+  if (action === 'skip') continue;
+  if (action === 'retag') {
+    const spec = `${entry.name}@${rootPackage.version}`;
+    assertUnexpired(expiresAt);
+    const result = spawnNpm(['dist-tag', 'add', spec, npmTag, registryFlag]);
+    if (result.status !== 0) throw new Error(`Restoring npm tag ${npmTag} for ${spec} failed`);
     continue;
   }
-  if (!isNpmNotFound(result)) {
-    process.stderr.write(npmOutput(result));
-    throw new Error(`Could not confirm that ${spec} is unpublished`);
-  }
-  candidateStates.set(name, 'absent');
-  unpublishedPackages.push(entry);
-}
-
-if (authorityMode === 'bootstrap') {
-  const existingNames = new Set(existingPackageNames);
-  assertBootstrapRegistryState({
-    session: bootstrapSession,
-    packages: packages.map(({ name }) => ({
-      name,
-      nameExists: existingNames.has(name),
-      candidateState: candidateStates.get(name),
-    })),
-  });
-}
-
-for (const entry of unpublishedPackages) {
   await assertPublicationArchive(entry, publishArchiveDirectory);
   const { name, tarball } = entry;
   const publishArguments = [
     'publish',
     tarball,
+    registryFlag,
     '--ignore-scripts',
     '--access',
     'public',
@@ -313,18 +238,7 @@ for (const entry of unpublishedPackages) {
   if (result.status !== 0) {
     throw new Error(`Publishing retained archive for ${name} failed`);
   }
-}
-
-// An exact archive may already exist from a resumed partial release while its
-// shared dist-tag still points elsewhere. Publishing is immutable, but tags
-// are not, so explicitly restore the intended tag for every reused archive.
-for (const { name } of reusedPackages) {
-  const spec = `${name}@${rootPackage.version}`;
-  assertUnexpired(expiresAt);
-  const result = spawnNpm(['dist-tag', 'add', spec, npmTag]);
-  if (result.status !== 0) {
-    throw new Error(`Restoring npm tag ${npmTag} for reused archive ${spec} failed`);
-  }
+  published++;
 }
 
 if (npmIsolationDirectory) {
@@ -335,5 +249,5 @@ await rm(publishArchiveDirectory, { recursive: true, force: true });
 publishArchiveDirectory = undefined;
 
 console.log(
-  `Release complete for ${PLATFORM_PACKAGES.length} platform archives and ${rootPackage.name}@${rootPackage.version} with npm tag ${npmTag}; published ${unpublishedPackages.length}, reused ${packages.length - unpublishedPackages.length} exact registry archives.`,
+  `Release complete for ${PLATFORM_PACKAGES.length} platform archives and ${rootPackage.name}@${rootPackage.version} with npm tag ${npmTag}; published ${published}, reused ${packages.length - published} exact registry archives.`,
 );

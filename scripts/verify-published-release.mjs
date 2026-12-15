@@ -94,7 +94,7 @@ export const createRegistryClient = ({
     return url;
   };
 
-  const request = async (url, label, accept) => {
+  const request = async (url, label, accept, allowMissing = false) => {
     let response;
     try {
       response = await fetchImpl(url, {
@@ -102,19 +102,14 @@ export const createRegistryClient = ({
           accept,
           'cache-control': 'no-cache',
         },
-        redirect: 'follow',
+        redirect: allowMissing ? 'error' : 'follow',
         signal: AbortSignal.timeout(requestTimeoutMs),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`${label} request failed: ${message}`, { cause: error });
     }
-    if (!response?.ok) {
-      throw new Error(
-        `${label} request failed with HTTP ${response?.status ?? '(unknown)'}`,
-      );
-    }
-    if (typeof response.url === 'string' && response.url) {
+    if (typeof response?.url === 'string' && response.url) {
       const finalOrigin = new URL(response.url).origin;
       if (finalOrigin !== registry.origin) {
         throw new Error(
@@ -122,13 +117,27 @@ export const createRegistryClient = ({
         );
       }
     }
+    if (allowMissing && response?.status === 404) {
+      const body = await response.json();
+      const missing = body?.error === 'Not found' ||
+        (registry.hostname === '127.0.0.1' && body?.error === 'no such package available');
+      if (missing && Object.keys(body).length === 1) {
+        return undefined;
+      }
+      throw new Error(`${label} returned an unexpected 404 response`);
+    }
+    if (!response?.ok) {
+      throw new Error(
+        `${label} request failed with HTTP ${response?.status ?? '(unknown)'}`,
+      );
+    }
     return response;
   };
 
   return Object.freeze({
     registryUrl: registry.href.replace(/\/$/, ''),
 
-    async getPackageMetadata(packageName) {
+    async getPackageMetadata(packageName, { allowMissing = false } = {}) {
       const packageUrl = new URL(
         `${registry.pathname}/${encodeURIComponent(packageName)}`.replace(/\/{2,}/g, '/'),
         registry,
@@ -137,8 +146,9 @@ export const createRegistryClient = ({
         packageUrl,
         `npm metadata for ${packageName}`,
         'application/json',
+        allowMissing,
       );
-      return response.json();
+      return response?.json();
     },
 
     async downloadTarball(tarballUrl, packageSpec) {

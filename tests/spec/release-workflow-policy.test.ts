@@ -366,6 +366,9 @@ describe('candidate rehearsal and promotion firewall', () => {
     const publisher = readFileSync('scripts/publish-release.mjs', 'utf8');
     expect(publisher).toContain('await verifyPromotion(releaseDirectory)');
     expect(publisher.indexOf('await verifyPromotion(')).toBeLessThan(publisher.indexOf('spawnNpm(['));
+    expect(publisher).not.toContain("spawnNpm(['view'");
+    expect(publisher.indexOf('await planPublication(')).toBeGreaterThan(publisher.indexOf('await verifyPromotion('));
+    expect(publisher.indexOf('await planPublication(')).toBeLessThan(publisher.indexOf('for (const { entry, action } of plan)'));
     expect(publisher).toMatch(/assertUnexpired\(expiresAt\);\s+const result = spawnNpm\(publishArguments\)/);
     expect(publisher).toMatch(/assertUnexpired\(expiresAt\);\s+const result = spawnNpm\(\['dist-tag'/);
   });

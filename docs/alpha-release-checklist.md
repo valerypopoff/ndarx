@@ -76,6 +76,7 @@ These are required checks on this candidate. Outside feedback is optional.
 
 ## Authority and publication
 
+- [ ] The [next-only and partial recovery checks](releasing.md#publishing-and-resuming-without-a-latest-tag) pass on the reviewed source.
 - [ ] All eight npm names are rechecked immediately before bootstrap.
 - [ ] The protected `npm-publication` environment has explicit reviewers.
 - [ ] Promotion dispatch names the exact candidate run ID, run attempt, tag, and manifest SHA-256; it validates the tuple before approval and never builds or packs replacement bytes.
