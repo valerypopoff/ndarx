@@ -26,6 +26,7 @@ const PROVENANCE_INPUTS: &[&str] = &[
     "spikes",
     "src",
     "tests",
+    "tools",
     ".gitattributes",
     ".gitignore",
     "AGENTS.md",
