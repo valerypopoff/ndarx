@@ -51,19 +51,20 @@ L denotes Ubuntu x64, W Windows 2025 x64 and M macOS 15 arm64 or Intel.
 Times with a multiplier are **per job**. Other times are sums for the
 listed group. Job limits apply separately to each matrix child.
 [Both ARM64 pairs](releasing.md#macos-arm64-runner-allocation) run Node 22
-then 24. Count three ARM64 allocations across the rehearsal, one each for
-debug validation, the native build and optimized validation. The two test
-jobs keep the combined time budgets and the original per-suite timeouts.
+then 24. Count two ARM64 allocations. The first runs both debug suites and
+builds the release binding. The second validates the assembled packages.
+In the rehearsal, count 75 minutes for the first job (25 per debug suite
+and 25 for the build). For ordinary CI the job limit stays at 50 minutes.
 The estimates allow the same total minutes until hosted results are available.
 
 | Jobs | Runners | Historical minutes | Planned minutes | Limit per job |
 | --- | --- | --- | --- | --- |
 | Validate dispatched revision and metadata | L | 1 | 2 | 5 |
 | CI lint, Rust tests, features, fixtures | 4 L | 1, 4, 1, 1 | 3, 7, 3, 2 | 12, 20, 12, 10 |
-| CI JS on both majors | 2 L, 2 W, 1 M arm64 | 10 L, 14 W, 4 M | 16 L, 20 W, 10 M | 25 L/W, 50 M |
+| CI JS on both majors and ARM64 binding | 2 L, 2 W, 1 M arm64 | 10 L, 14 W, 4 M tests | 16 L, 20 W, 16 M | 25 L/W, 75 M |
 | CI Wasm, compatibility, audit | 3 L | 3, 2, 6 | 10, 5, 10 | 30, 15, 25 |
 | Miri, ASan with UB checks, extended fuzz | 5 L | 1, 4, 53 | 5, 8, 3 × 22 | 30, 45, 45 |
-| Native builds | 4 L, W, 2 M | 16 L, 4 W, 7 M | 32 L, 8 W, 12 M | 25 |
+| Remaining native builds | 4 L, W, 1 M Intel | 16 L, 4 W, 7 M both builds | 32 L, 8 W, 6 M | 25 |
 | Wasm build, assembly | 2 L | 5, 1 | 12, 3 | 30, 10 |
 | Direct native tests, both majors | 2 L, 2 W, 2 M Intel, 1 M arm64 | Incomplete | 14 L, 20 W, 24 M | 20 each, 40 arm64 |
 | Debian 12 and Alpine 3.24, x64 and arm64, both majors | 4 L x64 + 4 L ARM64, native | Incomplete | 8 × 8 | 20 |
@@ -71,7 +72,7 @@ The estimates allow the same total minutes until hosted results are available.
 | Four observations, final evidence | 2 L | Incomplete | 60, 4 | 90, 10 |
 
 The [workflow regression](../tests/spec/release-workflow-policy.test.ts)
-checks the 48 jobs, runner classes and aggregate limits. All labels are
+checks the 47 jobs, runner classes and aggregate limits. All labels are
 [standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories).
 **Runner compute costs US$0 while the repository is public and these
 standard labels are used.** Check visibility, runner classes, cache and
@@ -82,8 +83,8 @@ at each review. Reprice any change before committing to paid resources.
 | --- | ---: | ---: | ---: |
 | Linux | 37 | 360 | 929 |
 | Windows | 5 | 48 | 115 |
-| macOS | 6 | 46 | 180 |
-| Total | 48 | 454 | 1,224 |
+| macOS | 5 | 46 | 180 |
+| Total | 47 | 454 | 1,224 |
 
 Allow roughly 1–2 hours elapsed plus queue time. The earlier US$20
 proposal assumed a private repository. Keep caches within the included

@@ -10,13 +10,22 @@ The hosted rehearsal, A5 evaluation and approvals remain separate.
 
 ### macOS ARM64 runner allocation
 
-The reusable CI job `js-test-macos-arm64` runs the complete debug checks
-on Node 22 then 24 on one standard `macos-15` runner. The native build
-still waits for CI and safety. Once assembly finishes, the required
-`test-native-macos-arm64` job downloads the binding, Wasm output and
-release archives for this run and attempt. It exercises both Node majors
-in the same order on one new runner. Intel and publication checks remain
-separate. There is no runner affinity across jobs.
+The reusable CI job `js-test-macos-arm64` runs Node 22 then 24 on one
+standard `macos-15` runner. Pushes and pull requests stop after the debug
+checks. Only the manual rehearsal passes the validated `release_revision`.
+After both debug checks succeed, the [ARM64 build](../.github/scripts/build-macos-arm64.sh)
+uses Node 24, pinned Rust, a new detached worktree, a fresh target directory
+and locked dependencies. It checks the dispatch mode, SHA, runtime, clean
+source and embedded binding identity. The upload contains only
+`ndarx.darwin-arm64.node` under the existing run and attempt name.
+
+This intermediate can exist while other CI and safety checks are pending.
+Assembly requires successful quality, safety, the six remaining native
+builds and Wasm. A missing binding fails assembly. Never reuse intermediate
+artifacts across attempts. After assembly, the required
+`test-native-macos-arm64` job downloads the binding, Wasm output and release
+archives for that attempt. It runs both majors on a separate ARM64 runner.
+Intel and publication jobs remain independent.
 
 Each setup selects the requested Node version. The [per-version script](../.github/scripts/test-macos-arm64.sh)
 checks Node, platform, architecture and revision, then uses a fresh detached
@@ -258,8 +267,8 @@ only consume the exact candidate artifact produced by a prior rehearsal.
 
 1. `release.yml` validates synchronized versions and runs the complete quality,
    safety, build, archive, and retained-package rehearsal matrix;
-2. call the complete main-CI and safety workflows as hard prerequisites;
-3. build seven native artifacts with Rust 1.95.0 and locked dependencies and build scalar, SIMD, and relaxed-SIMD Node.js Wasm artifacts;
+2. require the complete main-CI and safety workflows before assembly;
+3. build seven native artifacts with Rust 1.95.0 and locked dependencies, including the ARM64 macOS binding produced by the reusable CI job, and build scalar, SIMD, and relaxed-SIMD Node.js Wasm artifacts;
 4. download those build artifacts into one assembly job, verify the source layouts, generate the license allowlist report, SPDX SBOM, and notices, create the eight release archives once, write their checksum manifest, and upload the entire retained staging directory as one CI artifact;
 5. run the full native JS suite and retained native workflow on Node 22 and 24 across Linux x64 glibc, Windows x64 MSVC, macOS x64, and macOS arm64; the installed native smoke checks its binding build identity against the retained root sidecar;
 6. measure and assert the exact runtime target, distro identity, and libc family, plus dot-segment version prefixes, then run retained native smokes for both Node majors in digest-pinned Debian 12/glibc 2.36 and Alpine 3.24/musl 1.2.6 containers on Linux x64 and arm64;

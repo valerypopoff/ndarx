@@ -255,9 +255,21 @@ const requireMacPair = (errors, source, jobName, profile) => {
   const commands = parseWorkflowRunCommands(source, jobName);
   const expected = SUPPORTED_NODE_MAJORS.map(major =>
     `bash .github/scripts/test-macos-arm64.sh ${profile} ${major}`);
+  const buildsBinding = profile === 'debug';
+  if (buildsBinding) {
+    const [build, upload] = steps.splice(-2);
+    if (commands.pop() !== 'bash .github/scripts/build-macos-arm64.sh'
+      || !build?.includes('\n        id: arm64_build\n')
+      || !build.includes("\n        if: ${{ success() && github.event_name == 'workflow_dispatch' && inputs.release_revision != '' && steps.debug22.outcome == 'success' && steps.debug24.outcome == 'success' }}\n")
+      || !build.includes('\n          REVIEWED_SHA: ${{ inputs.release_revision }}\n')
+      || !upload?.includes("\n        if: ${{ success() && steps.arm64_build.outcome == 'success' }}\n")
+      || !upload.includes('\n          name: bindings-aarch64-apple-darwin-${{ github.run_id }}-${{ github.run_attempt }}\n')) {
+      errors.push('ARM64 binding must follow both successful debug checks in the reviewed release attempt');
+    }
+  }
   if (!/^    runs-on: macos-15$/m.test(header)
     || /^    strategy:|^\s+(?:- )?continue-on-error:/m.test(body)
-    || (body.match(/^\s+(?:- )?if:/gm) ?? []).length !== 2
+    || (body.match(/^\s+(?:- )?if:/gm) ?? []).length !== (buildsBinding ? 4 : 2)
     || ready < 0 || steps.length !== ready + 1 + expected.length * 2
     || JSON.stringify(commands) !== JSON.stringify(expected)
     || SUPPORTED_NODE_MAJORS.some((major, i) => {
@@ -265,6 +277,7 @@ const requireMacPair = (errors, source, jobName, profile) => {
       const test = steps[ready + 2 + 2 * i];
       return !/^        uses: actions\/setup-node@[a-f0-9]{40}(?: #.*)?$/m.test(setup)
         || !setup.includes(`\n          node-version: ${major}\n`)
+        || (buildsBinding && !test.includes(`\n        id: debug${major}\n`))
         || !test.trimEnd().endsWith(`\n        run: ${expected[i]}`)
         || (major === 24 && (
           !setup.includes('\n        id: node24\n')

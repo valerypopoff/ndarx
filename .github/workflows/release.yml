@@ -84,6 +84,8 @@ jobs:
       contents: read
       checks: write
     uses: ./.github/workflows/ci.yml
+    with:
+      release_revision: ${{ inputs.source_revision }}
 
   safety:
     name: Detector and fuzz contract
@@ -102,8 +104,6 @@ jobs:
         settings:
           - target: x86_64-apple-darwin
             host: macos-15-intel
-          - target: aarch64-apple-darwin
-            host: macos-15
           - target: x86_64-unknown-linux-gnu
             host: ubuntu-latest
             docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-debian@sha256:6f910fc8a723a1eeab2483d2302e8c1fabe36e54c51eb0da27fafd5c3083e08c
@@ -250,7 +250,7 @@ jobs:
   assemble-packages:
     name: Assemble retained release archives
     timeout-minutes: 10
-    needs: [build-native, build-wasm]
+    needs: [quality, safety, build-native, build-wasm]
     runs-on: ubuntu-latest
     outputs:
       manifest_sha256: ${{ steps.retained-manifest.outputs.sha256 }}

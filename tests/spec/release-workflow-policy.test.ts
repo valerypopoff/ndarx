@@ -97,7 +97,11 @@ describe('candidate rehearsal and promotion firewall', () => {
           calls.push(call[1]);
           continue;
         }
-        const minutes = Number(body.match(/^    timeout-minutes: (\d+)$/m)?.[1]);
+        const timeout = body.match(/^    timeout-minutes: (.+)$/m)?.[1];
+        if (id === 'js-test-macos-arm64') {
+          expect(timeout).toBe("${{ inputs.release_revision != '' && 75 || 50 }}");
+        }
+        const minutes = id === 'js-test-macos-arm64' ? 75 : Number(timeout);
         expect(minutes, id).toBeGreaterThan(0);
         const host = body.match(/^    runs-on: (.+)$/m)![1];
         // Only the matrix portion can expand the runner count.
@@ -124,16 +128,15 @@ describe('candidate rehearsal and promotion firewall', () => {
       }
     }
     expect(calls.sort()).toEqual(['./.github/workflows/ci.yml', './.github/workflows/safety.yml']);
-    expect(totals).toEqual({ ubuntu: [37, 929], windows: [5, 115], macos: [6, 180] });
+    expect(totals).toEqual({ ubuntu: [37, 929], windows: [5, 115], macos: [5, 180] });
   });
 
   it('keeps the macOS time budgets and binds the optimized pair to this attempt', () => {
     const debug = job(readWorkflow('ci.yml'), 'js-test-macos-arm64', 'wasm-test');
     const release = job(rehearsal, 'test-native-macos-arm64', 'test-native-linux-runtime');
-    for (const [body, minutes] of [[debug, 25], [release, 20]] as const) {
-      expect(body).toContain(`\n    timeout-minutes: ${2 * minutes}\n`);
-      expect(body.split(`\n        timeout-minutes: ${minutes}\n`)).toHaveLength(3);
-    }
+    expect(debug.split('\n        timeout-minutes: 25\n')).toHaveLength(4);
+    expect(release).toContain('\n    timeout-minutes: 40\n');
+    expect(release.split('\n        timeout-minutes: 20\n')).toHaveLength(3);
     expect(release).toContain('needs: assemble-packages');
     for (const [name, path] of [
       ['bindings-aarch64-apple-darwin', 'bindings'],
@@ -146,6 +149,27 @@ describe('candidate rehearsal and promotion firewall', () => {
       );
     }
     expect(release).not.toMatch(/^ +(?:run-id|repository|github-token):/m);
+  });
+
+  it('only builds the ARM64 binding in the reviewed rehearsal and gates assembly on both contracts', () => {
+    const ci = readWorkflow('ci.yml');
+    const debug = job(ci, 'js-test-macos-arm64', 'wasm-test');
+    expect(ci).toMatch(/workflow_call:\s+inputs:\s+release_revision:\s+description: [^\n]+\s+type: string\s+default: ''/);
+    const quality = job(rehearsal, 'quality', 'safety');
+    expect(quality).toContain('needs: validate');
+    expect(quality).toContain('uses: ./.github/workflows/ci.yml\n    with:\n      release_revision: ${{ inputs.source_revision }}');
+    expect(debug).toContain('persist-credentials: false');
+    expect(debug).toContain('DISPATCH_MODE: ${{ github.event.inputs.mode }}');
+    expect(debug).toContain('uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02');
+    expect(debug).toContain('path: ${{ runner.temp }}/ndarx-arm64-release/ndarx.darwin-arm64.node\n          if-no-files-found: error');
+    const builds = job(rehearsal, 'build-native', 'build-wasm');
+    expect(builds).not.toContain('aarch64-apple-darwin');
+    expect(builds).toContain('needs: [validate, quality, safety]');
+    const assembly = job(rehearsal, 'assemble-packages', 'test-native');
+    expect(assembly).toContain('needs: [quality, safety, build-native, build-wasm]');
+    expect(assembly).not.toMatch(/^    if:|continue-on-error:/m);
+    expect(assembly).toContain('pattern: bindings-*-${{ github.run_id }}-${{ github.run_attempt }}');
+    expect(assembly).toContain('npm run package:assemble-native -- native-artifacts');
   });
 
   it('prepares all locked license sources before the downloaded-binding suites run offline', () => {

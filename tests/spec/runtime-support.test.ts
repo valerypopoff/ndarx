@@ -133,6 +133,91 @@ describe('runtime support contract', () => {
     }
   });
 
+  it('rejects bypasses of the debug-to-build and build-to-upload gates', () => {
+    const ci = readWorkflow('ci.yml');
+    for (const before of [
+      "github.event_name == 'workflow_dispatch' && ",
+      "inputs.release_revision != '' && steps.debug22.outcome == 'success' && ",
+      " && steps.debug24.outcome == 'success'",
+      " && steps.arm64_build.outcome == 'success'",
+      'REVIEWED_SHA: ${{ inputs.release_revision }}',
+      'bindings-aarch64-apple-darwin-${{ github.run_id }}-${{ github.run_attempt }}',
+    ]) {
+      expect(validateRuntimeSupportSources({
+        packageJson: readManifest('package.json'),
+        releaseWorkflow: readWorkflow('release.yml'),
+        promotionWorkflow: readWorkflow('publish-candidate.yml'),
+        ciWorkflow: ci.replace(before, ''),
+      }), before).toContainEqual(expect.stringContaining('ARM64 binding must follow'));
+    }
+  });
+
+  it.runIf(process.platform !== 'win32')('accepts only a fresh, identity-matched ARM64 release binary', () => {
+    const script = readFileSync('.github/scripts/build-macos-arm64.sh', 'utf8');
+    const sha = 'a'.repeat(40);
+    // Exercise the real Bash guards. Simulate the macOS toolchain and load a
+    // fixture module in place of the native addon for the final identity check.
+    const harness = `
+      git() {
+        case "$1" in
+          worktree)
+            [[ "$2 $3" == "add --detach" && $4 == "$RUNNER_TEMP/ndarx-arm64-release" && $5 == "$GITHUB_SHA" ]]
+            mkdir "$4" ;;
+          rev-parse) echo "$GITHUB_SHA" ;;
+          status) if [[ $CASE == dirty ]]; then echo " M Cargo.lock"; fi ;;
+          *) exit 81 ;;
+        esac
+      }
+      node() {
+        if [[ $1 == scripts/assert-runtime-environment.mjs ]]; then
+          [[ "$2 $3" == "--target darwin-arm64" ]]
+        elif [[ $# == 2 ]]; then
+          [[ $2 == *process.versions.node* && $2 == *24* ]]
+        else
+          command node -e "require.extensions['.node'] = require.extensions['.js']; $2" "$3"
+        fi
+      }
+      rustc() { echo "release: 1.95.0"; }
+      npm() {
+        [[ $1 == ci && $CARGO_TARGET_DIR == "$PWD/target" ]]
+        if [[ $CASE == stale ]]; then echo stale > ndarx.darwin-arm64.node; fi
+      }
+      npx() {
+        echo "$*"
+        case "$CASE" in
+          failed) return 42 ;;
+          missing) return 0 ;;
+          empty) : > ndarx.darwin-arm64.node ;;
+          *) echo 'exports.__ndarxBuildIdentity = () => process.env.TEST_ID' > ndarx.darwin-arm64.node ;;
+        esac
+      }
+      ${script}
+    `;
+    const command = 'napi build --platform --release --target aarch64-apple-darwin --cargo-flags=--locked --js false';
+    for (const scenario of ['push', 'mode', 'revision', 'dirty', 'stale', 'failed', 'missing', 'empty', 'wrong-id', 'pass']) {
+      const dir = mkdtempSync(join(tmpdir(), 'ndarx build-'));
+      try {
+        const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-c', harness], {
+          cwd: dir, encoding: 'utf8', timeout: 5000,
+          env: {
+            PATH: process.env.PATH, CASE: scenario, RUNNER_TEMP: dir, GITHUB_SHA: sha,
+            GITHUB_EVENT_NAME: scenario === 'push' ? 'push' : 'workflow_dispatch',
+            DISPATCH_MODE: scenario === 'mode' ? 'publish' : 'rehearsal',
+            REVIEWED_SHA: scenario === 'revision' ? 'b'.repeat(40) : sha,
+            TEST_ID: scenario === 'wrong-id' ? 'b'.repeat(40) : sha,
+          },
+        });
+        expect(result.status, scenario + result.stderr).toBe(scenario === 'pass' ? 0 : scenario === 'failed' ? 42 : 1);
+        const beforeSetup = ['push', 'mode', 'revision'].includes(scenario);
+        const beforeBuild = beforeSetup || ['dirty', 'stale'].includes(scenario);
+        const output = [beforeSetup ? '' : 'release: 1.95.0', beforeBuild ? '' : command];
+        expect(result.stdout.trim(), scenario).toBe(output.filter(Boolean).join('\n'));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
   // Use native Unix Bash for the macOS driver, as for the Linux shell checks below.
   it.runIf(process.platform !== 'win32').each(['debug', 'release'])(
     'isolates both macOS %s legs and propagates suite failures', profile => {
