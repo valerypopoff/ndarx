@@ -40,6 +40,7 @@ export const CANDIDATE_REQUIRED_JOBS = Object.freeze([
   'build-wasm',
   'assemble-packages',
   'test-native',
+  'test-native-macos-arm64',
   'test-native-linux-runtime',
   'test-packed-wasm',
   'test-temporary-registry',

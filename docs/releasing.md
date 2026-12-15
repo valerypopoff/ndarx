@@ -8,6 +8,31 @@ alpha observations, and recovery-alpha validation accepts `alpha.N` without
 weakening the separate alpha.1 bootstrap and later-alpha OIDC authority rules.
 The hosted rehearsal, A5 evaluation and approvals remain separate.
 
+### macOS ARM64 runner allocation
+
+The reusable CI job `js-test-macos-arm64` runs the complete debug checks
+on Node 22 then 24 on one standard `macos-15` runner. The native build
+still waits for CI and safety. Once assembly finishes, the required
+`test-native-macos-arm64` job downloads the binding, Wasm output and
+release archives for this run and attempt. It exercises both Node majors
+in the same order on one new runner. Intel and publication checks remain
+separate. There is no runner affinity across jobs.
+
+Each setup selects the requested Node version. The [per-version script](../.github/scripts/test-macos-arm64.sh)
+checks Node, platform, architecture and revision, then uses a fresh detached
+worktree and `npm ci`. The release checks copy the inputs into each worktree,
+fetch locked license sources and run the native suite offline. Inspect both
+validation steps, including all four memory controls at the original strict
+768 MiB RSS and 128 MiB growth limits. Application limits also stay unchanged.
+A Node 22 failure leaves the job failed while Node 24 still runs when shared
+setup succeeded. Cancellation stops the pair. A failed Node setup cannot
+fall back to the previous executable.
+
+The candidate record requires the ARM64 release job alongside the remaining
+native matrix. Records missing this result cannot pass the current verifier.
+Run `npm run runtime:check` and the runtime-support, release-workflow-policy
+and candidate-record tests after changing either workflow.
+
 ### Application acceptance before publication
 
 Use `0.1.0-alpha.1` on `next` for the first public experimental release.

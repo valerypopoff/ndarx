@@ -316,12 +316,12 @@ describe('candidate evidence records', () => {
       .toThrow(/full Git SHA/);
 
     const missingJob = structuredClone(record);
-    missingJob.jobs.pop();
+    missingJob.jobs = missingJob.jobs.filter(job => job.name !== 'test-native-macos-arm64');
     expect(() => validateCandidateRecord(missingJob, { now: Date.parse(CREATED_AT) }))
       .toThrow(/required entries/);
 
     const failedJob = structuredClone(record);
-    failedJob.jobs[0].conclusion = 'failure';
+    failedJob.jobs.find(job => job.name === 'test-native-macos-arm64')!.conclusion = 'failure';
     expect(() => validateCandidateRecord(failedJob, { now: Date.parse(CREATED_AT) }))
       .toThrow(/conclude success/);
 

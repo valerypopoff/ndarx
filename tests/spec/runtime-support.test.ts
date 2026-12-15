@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -102,6 +103,100 @@ describe('runtime support contract', () => {
       'publish-candidate.yml verify-published must execute exactly one reviewed runtime-environment assertion',
       'publish-candidate.yml verify-published-linux-runtime must execute exactly one reviewed runtime-environment assertion',
     ]));
+  });
+
+  it('rejects omitted, reordered, conditional or non-blocking macOS legs', () => {
+    const sources = {
+      packageJson: readManifest('package.json'),
+      releaseWorkflow: readWorkflow('release.yml'),
+      promotionWorkflow: readWorkflow('publish-candidate.yml'),
+      ciWorkflow: readWorkflow('ci.yml'),
+    };
+    for (const [key, profile] of [['ciWorkflow', 'debug'], ['releaseWorkflow', 'release']] as const) {
+      const source = sources[key];
+      const command = `bash .github/scripts/test-macos-arm64.sh ${profile}`;
+      for (const [from, to] of [
+        ['runs-on: macos-15\n', 'runs-on: macos-15-intel\n'],
+        ['node-version: 24', 'node-version: 22'],
+        [`${command} 22`, `${command} 24`],
+        [`${command} 24`, `echo skipped # ${command} 24`],
+        ['- name: Validate Node 22', '- name: Validate Node 22\n        continue-on-error: true'],
+        ['- name: Validate Node 22', '- name: Validate Node 22\n        if: false'],
+        ['!cancelled() && steps.ready', 'success() && steps.ready'],
+        ['steps.node24.outcome', 'steps.ready.outcome'],
+      ]) {
+        const mutated = source.replaceAll(from, to);
+        expect(mutated).not.toBe(source);
+        expect(validateRuntimeSupportSources({ ...sources, [key]: mutated }), from)
+          .toContainEqual(expect.stringContaining('mandatory sequential macOS ARM64'));
+      }
+    }
+  });
+
+  // Use native Unix Bash for the macOS driver, as for the Linux shell checks below.
+  it.runIf(process.platform !== 'win32').each(['debug', 'release'])(
+    'isolates both macOS %s legs and propagates suite failures', profile => {
+    const script = readFileSync('.github/scripts/test-macos-arm64.sh', 'utf8');
+    // Run the real shell control flow. Stand in for the runner, Git checkout and toolchain.
+    const harness = `
+      set -eu
+      export RUNNER_TEMP="$PWD/runner temp" GITHUB_SHA=reviewed
+      git() {
+        if [[ $1 == rev-parse ]]; then echo reviewed; return; fi
+        [[ "$1 $2 $3" == "worktree add --detach" && $4 == "$RUNNER_TEMP/ndarx-node-$MAJOR" && $5 == reviewed ]]
+      }
+      node() { if [[ $1 == -e ]]; then [[ $3 == "$MAJOR" ]]; else echo "node $*"; fi; }
+      npx() { echo "npx $*"; }
+      cargo() { echo "cargo $*"; }
+      npm() {
+        [[ $PWD == "$RUNNER_TEMP/ndarx-node-$MAJOR" ]]
+        echo "npm $*"
+        if [[ $* == "run test:ci" ]]; then
+          [[ $NDARX_EXPECT_TIER == native ]]
+          if [[ $PROFILE == release ]]; then
+            [[ $CARGO_NET_OFFLINE == true && -f ndarx.darwin-arm64.node && -d wasm-dist && -d release-packages ]]
+          fi
+          if [[ $FAIL == yes ]]; then return 42; fi
+        fi
+      }
+      set -- "$PROFILE" "$MAJOR"
+      ${script}
+    `;
+    const expected = [
+      'node scripts/assert-runtime-environment.mjs --target darwin-arm64', 'npm ci',
+      ...(profile === 'debug' ? [
+        'npx napi build --platform --cargo-flags=--locked', 'npm run build:ts', 'npm run api:check',
+        'npm run typecheck:public', 'npm run typecheck:harness', 'npm run runtime:check',
+        'npm run test:ci', 'node examples/preprocess.mjs', 'node examples/preprocess-worker.mjs',
+        'node examples/interop.mjs', 'node examples/matrix.mjs',
+      ] : [
+        'npm run package:loader', 'npm run build:ts', 'npm run package:verify',
+        'cargo --version', 'cargo fetch --locked', 'npm run test:ci',
+        'npm run test:package:native -- --release-directory release-packages',
+      ]),
+    ];
+    for (const fail of ['yes', 'no']) {
+      const cwd = mkdtempSync(join(tmpdir(), 'ndarx-mac-'));
+      try {
+        const inputs = join(cwd, 'runner temp', 'inputs');
+        for (const dir of ['bindings', 'wasm-dist', 'release-packages']) {
+          mkdirSync(join(inputs, dir), { recursive: true });
+        }
+        writeFileSync(join(inputs, 'bindings', 'ndarx.darwin-arm64.node'), 'test');
+        for (const major of ['22', '24']) {
+          mkdirSync(join(cwd, 'runner temp', `ndarx-node-${major}`));
+          const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-c', harness], {
+            cwd, encoding: 'utf8', timeout: 10000,
+            env: { ...process.env, PROFILE: profile, MAJOR: major, FAIL: fail },
+          });
+          expect(result.status, result.error?.message ?? result.stderr).toBe(fail === 'yes' ? 42 : 0);
+          expect(result.stdout.trim().split(/\r?\n/)).toEqual(fail === 'yes'
+            ? expected.slice(0, expected.indexOf('npm run test:ci') + 1) : expected);
+        }
+      } finally {
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    }
   });
 
   it('rejects emulated or mismatched Linux runners in rehearsal and promotion', () => {

@@ -246,6 +246,36 @@ const requireNativeLinuxRunner = (errors, source, jobName) => {
   }
 };
 
+// macos-15 runs both versions in a single job. Count only ordered, executable
+// setup/test pairs, never a job name or a comment mentioning a Node version.
+const requireMacPair = (errors, source, jobName, profile) => {
+  const body = workflowJobBlock(source, jobName).filter(line => !/^\s*#/.test(line)).join('\n');
+  const [header, ...steps] = body.split('\n      - ');
+  const ready = steps.findIndex(step => /^\s*id: ready$/m.test(step));
+  const commands = parseWorkflowRunCommands(source, jobName);
+  const expected = SUPPORTED_NODE_MAJORS.map(major =>
+    `bash .github/scripts/test-macos-arm64.sh ${profile} ${major}`);
+  if (!/^    runs-on: macos-15$/m.test(header)
+    || /^    strategy:|^\s+(?:- )?continue-on-error:/m.test(body)
+    || (body.match(/^\s+(?:- )?if:/gm) ?? []).length !== 2
+    || ready < 0 || steps.length !== ready + 1 + expected.length * 2
+    || JSON.stringify(commands) !== JSON.stringify(expected)
+    || SUPPORTED_NODE_MAJORS.some((major, i) => {
+      const setup = steps[ready + 1 + 2 * i];
+      const test = steps[ready + 2 + 2 * i];
+      return !/^        uses: actions\/setup-node@[a-f0-9]{40}(?: #.*)?$/m.test(setup)
+        || !setup.includes(`\n          node-version: ${major}\n`)
+        || !test.trimEnd().endsWith(`\n        run: ${expected[i]}`)
+        || (major === 24 && (
+          !setup.includes('\n        id: node24\n')
+          || !setup.includes("\n        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}\n")
+          || !test.includes("\n        if: ${{ !cancelled() && steps.node24.outcome == 'success' }}\n")
+        ));
+    })) {
+    errors.push(`${jobName} must run mandatory sequential macOS ARM64 checks for Node 22 then 24`);
+  }
+};
+
 /** Validate package metadata and exact source/retained runtime matrix tuples. */
 export const validateRuntimeSupportSources = ({
   packageJson,
@@ -292,7 +322,9 @@ export const validateRuntimeSupportSources = ({
   }
 
   try {
-    const expectedCiRows = ['ubuntu-latest', 'windows-2025', 'macos-15']
+    requireMacPair(errors, ciWorkflow, 'js-test-macos-arm64', 'debug');
+    requireMacPair(errors, releaseWorkflow, 'test-native-macos-arm64', 'release');
+    const expectedCiRows = ['ubuntu-latest', 'windows-2025']
       .flatMap((os) => SUPPORTED_NODE_MAJORS.map((node) => ({ os, node })));
     requireExactRows(
       errors,
@@ -305,7 +337,7 @@ export const validateRuntimeSupportSources = ({
       errors,
       'release.yml test-native host matrix',
       parseWorkflowMatrixRows(releaseWorkflow, 'test-native', 'settings'),
-      releaseHostRows,
+      releaseHostRows.filter(({ package_target }) => package_target !== 'darwin-arm64'),
     );
     requireExactRows(
       errors,

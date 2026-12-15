@@ -54,7 +54,7 @@ describe('binding changes and dependency safety', () => {
     expect(commands(asan)).toEqual(expect.arrayContaining([
       'cargo "+$NIGHTLY_TOOLCHAIN" test', '-p ndarx-core', '--no-default-features',
     ]));
-    const native = job(ci, 'js-test', 'wasm-test');
+    const native = job(ci, 'js-test', 'js-test-macos-arm64');
     const wasm = job(ci, 'wasm-test', 'compat-matrix');
     expect(commands(native)).toEqual(expect.arrayContaining([
       'npx napi build --platform --cargo-flags="--locked"', 'npm run build:ts', 'npm run test:ci',
@@ -124,12 +124,33 @@ describe('candidate rehearsal and promotion firewall', () => {
       }
     }
     expect(calls.sort()).toEqual(['./.github/workflows/ci.yml', './.github/workflows/safety.yml']);
-    expect(totals).toEqual({ ubuntu: [37, 929], windows: [5, 115], macos: [8, 180] });
+    expect(totals).toEqual({ ubuntu: [37, 929], windows: [5, 115], macos: [6, 180] });
+  });
+
+  it('keeps the macOS time budgets and binds the optimized pair to this attempt', () => {
+    const debug = job(readWorkflow('ci.yml'), 'js-test-macos-arm64', 'wasm-test');
+    const release = job(rehearsal, 'test-native-macos-arm64', 'test-native-linux-runtime');
+    for (const [body, minutes] of [[debug, 25], [release, 20]] as const) {
+      expect(body).toContain(`\n    timeout-minutes: ${2 * minutes}\n`);
+      expect(body.split(`\n        timeout-minutes: ${minutes}\n`)).toHaveLength(3);
+    }
+    expect(release).toContain('needs: assemble-packages');
+    for (const [name, path] of [
+      ['bindings-aarch64-apple-darwin', 'bindings'],
+      ['wasm-binding', 'wasm-dist'],
+      ['release-packages', 'release-packages'],
+    ]) {
+      expect(release).toContain(
+        `name: ${name}-` + '${{ github.run_id }}-${{ github.run_attempt }}\n'
+        + '          path: ${{ runner.temp }}/inputs/' + path + '\n',
+      );
+    }
+    expect(release).not.toMatch(/^ +(?:run-id|repository|github-token):/m);
   });
 
   it('prepares all locked license sources before the downloaded-binding suites run offline', () => {
     for (const [id, next, tier, command] of [
-      ['test-native', 'test-native-linux-runtime', 'native', 'test:ci'],
+      ['test-native', 'test-native-macos-arm64', 'native', 'test:ci'],
       ['test-packed-wasm', 'test-temporary-registry', 'wasm', 'test:ci:wasm:all'],
     ]) {
       const steps = job(rehearsal, id, next).split('\n      - ').map(step => step.trimEnd());
@@ -171,6 +192,7 @@ describe('candidate rehearsal and promotion firewall', () => {
       'build-wasm',
       'assemble-packages',
       'test-native',
+      'test-native-macos-arm64',
       'test-native-linux-runtime',
       'test-packed-wasm',
       'test-temporary-registry',

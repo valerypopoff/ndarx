@@ -159,10 +159,6 @@ jobs:
             node: 24
           - os: windows-2025
             node: 22
-          - os: macos-15
-            node: 22
-          - os: macos-15
-            node: 24
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -225,6 +221,41 @@ jobs:
           node examples/preprocess-worker.mjs
           node examples/interop.mjs
           node examples/matrix.mjs
+
+  js-test-macos-arm64:
+    name: JS Tests (macos-15, Node 22 then 24)
+    timeout-minutes: 50
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Install pinned Rust toolchain
+        id: ready
+        uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
+
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Validate Node 22
+        timeout-minutes: 25
+        run: bash .github/scripts/test-macos-arm64.sh debug 22
+
+      # A failed first leg stays failed. Only cancellation or missing shared inputs block the second.
+      - name: Setup Node 24
+        id: node24
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Validate Node 24
+        if: ${{ !cancelled() && steps.node24.outcome == 'success' }}
+        timeout-minutes: 25
+        run: bash .github/scripts/test-macos-arm64.sh debug 24
 
   wasm-test:
     name: Full Node Wasm Facade
