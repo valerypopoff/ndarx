@@ -1356,6 +1356,15 @@ npm run bench:retained -- --release-directory release-packages --suite wasm
 npm run bench:retained -- --release-directory release-packages --suite memory
 ```
 
+For a local replay, install the Rust version in `rust-toolchain.toml` and
+export `RUSTUP_TOOLCHAIN=1.95.0` before starting the collector. The release
+job installs and checks this version. The checkout and temporary installed
+package have different working directories, so relying on rustup directory
+discovery can produce different host metadata. A native/Wasm mismatch
+identifies the sample, tier and differing host keys. Keep both environments
+under the same pin and rerun the complete profile in a fresh directory.
+The host probe does not establish which compiler built an archive.
+
 For a release rehearsal, do not hand-select or rename those reports. The
 alpha profile is collected atomically from the exact retained archive directory:
 

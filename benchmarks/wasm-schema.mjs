@@ -283,7 +283,9 @@ export function validateWasmEvidenceReport(report) {
         const receipt = `${run.execution.pid}/${run.execution.startedAt}/${run.execution.completedAt}`;
         check(!receiptIds.has(receipt), 'worker execution receipt is reused'); receiptIds.add(receipt);
         same(run.environment.threadEnvironment, report.policy.threadEnvironment, 'worker/parent thread environment');
-        same(projectHost(run.environment), projectHost(parent), 'worker/parent host conditions');
+        const differences = WASM_HOST_FIELDS.filter((key) => !isDeepStrictEqual(run.environment[key], parent[key]));
+        check(differences.length === 0,
+          `worker/parent host conditions mismatch (sample ${sample.sample}, ${tier}): ${differences.join(', ')}`);
         same(run.runtime, report.samples[0][tier].runtime, `${tier} runtime across samples`);
         const provenance = run.artifactProvenance;
         same(provenance.packageMode, raw.packageMode === 'checkout' && !Object.hasOwn(selection, 'wasmFlavor')

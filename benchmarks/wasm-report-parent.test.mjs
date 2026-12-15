@@ -88,7 +88,13 @@ test('JSON-only cleanup failure cannot publish success and preserves the failed 
   assert.deepEqual(await readdir(root), ['report.json.in-progress.json']);
 });
 
-test('parent binds its owned receipt and verifies installed bytes before returning a worker observation', async () => {
+test('parent binds its owned receipt and verifies installed bytes before returning a worker observation', async (t) => {
+  const previous = process.env.RUSTUP_TOOLCHAIN;
+  t.after(() => {
+    if (previous === undefined) delete process.env.RUSTUP_TOOLCHAIN;
+    else process.env.RUSTUP_TOOLCHAIN = previous;
+  });
+  process.env.RUSTUP_TOOLCHAIN = '1.95.0';
   const fixture = workerFixture();
   const expectedExecution = structuredClone(fixture.result.execution);
   const events = [];
@@ -98,6 +104,7 @@ test('parent binds its owned receipt and verifies installed bytes before returni
       assert.equal(command, process.execPath);
       assert.deepEqual(args, wasmWorkerArgs('native', fixture.root, true, fixture.options));
       assert.equal(options.cwd, fixture.root);
+      assert.equal(options.env.RUSTUP_TOOLCHAIN, '1.95.0');
       assert.equal(options.stdio, 'pipe');
       return fixture.result;
     },

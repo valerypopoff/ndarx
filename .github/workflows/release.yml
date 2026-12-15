@@ -582,6 +582,9 @@ jobs:
           cache: pip
           cache-dependency-path: benchmarks/requirements-comparison.txt
 
+      - name: Install the observation toolchain
+        run: rustup toolchain install "$RUST_VERSION" --profile minimal
+
       - name: Install locked benchmark dependencies without package lifecycle scripts
         run: npm ci --ignore-scripts
 
@@ -598,14 +601,20 @@ jobs:
           path: release-packages
 
       - name: Collect and seal the fixed retained observation profile
-        run: >-
-          npm run release:observe --
-          --release-directory release-packages
-          --output-directory candidate-observations
-          --repository "$GITHUB_REPOSITORY"
-          --source-revision "$GITHUB_SHA"
-          --run-id "$GITHUB_RUN_ID"
-          --run-attempt "$GITHUB_RUN_ATTEMPT"
+        # Installed-package workers run outside the checkout's rust-toolchain.toml.
+        env:
+          RUSTUP_TOOLCHAIN: ${{ env.RUST_VERSION }}
+          RUSTUP_AUTO_INSTALL: '0'
+        shell: bash
+        run: |
+          rustc --version --verbose | grep -Fx "release: $RUST_VERSION"
+          npm run release:observe -- \
+            --release-directory release-packages \
+            --output-directory candidate-observations \
+            --repository "$GITHUB_REPOSITORY" \
+            --source-revision "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
 
       - name: Upload retained observation diagnostics
         if: always()

@@ -200,7 +200,13 @@ test('artifact paths cannot alias, escape, swap flavors, or target another nativ
 test('runtime, host, compiler declarations, and thread metadata must mirror the owning process', () => {
   invalid((report) => { report.samples[0].native.runtime.package.version = '9.9.9'; }, /runtime package identity/);
   invalid((report) => { report.samples[0].native.runtime.runtime.node = 'v22.0.0'; }, /engine mismatch/);
-  invalid((report) => { report.samples[0].native.environment.cpuModel = 'different CPU'; }, /host conditions/);
+  invalid((report) => { report.samples[0].native.environment.cpuModel = 'different CPU'; }, /host conditions mismatch \(sample 1, native\): cpuModel$/);
+  invalid((report) => {
+    report.environment.rustc = 'unavailable';
+    report.environment.rustHost = 'unavailable';
+  }, /host conditions mismatch \(sample 1, native\): rustc, rustHost$/);
+  invalid((report) => { report.samples[1].wasm.environment.rustc = '1.94.0'; },
+    /host conditions mismatch \(sample 2, wasm\): rustc$/);
   invalid((report) => { report.samples[3].wasm.runtime.runtime.modules = 'other ABI'; }, /runtime across samples/);
   invalid((report) => {
     for (const sample of report.samples) sample.wasm.runtime.runtime.modules = 'other ABI';

@@ -204,7 +204,13 @@ describe('candidate rehearsal and promotion firewall', () => {
     expect(observations).toContain('npm ci --ignore-scripts');
     expect(observations).toContain('npm run bench:install');
     expect(observations).toContain('npm run bench:install:python');
-    expect(observations).toContain('npm run release:observe');
+    const steps = observations.split('\n      - ');
+    const collection = steps.findIndex((step) => step.includes('npm run release:observe'));
+    expect(collection).toBeGreaterThan(0);
+    expect(steps.slice(0, collection).join('\n')).toContain('rustup toolchain install "$RUST_VERSION" --profile minimal');
+    expect(steps[collection]).toContain('RUSTUP_TOOLCHAIN: ${{ env.RUST_VERSION }}');
+    expect(steps[collection]).toContain("RUSTUP_AUTO_INSTALL: '0'");
+    expect(steps[collection]).toContain('rustc --version --verbose | grep -Fx "release: $RUST_VERSION"\n          npm run release:observe');
     expect(observations).not.toContain('\n    env:\n');
     expect(observations).toContain('name: candidate-observations-${{ github.run_id }}-${{ github.run_attempt }}');
     expect(observations).toContain('if: always()');

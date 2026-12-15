@@ -110,6 +110,7 @@ describe('candidate observation collection', () => {
       now: () => timestamps.shift() ?? '2026-08-26T09:59:30.000Z',
       environment: {
         NDARX_FORCE_WASM: '1',
+        RUSTUP_TOOLCHAIN: '1.95.0',
         RAYON_NUM_THREADS: '7',
         OMP_NUM_THREADS: '6',
       },
@@ -129,6 +130,7 @@ describe('candidate observation collection', () => {
     expect(invoked.map(({ suite }) => suite)).toEqual(['comparison', 'comparison', 'wasm', 'memory']);
     expect(archiveLoads).toBe(2);
     expect(invoked.every(({ environment }) => environment.NDARX_FORCE_WASM === undefined)).toBe(true);
+    expect(invoked.every(({ environment }) => environment.RUSTUP_TOOLCHAIN === '1.95.0')).toBe(true);
     for (const index of [0, 2, 3]) {
       expect(invoked[index].environment).toMatchObject({
         RAYON_NUM_THREADS: '1',
