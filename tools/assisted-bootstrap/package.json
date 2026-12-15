@@ -1,0 +1,11 @@
+{
+  "name": "ndarx-handoff",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "sigstore": "5.0.3"
+  },
+  "devDependencies": {
+    "tar": "8.1.9"
+  }
+}

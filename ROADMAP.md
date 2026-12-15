@@ -426,8 +426,8 @@ bootstrap publication authority remains exclusive to `alpha.1`.
 ### Registry and authority
 
 - re-check all eight package names immediately before the release decision;
-- implement one explicit `0.1.0-alpha.1` bootstrap session because npm requires a package to exist before a trusted publisher can be configured: require all eight names to be absent when the session first starts, bind approval to the retained manifest, and permit an interrupted session to publish only missing archives after every existing package matches that exact version and integrity; use a granular time-limited credential and require reapproval if it expires before completion;
-- after the first publication, configure npm trusted publishing for every package with a pinned compatible npm CLI, remove the bootstrap secret from the workflow, and revoke the credential;
+- implement one explicit `0.1.0-alpha.1` bootstrap session because npm requires a package to exist before a trusted publisher can be configured: require all eight names to be absent when the session first starts, bind approval to the retained manifest, and permit an interrupted session to publish only missing archives after every existing package matches that exact version and integrity; use the [signed handoff](docs/assisted-bootstrap.md) and isolated interactive login with fresh approval for each attempt;
+- after the first publication, configure npm trusted publishing for every package with a pinned compatible npm CLI, verify logout and clear assisted approval state;
 - decide repository visibility before relying on provenance: npm trusted publishing can remove the token, but public provenance attestations require the conditions in the [official npm provenance guide](https://docs.npmjs.com/generating-provenance-statements/);
 - follow the [official trusted-publishing setup](https://docs.npmjs.com/trusted-publishers/) and verify the real workflow identity; the ordinary publisher must reject long-lived-token mode after bootstrap.
 
@@ -498,7 +498,7 @@ Work:
 7. Promote the already-tested bundle without rebuilding. Publish platform packages first and root
    last with npm tag `next`. Start a protected bootstrap only after verifying that all eight names
    are absent; if interrupted, resume only the same integrity-checked manifest and missing archives.
-8. Configure and list the trusted GitHub publisher for all eight packages, remove the bootstrap secret, and revoke the credential.
+8. Configure and list the trusted GitHub publisher for all eight packages, verify logout and clear assisted approval state.
 9. Run automated post-publication root-only installs and verify versions, dist-tags, integrity, diagnostics, CommonJS, ESM, and declarations.
 10. Activate and verify the public `npm install ndarx@next` documentation path in a later source commit after those checks pass.
 
@@ -513,7 +513,7 @@ Alpha-validated exit after publication:
 
 - all eight exact versions are visible and `next` points to the root alpha;
 - registry installs work across the declared matrix;
-- trusted-publisher records exist for all eight packages and the bootstrap credential and workflow secret no longer exist;
+- trusted-publisher records exist for all eight packages and the assisted session is closed with no workflow npm credential;
 - provenance or its documented repository-visibility limitation is truthful; and
 - seven consecutive days of registry and application monitoring pass without an open severity-0/1 issue.
 

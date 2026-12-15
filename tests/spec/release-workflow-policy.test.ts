@@ -328,7 +328,7 @@ describe('candidate rehearsal and promotion firewall', () => {
     expect(publish).toContain('candidate-record.mjs verify');
     expect(publish).toContain('--source-revision "$CANDIDATE_SOURCE_REVISION"');
     expect(publish).toContain('--observations-directory candidate-evidence/observations');
-    expect(publish).toContain('release:publish -- candidate-evidence/release-packages');
+    expect(publish).toContain('node scripts/publish-release.mjs candidate-evidence/release-packages');
     expect(publish).toContain('NDARX_RELEASE_TAG: ${{ inputs.tag }}');
     expect(publish).not.toContain('release:pack');
     expect(publish).not.toMatch(/\bnapi\b/);
@@ -361,7 +361,7 @@ describe('candidate rehearsal and promotion firewall', () => {
       expect(body).not.toContain('continue-on-error: true');
       expect(body).toContain('NDARX_CANDIDATE_REVISION:');
     }
-    expect(publish.indexOf(gate)).toBeLessThan(publish.indexOf('release:publish --'));
+    expect(publish.indexOf(gate)).toBeLessThan(publish.indexOf('node scripts/publish-release.mjs'));
     expect(release.indexOf(gate)).toBeLessThan(release.indexOf('softprops/action-gh-release'));
     const publisher = readFileSync('scripts/publish-release.mjs', 'utf8');
     expect(publisher).toContain('await verifyPromotion(releaseDirectory)');
@@ -369,8 +369,42 @@ describe('candidate rehearsal and promotion firewall', () => {
     expect(publisher).not.toContain("spawnNpm(['view'");
     expect(publisher.indexOf('await planPublication(')).toBeGreaterThan(publisher.indexOf('await verifyPromotion('));
     expect(publisher.indexOf('await planPublication(')).toBeLessThan(publisher.indexOf('for (const { entry, action } of plan)'));
-    expect(publisher).toMatch(/assertUnexpired\(expiresAt\);\s+const result = spawnNpm\(publishArguments\)/);
+    expect(publisher).toMatch(/assertUnexpired\(expiresAt\);\s+const result = spawnNpm\(publishArguments, \{ sha256: entry.sha256 \}\)/);
     expect(publisher).toMatch(/assertUnexpired\(expiresAt\);\s+const result = spawnNpm\(\['dist-tag'/);
+  });
+
+  it('separates assisted alpha.1 from unattended OIDC and keeps rehearsals read-only', () => {
+    const body = job(promotion, 'publish', 'verify-published');
+    expect(promotion).not.toContain('NPM_BOOTSTRAP_TOKEN');
+    expect(promotion).toContain("process.env.GITHUB_REF !== 'refs/tags/' + process.env.CANDIDATE_TAG");
+    expect(body).toContain('NDARX_OPERATOR_SHA256:');
+    expect(body).toContain('test "$MODE" = bootstrap');
+    expect(body).not.toContain('npm install --global');
+    expect(body).toContain('node install.mjs');
+    expect(body).toContain('node --test cli.test.mjs');
+    expect(body).toContain('npm audit');
+    expect(body).toContain('test "$MODE" = oidc');
+    expect(body).toContain('test -z "$NDARX_ASSISTED_APPROVAL$NDARX_OPERATOR_SHA256$NDARX_BOOTSTRAP_SESSION"');
+    expect(body).toContain('npm ci --omit=dev --ignore-scripts');
+    expect(body).toContain('NDARX_ASSISTED_APPROVAL:');
+    const gate = body.indexOf('node scripts/application-promotion.mjs verify');
+    const issue = body.indexOf('approval.mjs issue');
+    const deliver = body.indexOf('uses: actions/upload-artifact@');
+    const finish = body.indexOf('approval.mjs finish');
+    expect(gate).toBeGreaterThan(0);
+    expect(issue).toBeGreaterThan(gate);
+    expect(deliver).toBeGreaterThan(issue);
+    expect(finish).toBeGreaterThan(deliver);
+    for (const step of body.split('      - name: ')) {
+      if (/approval\.mjs|uses: actions\/upload-artifact@/.test(step)) {
+        expect(step).toContain("if: needs.validate-candidate.outputs.auth_mode == 'bootstrap'");
+      }
+      if (step.includes('node scripts/publish-release.mjs')) {
+        expect(step).toContain("if: needs.validate-candidate.outputs.auth_mode == 'oidc'");
+        expect(step).toContain('NDARX_PUBLISH_AUTH_MODE: oidc');
+      }
+    }
+    expect(readFileSync('.github/workflows/release.yml', 'utf8')).not.toContain('approval.mjs');
   });
 
   it('keeps post-publication verification and GitHub prerelease creation in promotion only', () => {

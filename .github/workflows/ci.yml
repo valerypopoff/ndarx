@@ -216,6 +216,19 @@ jobs:
           npm run test:preview-consumer
           node --test examples/preview-consumer/prepare-local.test.mjs scripts/build-wasm.test.mjs scripts/preview-feedback/run.test.mjs scripts/application-evidence.test.mjs
 
+      - name: Check offline maintainer handoff and interruption recovery
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: tools/assisted-bootstrap
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=low
+          node --test bootstrap.test.mjs
+          cd cli
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=low
+          node install.mjs
+          node --test cli.test.mjs
+
       - name: Run bounded alpha memory contract
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         run: npm run memory:alpha

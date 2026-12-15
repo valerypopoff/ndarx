@@ -33,6 +33,13 @@ jobs:
       - name: Audit development npm dependencies
         run: npm audit --audit-level=high
 
+      - name: Audit signing and release CLI dependencies
+        working-directory: tools/assisted-bootstrap
+        run: |
+          npm audit --package-lock-only --audit-level=low
+          cd cli
+          npm audit --package-lock-only --audit-level=low
+
       - name: Install cargo-audit with its locked dependency graph
         run: cargo install cargo-audit --version 0.22.2 --locked
 

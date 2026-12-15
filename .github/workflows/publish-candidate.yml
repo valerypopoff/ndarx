@@ -3,6 +3,10 @@ name: Publish retained candidate
 on:
   workflow_dispatch:
     inputs:
+      operator_sha256:
+        description: Fresh operator challenge for alpha.1 only. Leave empty for OIDC
+        required: false
+        type: string
       candidate_run_id:
         description: Release rehearsal workflow run ID that owns candidate-evidence
         required: true
@@ -55,10 +59,21 @@ jobs:
         env:
           CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
           CANDIDATE_RUN_ATTEMPT: ${{ inputs.candidate_run_attempt }}
+          OPERATOR_CHALLENGE: ${{ inputs.operator_sha256 }}
           CANDIDATE_TAG: ${{ inputs.tag }}
           CANDIDATE_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
         run: |
           node --input-type=module <<'NODE'
+          if (process.env.GITHUB_REF !== 'refs/tags/' + process.env.CANDIDATE_TAG) {
+            throw new Error('Dispatch from the exact approved tag');
+          }
+          if (process.env.CANDIDATE_TAG === 'v0.1.0-alpha.1') {
+            if (!/^[a-f0-9]{64}$/.test(process.env.OPERATOR_CHALLENGE || '') || process.env.GITHUB_RUN_ATTEMPT !== '1') {
+              throw new Error('A fresh dispatch and operator challenge are required');
+            }
+          } else if (process.env.OPERATOR_CHALLENGE) {
+            throw new Error('Unexpected bootstrap state for OIDC');
+          }
           const inputs = {
             runId: process.env.CANDIDATE_RUN_ID,
             runAttempt: process.env.CANDIDATE_RUN_ATTEMPT,
@@ -182,6 +197,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: npm-publication
+    env:
+      NDARX_CANDIDATE_REVISION: ${{ needs.validate-candidate.outputs.source_revision }}
+      NDARX_ASSISTED_APPROVAL: ${{ vars.NDARX_ASSISTED_APPROVAL }}
+      NDARX_OPERATOR_SHA256: ${{ inputs.operator_sha256 }}
+      NDARX_NPM_OWNER: ${{ vars.NDARX_NPM_OWNER }}
+      NDARX_BOOTSTRAP_SESSION: ${{ vars.NDARX_BOOTSTRAP_SESSION }}
+      NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
     concurrency:
       group: ndarx-npm-publication
       cancel-in-progress: false
@@ -197,11 +219,36 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
+          node-version: 24.15.0
+
+      - name: Require exactly one matching publication path
+        env:
+          MODE: ${{ needs.validate-candidate.outputs.auth_mode }}
+        run: |
+          if [[ "$NDARX_RELEASE_TAG" == v0.1.0-alpha.1 ]]; then
+            test "$MODE" = bootstrap
+          else
+            test "$MODE" = oidc
+            test -z "$NDARX_ASSISTED_APPROVAL$NDARX_OPERATOR_SHA256$NDARX_BOOTSTRAP_SESSION"
+          fi
 
       - name: Install the trusted-publishing npm CLI
-        run: npm install --global npm@11.15.0
+        if: needs.validate-candidate.outputs.auth_mode == 'oidc'
+        working-directory: tools/assisted-bootstrap/cli
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=low
+          npm audit signatures
+          node install.mjs
+          node --test cli.test.mjs
+
+      - name: Install locked handoff tooling without lifecycle scripts
+        if: needs.validate-candidate.outputs.auth_mode == 'bootstrap'
+        working-directory: tools/assisted-bootstrap
+        run: |
+          npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+          npm audit --omit=dev --audit-level=low
+          npm audit signatures
 
       - name: Download only the named prior-run candidate artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -235,17 +282,33 @@ jobs:
           NDARX_CANDIDATE_REVISION: ${{ needs.validate-candidate.outputs.source_revision }}
         run: node scripts/application-promotion.mjs verify
 
-      - name: Publish platform packages, then root package
-        run: npm run release:publish -- candidate-evidence/release-packages
+      - name: Sign retained alpha.1 handoff after protected approval
+        id: handoff
+        if: needs.validate-candidate.outputs.auth_mode == 'bootstrap'
+        run: node tools/assisted-bootstrap/approval.mjs issue
+
+      - name: Deliver the signed archives to the maintainer
+        if: needs.validate-candidate.outputs.auth_mode == 'bootstrap'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: assisted-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/assisted-bootstrap
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Reconcile public bytes before the installed matrix
+        if: needs.validate-candidate.outputs.auth_mode == 'bootstrap'
         env:
-          NODE_AUTH_TOKEN: ${{ needs.validate-candidate.outputs.auth_mode == 'bootstrap' && secrets.NPM_BOOTSTRAP_TOKEN || '' }}
+          NDARX_HANDOFF_DIGEST: ${{ steps.handoff.outputs.digest }}
+        run: node tools/assisted-bootstrap/approval.mjs finish
+
+      - name: Publish platform packages, then root package
+        if: needs.validate-candidate.outputs.auth_mode == 'oidc'
+        run: node scripts/publish-release.mjs candidate-evidence/release-packages
+        env:
           NDARX_RELEASE_CONFIRMED: '1'
-          NDARX_CANDIDATE_REVISION: ${{ needs.validate-candidate.outputs.source_revision }}
           NDARX_RELEASE_TAG: ${{ inputs.tag }}
-          NDARX_PUBLISH_AUTH_MODE: ${{ needs.validate-candidate.outputs.auth_mode }}
-          NDARX_BOOTSTRAP_SESSION: ${{ needs.validate-candidate.outputs.auth_mode == 'bootstrap' && vars.NDARX_BOOTSTRAP_SESSION || '' }}
-          NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
-          NDARX_APPROVED_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+          NDARX_PUBLISH_AUTH_MODE: oidc
 
   verify-published:
     name: Verify public install - ${{ matrix.settings.target }} - Node ${{ matrix.node }}

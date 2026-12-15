@@ -520,6 +520,11 @@ The pinned fixture environment and audit tooling are setup dependencies, not per
 measurements. Install/select them deliberately if needed. If unavailable, state which check
 did not run and keep its gate OPEN. Historical pass counts are not replacements.
 
+For the assisted successor also retain the [two release-tool audits and CLI
+checks](assisted-bootstrap.md#release-cli-and-dependency-review) on the exact
+source. Include the offline handoff tests on both Node versions. No login,
+public signing or publication belongs in A3.
+
 The existing `.github/workflows/dependency-audit.yml` defines the production and full npm
 high-severity audits plus RustSec. If local online audit access is unavailable, an approved
 run of that workflow may supply row 8 only when its checked-out full SHA is the frozen A3

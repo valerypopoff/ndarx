@@ -283,7 +283,7 @@ only consume the exact candidate artifact produced by a prior rehearsal.
 8. on Node 22 and 24, publish the eight retained archives to authenticated digest-pinned Verdaccio, prove anonymous `ndarx@next` installs select each declared optional native package, run current-host diagnostics, and rehearse root-first withdrawal, deprecation, a synthetic forward fix, and `next` retargeting without moving a seeded `latest`;
 9. `candidate-observations` downloads only the current attempt's retained archives and seals the fixed `alpha-observations-v1` profile: full canonical NumPy comparisons at fixed and inherited thread policies, four native/Wasm pairs, and the native alpha memory report. After every prerequisite succeeds, `release.yml` creates a `candidate-evidence-<run-id>-<run-attempt>` artifact containing the unchanged eight-archive tree, `observations/`, and `candidate-record.json`, all retained for 30 days. Schema-2 record binds the repository, full SHA, workflow run ID/attempt, reviewed toolchain inputs, required success results, manifest digest, every archive identity, root archive JavaScript build identity, and observation-manifest digest. The attempt-qualified name prevents a retry from selecting an older artifact with the same display name;
 10. `publish-candidate.yml` validates the prior run ID, attempt, tag and both manifest and application digests. It derives the SHA from the checked-out tag, checks GitHub's run metadata for a successful manual `release.yml` rehearsal and revalidates the attempt-qualified artifact. It replays the approved A5 report before the protected environment and again after approval.
-11. only then does its protected job publish those exact `.tgz` paths in platform-contract order with the root archive last, run public registry verification, and attach the retained archives, manifest, checksums, notices, and SBOM to a GitHub prerelease that is never `latest`. The prerelease job rechecks the currently resolved tag against the retained record immediately before it creates that external release.
+11. only then does the [assisted maintainer](assisted-bootstrap.md) for alpha.1 or the protected OIDC job for later alphas publish those exact `.tgz` paths in platform-contract order with the root archive last. The workflow runs public registry verification and attaches the retained archives, manifest, checksums, notices, and SBOM to a GitHub prerelease that is never `latest`. The prerelease job rechecks the currently resolved tag against the retained record immediately before it creates that external release.
 
 The macOS matrix deliberately uses `macos-15-intel` for
 `x86_64-apple-darwin` and `macos-15` for `aarch64-apple-darwin`. Do not restore
@@ -308,9 +308,12 @@ The release, reusable main-CI, and reusable safety workflows use distinct concur
 
 Workflow permissions default to read-only repository access. The reusable main-CI quality job alone receives `checks: write`; the producer's finalizer has only `actions: read` in addition to repository read access; the protected promotion publish job alone receives `id-token: write`; and the GitHub-prerelease job alone receives `contents: write`. Candidate validation occurs before the protected environment and revalidates again after approval, so neither state transition can turn a rebuilt archive into a promotion input.
 
-The publish command requires the retained staging directory,
+For alpha.1 follow the [maintainer procedure](assisted-bootstrap.md). Direct
+`release:publish` rejects bootstrap credentials.
+
+The later OIDC publish command requires the retained staging directory,
 `NDARX_RELEASE_CONFIRMED=1`, an explicit authority mode, and the exact approved
-manifest SHA-256. It requires npm 11.15.0 or newer, refuses to repack, validates
+manifest SHA-256. It requires the [adapted npm 12.2.3 CLI](assisted-bootstrap.md#release-cli-and-dependency-review), refuses to repack, validates
 the manifest and every archive before its first registry request, and shares a
 global publication concurrency group. It copies all eight revalidated tarballs
 to a private temporary directory, records their SHA-512 integrities from those
@@ -320,7 +323,7 @@ preflight.
 
 ### Publishing and resuming without a latest tag
 
-The [publication planner](../scripts/publication-plan.mjs) reads one public
+For later releases the [publication planner](../scripts/publication-plan.mjs) reads one public
 registry document per package before any writes. It checks the package name,
 the selected tag and the exact version's SHA-512 integrity together.
 An unversioned `npm view` can return success with empty output when only
@@ -332,7 +335,7 @@ Neither result proves a name is available.
 | All names absent | Allow an authorized alpha.1 bootstrap start. |
 | Some names absent, all present names match the approved archive | Allow an authorized bootstrap resume. Publish only missing archives. |
 | Exact archive and correct tag | Skip the write. |
-| Exact archive with a missing or older tag | Repair the tag without republishing. |
+| Exact archive with a missing tag or (OIDC only) older tag | Repair the tag without republishing. |
 | Existing package, new version | Allow a later authorized OIDC release. Reject this state for bootstrap. |
 | Conflicting integrity, newer selected tag, invalid data or failed lookup | Stop before writing. |
 
@@ -360,21 +363,14 @@ and protected approval are still required.
 
 npm's [`npm trust` requirements](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
 require a package to exist before its trusted publisher can be configured.
-The implementation therefore permits exactly one token-authenticated bootstrap
-session: `0.1.0-alpha.1`. All eight package names must be absent when that
-session first starts, and approval is bound to the retained manifest. Because
-npm publication is non-transactional, an interrupted bootstrap may resume only
-that same version and manifest: every already-present package must match the
-approved archive integrity; an existing package name without that candidate
-version is rejected, and the publisher may send only genuinely missing names.
-The bootstrap must use a granular time-limited credential in a protected
-environment, publish the already validated platform archives first and root
-last. If the credential expires before completion, resume requires a fresh
-approval.
+For `0.1.0-alpha.1` use the [assisted bootstrap](assisted-bootstrap.md)
+with a protected signed handoff, separate interactive login and no workflow
+npm secret. The [assisted planner](../tools/assisted-bootstrap/registry.mjs)
+also requires the expected sole owner, version, public bytes and signed
+provenance. Any other tag or deprecated version stops the session.
 
-Trusted-publisher configuration is a separate, interactive maintainer action;
-the bootstrap granular access token is not authority for it. Use npm 11.15.0 or
-newer while logged into an npm account with account-level 2FA. Granular access
+Trusted-publisher configuration is a separate interactive action.
+Use the reviewed CLI in a separate private session while logged into an npm account with account-level 2FA. Granular access
 tokens that bypass 2FA and legacy basic authentication are not supported by
 `npm trust`. Configure the exact workflow identity and publish permission for
 all eight packages:
@@ -392,7 +388,7 @@ packages=(
 )
 
 for package in "${packages[@]}"; do
-  npm trust github "$package" \
+  node tools/assisted-bootstrap/cli/node_modules/.ndarx-cli/bin/npm-cli.js trust github "$package" \
     --file publish-candidate.yml \
     --repo valerypopoff/ndarx \
     --environment npm-publication \
@@ -402,7 +398,7 @@ for package in "${packages[@]}"; do
 done
 
 for package in "${packages[@]}"; do
-  npm trust list "$package" --json
+  node tools/assisted-bootstrap/cli/node_modules/.ndarx-cli/bin/npm-cli.js trust list "$package" --json
 done
 ```
 
@@ -410,9 +406,8 @@ The first trust request opens the browser/2FA flow. npm can grant a five-minute
 2FA skip window for the remaining bulk commands; do not assume that window is
 active, and keep the two-second spacing to avoid rate limits. Review every
 `npm trust list` result for GitHub repository `valerypopoff/ndarx`, workflow
-`publish-candidate.yml`, environment `npm-publication`, and publish permission. Only
-after all eight records are verified may the bootstrap repository secret be
-removed and the credential revoked.
+`publish-candidate.yml`, environment `npm-publication`, and publish permission. Verify dist-tag permissions separately.
+Confirm logout and clear all assisted approval state after bootstrap.
 
 `0.1.0-alpha.2` and every later release must use only OIDC. After `alpha.1`,
 the ordinary publisher rejects bootstrap-session state plus every supported
@@ -429,7 +424,7 @@ already so trusted-publisher setup cannot be bypassed by silently bootstrapping
 another name.
 
 `NDARX_PROVENANCE_MODE` must be `public` or `private` and must describe the
-repository truthfully. The public bootstrap path explicitly requests npm
+repository truthfully. Assisted bootstrap requires public mode and verified detached
 provenance. Eligible OIDC trusted publication supplies provenance through npm;
 private mode makes no public-attestation claim. See the official npm documentation for
 [trusted publishing](https://docs.npmjs.com/trusted-publishers/) and
@@ -508,5 +503,5 @@ The supported explicit stages are:
 - `release:pack` for creating and checksumming the one retained set of release archives;
 - `test:package:wasm` for clean-consumer CommonJS, ESM, declaration, raw-loader diagnostic, and natural/forced fallback verification;
 - `test:package:native` for clean current-platform CommonJS, ESM, and declaration consumers; and
-- `release:publish -- candidate-evidence/release-packages` only inside the authenticated
+- `node scripts/publish-release.mjs candidate-evidence/release-packages` only inside the authenticated
   `publish-candidate.yml` workflow, after its exact tag/run/attempt/digest record verification succeeds.

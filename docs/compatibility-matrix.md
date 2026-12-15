@@ -18,7 +18,7 @@
 | 🚫 Intentionally omitted / out of scope | 20 | 4.3% |
 | **Total tracked** | **467** | |
 
-**Repository test inventory:** 2033 static test definitions across 79 test files (runtime count is higher due to parameterized tests). This global count is not per-API compatibility evidence.
+**Repository test inventory:** 2034 static test definitions across 79 test files (runtime count is higher due to parameterized tests). This global count is not per-API compatibility evidence.
 
 **NumPy reference baseline:** evidence-backed Tier-1 records use the checked-in NumPy 2.2.6 fixtures. Entries in this broad inventory may have no NumPy fixture evidence.
 

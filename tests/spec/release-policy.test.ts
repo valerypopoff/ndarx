@@ -59,35 +59,19 @@ describe('release publication authority', () => {
     }
   });
 
-  it('allows exactly one token-authenticated alpha.1 bootstrap line', () => {
-    expect(publishAuthorityForVersion('0.1.0-alpha.1')).toBe('bootstrap');
-    expect(() => assertPublishAuthority({
-      version: '0.1.0-alpha.1',
-      mode: 'bootstrap',
-      hasToken: true,
-      bootstrapSession: 'start',
-    })).not.toThrow();
-    expect(() => assertPublishAuthority({
-      version: '0.1.0-alpha.1',
-      mode: 'bootstrap',
-      hasToken: true,
-      bootstrapSession: 'resume',
-    })).not.toThrow();
-  });
-
-  it('rejects missing bootstrap state or credentials', () => {
-    expect(() => assertPublishAuthority({
-      version: '0.1.0-alpha.1',
-      mode: 'bootstrap',
-      hasToken: false,
-      bootstrapSession: 'start',
-    })).toThrow(/credential/);
-    expect(() => assertPublishAuthority({
-      version: '0.1.0-alpha.1',
-      mode: 'bootstrap',
-      hasToken: true,
-      bootstrapSession: undefined,
-    })).toThrow(/start or resume/);
+  it('reserves alpha.1 for the protected handoff and rejects direct writes', () => {
+    const version = '0.1.0-alpha.1';
+    expect(publishAuthorityForVersion(version)).toBe('bootstrap');
+    for (const hasToken of [true, false]) {
+      for (const bootstrapSession of ['start', 'resume', undefined]) {
+        expect(() => assertPublishAuthority({
+          version, mode: 'bootstrap', hasToken, bootstrapSession,
+        })).toThrow(/maintainer handoff/);
+        expect(() => assertPublishAuthority({
+          version, mode: 'oidc', hasToken, bootstrapSession,
+        })).toThrow(/requires bootstrap/);
+      }
+    }
   });
 
   it('requires tokenless OIDC from alpha.2 onward', () => {

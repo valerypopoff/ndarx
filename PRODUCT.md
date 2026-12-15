@@ -174,7 +174,7 @@ Only `parity-tested` behavior can be described as NumPy-compatible. Each such re
 - supported TypeScript declarations contain no `any` at the public boundary and describe scalar-versus-array results accurately;
 - the exact npm tarballs install and execute on the declared Node/platform matrix, with each runtime artifact included exactly once;
 - backend choice and small-array dispatch do not change public semantics or concrete array identity;
-- release authority is bound to the validated candidate; the one-time `alpha.1` package-bootstrap mode is protected, granular, and cannot authorize any later version; the ordinary post-bootstrap path requires OIDC; and npm prerelease and withdrawal/forward-fix behavior is rehearsed;
+- release authority is bound to the validated candidate; the one-time `alpha.1` package-bootstrap mode is protected, [maintainer-assisted](docs/assisted-bootstrap.md), and cannot authorize any later version; the ordinary post-bootstrap path requires OIDC; and npm prerelease and withdrawal/forward-fix behavior is rehearsed;
 - current getting-started, architecture, compatibility, testing, benchmarking, and release documentation matches the checkout; and
 - [A5](docs/implementation/08-application-acceptance.md#p45-verify-the-evidence-before-promotion)
   passes telemetry, ML preprocessing and financial time-series applications
@@ -184,8 +184,8 @@ Only `parity-tested` behavior can be described as NumPy-compatible. Each such re
   the approved evidence digest. No severity-0/1 issue remains open.
 
 After publication, alpha is considered validated only after registry installs
-pass, trusted-publisher records exist for all eight packages, the bootstrap
-credential has been revoked and removed, and [seven consecutive days of
+pass, trusted-publisher records exist for all eight packages, the maintainer
+has logged out and cleared assisted approval state, and [seven consecutive days of
 recorded checks](docs/implementation/08-application-acceptance.md#a6-and-m7-observe-real-releases)
 pass without an open severity-0/1 issue. `0.1.0-alpha.2` is the first
 required OIDC-only release. Passing the alpha gates establishes a testable product boundary. It does not imply a stable

@@ -82,12 +82,12 @@ These are required checks on this candidate. Outside feedback is optional.
 - [ ] Promotion dispatch names the exact candidate run ID, run attempt, tag, and manifest SHA-256; it validates the tuple before approval and never builds or packs replacement bytes.
 - [ ] Before protected approval and again before publication, verify the [approved A5 blob and digest](application-evidence.md#review-seal-and-approve) and all required results against this candidate before its 30-day expiry. Schema 2 alone is insufficient.
 - [ ] `NDARX_PROVENANCE_MODE` truthfully reflects repository visibility.
-- [ ] The granular bootstrap credential is time-limited and scoped only to the eight packages.
+- [ ] The [assisted procedure](assisted-bootstrap.md) binds a fresh challenge and protected approval to this run. Verify all detached signatures before interactive login and confirm each action.
 - [ ] A fresh bootstrap starts only while all eight names are absent; a resumed bootstrap uses the same version and retained manifest and verifies every existing integrity.
 - [ ] Platform packages publish first and root publishes last under dist-tag `next`.
 - [ ] The GitHub release is a prerelease, is not `latest`, and includes archives, manifest, notices, SBOM, and checksums.
 - [ ] Trusted publishing is configured and listed for all eight packages immediately after bootstrap.
-- [ ] The bootstrap secret is removed from the workflow environment and the credential is revoked.
+- [ ] Confirm logout, clear assisted approval state, and verify no npm bootstrap credential exists in GitHub.
 - [ ] `0.1.0-alpha.2` and every later publication reject token authentication and use OIDC only.
 
 ## Post-publication

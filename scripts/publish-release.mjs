@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
+import { releaseCli } from '../tools/assisted-bootstrap/cli/path.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import process from 'node:process';
 import { PLATFORM_PACKAGES } from './package-contract.mjs';
 import { getPhysicalTemporaryDirectory } from './physical-temporary-directory.mjs';
@@ -92,55 +93,21 @@ if (contractCheck.status !== 0) {
   throw new Error('Release version contract failed');
 }
 
-const resolveNpmCli = () => {
-  const executableDirectory = dirname(process.execPath);
-  const candidates = [
-    process.env.npm_execpath,
-    join(executableDirectory, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-    resolve(
-      executableDirectory,
-      '..',
-      'lib',
-      'node_modules',
-      'npm',
-      'bin',
-      'npm-cli.js',
-    ),
-  ];
-  const npmCli = candidates.find(
-    (candidate) => candidate && existsSync(candidate),
-  );
-  if (!npmCli) {
-    throw new Error(
-      'Could not locate npm-cli.js. Run this command through npm run release:publish.',
-    );
-  }
-  return npmCli;
-};
-
-const npmCli = resolveNpmCli();
-
-let npmEnvironment = process.env;
-let npmWorkingDirectory = root;
-let npmIsolationDirectory;
 let publishArchiveDirectory;
-if (authorityMode === 'oidc') {
-  npmIsolationDirectory = await mkdtemp(join(getPhysicalTemporaryDirectory(), 'ndarx-publish-npm-'));
-  const userConfigPath = join(npmIsolationDirectory, 'oidc-user.npmrc');
-  const globalConfigPath = join(npmIsolationDirectory, 'oidc-global.npmrc');
-  const cacheDirectory = join(npmIsolationDirectory, 'cache');
-  await Promise.all([
-    writeFile(userConfigPath, 'registry=https://registry.npmjs.org/\n', 'utf8'),
-    writeFile(globalConfigPath, '\n', 'utf8'),
-  ]);
-  npmEnvironment = isolatedOidcNpmEnvironment(process.env, {
-    homeDirectory: npmIsolationDirectory,
-    userConfigPath,
-    globalConfigPath,
-    cacheDirectory,
-  });
-  npmWorkingDirectory = npmIsolationDirectory;
-}
+let npmIsolationDirectory = await mkdtemp(join(getPhysicalTemporaryDirectory(), 'ndarx-publish-npm-'));
+const userConfigPath = join(npmIsolationDirectory, 'oidc-user.npmrc');
+const globalConfigPath = join(npmIsolationDirectory, 'oidc-global.npmrc');
+const cacheDirectory = join(npmIsolationDirectory, 'cache');
+await Promise.all([
+  writeFile(userConfigPath, 'registry=https://registry.npmjs.org/\n', 'utf8'),
+  writeFile(globalConfigPath, '\n', 'utf8'),
+]);
+const npmEnvironment = isolatedOidcNpmEnvironment(process.env, {
+  homeDirectory: npmIsolationDirectory,
+  userConfigPath,
+  globalConfigPath,
+  cacheDirectory,
+});
 
 // Top-level failures still run this synchronous exit cleanup. The successful
 // path also removes the directory asynchronously before reporting completion.
@@ -154,9 +121,9 @@ process.once('exit', () => {
 });
 
 const spawnNpm = (args, options = {}) => {
-  const result = spawnSync(process.execPath, [npmCli, ...args], {
-    cwd: npmWorkingDirectory,
-    env: npmEnvironment,
+  const result = spawnSync(process.execPath, [releaseCli, ...args], {
+    cwd: npmIsolationDirectory,
+    env: { ...npmEnvironment, NDARX_ARCHIVE_SHA256: options.sha256 },
     encoding: 'utf8',
     stdio: options.capture ? 'pipe' : 'inherit',
     timeout: NPM_COMMAND_TIMEOUT_MS,
@@ -179,13 +146,8 @@ if (npmVersionResult.status !== 0) {
   throw new Error('Could not determine the npm CLI version used for publication');
 }
 const npmVersion = npmVersionResult.stdout.trim();
-const npmVersionMatch = /^(\d+)\.(\d+)\.(\d+)/.exec(npmVersion);
-if (
-  !npmVersionMatch ||
-  Number(npmVersionMatch[1]) < 11 ||
-  (Number(npmVersionMatch[1]) === 11 && Number(npmVersionMatch[2]) < 15)
-) {
-  throw new Error(`Publication requires npm 11.15.0 or newer, got ${npmVersion}`);
+if (npmVersion !== '12.2.3') {
+  throw new Error('Use the reviewed npm 12.2.3 OIDC and dist-tag implementation');
 }
 const retainedPackages = [
   ...PLATFORM_PACKAGES.map(({ target }) => {
@@ -228,13 +190,8 @@ for (const { entry, action } of plan) {
     '--tag',
     npmTag,
   ];
-  // Trusted publishing supplies provenance automatically for eligible public
-  // repositories. The bootstrap token path must request it explicitly.
-  if (authorityMode === 'bootstrap' && provenanceMode === 'public') {
-    publishArguments.push('--provenance');
-  }
   assertUnexpired(expiresAt);
-  const result = spawnNpm(publishArguments);
+  const result = spawnNpm(publishArguments, { sha256: entry.sha256 });
   if (result.status !== 0) {
     throw new Error(`Publishing retained archive for ${name} failed`);
   }

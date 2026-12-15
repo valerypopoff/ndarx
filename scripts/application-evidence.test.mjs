@@ -241,7 +241,7 @@ test('direct publication and bootstrap resume stop before registry or archive ac
     const result = spawnSync(process.execPath, ['scripts/publish-release.mjs', 'nonexistent-test-archives'],
       { env, encoding: 'utf8', timeout: 10000, windowsHide: true });
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /approved A5 Git blob/);
+    assert.match(result.stderr, bootstrap ? /protected maintainer handoff/ : /approved A5 Git blob/);
   }
 });
 

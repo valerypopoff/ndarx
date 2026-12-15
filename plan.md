@@ -1,5 +1,10 @@
 # ndarx product plan
 
+**2026-12-16 successor.** The [assisted bootstrap](docs/assisted-bootstrap.md)
+requires a new clean A3, retained A4 and approved A5 for this source. Leave
+#30 and #31 on their own revisions. Neither authorizes this publisher. Live
+signing, registry acceptance and publication are still outstanding.
+
 Reconciled 2026-12-14. This is the **only current execution queue**.
 [PRODUCT](PRODUCT.md) defines the release contract. The
 [implementation guides](docs/implementation/README.md) give commands and test
@@ -24,8 +29,9 @@ There is no qualified current release. The [Windows preview](docs/developer-prev
 is locally qualified at `6f8c108`. Use the retained files for that revision.
 The [previous A3 candidate](docs/alpha-candidate-evidence.md#native-copy-successor-baseline)
 passed at `c1c239d`. Release #21 failed the macOS ARM64 Node 24 rapid-copy
-control. The [copy-on-write successor](docs/native-memory-ownership.md#successor-review)
-is awaiting clean A3. Its focused checks do not qualify release artifacts.
+control. The [copy-on-write work](docs/native-memory-ownership.md#successor-review)
+predates the two frozen rehearsal candidates. Qualify the separate assisted
+successor from scratch, including the [release CLI checks](docs/assisted-bootstrap.md#release-cli-and-dependency-review).
 
 ## What changes the order
 
@@ -135,7 +141,7 @@ Never combine runs from different candidates into a pass.
 | P4.5 | A5 replay and promotion gates implemented and tested locally. Real candidate evidence, approval and hosted verification remain open. |
 | Performance M0–M3 | Current same-artifact timing inconclusive. No current accepted NumPy/peer ratio. Preserve Q1/Q2 decisions and retry budgets. The 80% NumPy throughput target needs comparable evidence before any claim. |
 | P3b.1–2 | Design completed, repair on hold. The last repeated large Wasm workload exceeded the 1 GiB stop. Reopen only with a testable ownership hypothesis. |
-| P6.1–2 | A3 passed at `c1c239d` only for that source. The copy-on-write successor needs fresh A3 and A4, followed by A5, protected publication and post-release validation. |
+| P6.1–2 | The assisted successor needs fresh A3 and A4, followed by A5, protected publication and post-release validation. |
 
 ## Scope and release decisions
 

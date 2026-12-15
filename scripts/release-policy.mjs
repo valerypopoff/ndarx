@@ -197,13 +197,7 @@ export const assertPublishAuthority = ({
   }
 
   if (mode === 'bootstrap') {
-    if (!hasToken) {
-      throw new Error('The alpha.1 bootstrap session requires a granular time-limited npm credential');
-    }
-    if (bootstrapSession !== 'start' && bootstrapSession !== 'resume') {
-      throw new Error('NDARX_BOOTSTRAP_SESSION must be start or resume for alpha.1');
-    }
-    return;
+    throw new Error('alpha.1 requires a protected maintainer handoff. Direct publication is disabled');
   }
 
   if (hasToken) {

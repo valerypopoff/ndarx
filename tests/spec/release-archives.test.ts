@@ -879,7 +879,7 @@ describe('retained release archive validation', () => {
     await expect(readFile(marker)).rejects.toThrow();
   });
 
-  it('requires A5 before reading release archives or invoking npm, even with bootstrap authority', async () => {
+  it('blocks the legacy bootstrap credential before reading archives or invoking npm', async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-publish-order-')));
     temporaryDirectories.push(root);
     const staging = join(root, 'release-packages');
@@ -916,7 +916,7 @@ describe('retained release archive validation', () => {
       },
     );
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('missing or invalid approved A5 Git blob');
+    expect(result.stderr).toContain('requires a protected maintainer handoff');
     await expect(readFile(marker)).rejects.toThrow();
   });
 });
