@@ -154,14 +154,15 @@ describe('runtime support contract', () => {
 
   it.runIf(process.platform !== 'win32')('accepts only a fresh, identity-matched ARM64 release binary', () => {
     const script = readFileSync('.github/scripts/build-macos-arm64.sh', 'utf8');
-    const sha = 'a'.repeat(40);
+    const beforeSetup = ['push', 'mode', 'revision', 'malformed'];
     // Exercise the real Bash guards. Simulate the macOS toolchain and load a
     // fixture module in place of the native addon for the final identity check.
     const harness = `
       git() {
         case "$1" in
           worktree)
-            [[ "$2 $3" == "add --detach" && $4 == "$RUNNER_TEMP/ndarx-arm64-release" && $5 == "$GITHUB_SHA" ]]
+            [[ "$2 $3" == "add --detach" && $4 == "$RUNNER_TEMP/ndarx-arm64-release" && $5 == "$GITHUB_SHA" ]] || exit 82
+            echo setup
             mkdir "$4" ;;
           rev-parse) echo "$GITHUB_SHA" ;;
           status) if [[ $CASE == dirty ]]; then echo " M Cargo.lock"; fi ;;
@@ -170,16 +171,17 @@ describe('runtime support contract', () => {
       }
       node() {
         if [[ $1 == scripts/assert-runtime-environment.mjs ]]; then
-          [[ "$2 $3" == "--target darwin-arm64" ]]
+          [[ "$2 $3" == "--target darwin-arm64" ]] || exit 82
         elif [[ $# == 2 ]]; then
-          [[ $2 == *process.versions.node* && $2 == *24* ]]
+          [[ $2 == *process.versions.node* && $2 == *24* ]] || exit 82
         else
+          echo load
           command node -e "require.extensions['.node'] = require.extensions['.js']; $2" "$3"
         fi
       }
       rustc() { echo "release: 1.95.0"; }
       npm() {
-        [[ $1 == ci && $CARGO_TARGET_DIR == "$PWD/target" ]]
+        [[ $1 == ci && $CARGO_TARGET_DIR == "$PWD/target" ]] || exit 82
         if [[ $CASE == stale ]]; then echo stale > ndarx.darwin-arm64.node; fi
       }
       npx() {
@@ -187,6 +189,9 @@ describe('runtime support contract', () => {
         case "$CASE" in
           failed) return 42 ;;
           missing) return 0 ;;
+          symlink)
+            echo 'exports.__ndarxBuildIdentity = () => process.env.TEST_ID' > fixture.js
+            ln -s fixture.js ndarx.darwin-arm64.node ;;
           empty) : > ndarx.darwin-arm64.node ;;
           *) echo 'exports.__ndarxBuildIdentity = () => process.env.TEST_ID' > ndarx.darwin-arm64.node ;;
         esac
@@ -194,7 +199,8 @@ describe('runtime support contract', () => {
       ${script}
     `;
     const command = 'napi build --platform --release --target aarch64-apple-darwin --cargo-flags=--locked --js false';
-    for (const scenario of ['push', 'mode', 'revision', 'dirty', 'stale', 'failed', 'missing', 'empty', 'wrong-id', 'pass']) {
+    for (const scenario of [...beforeSetup, 'dirty', 'stale', 'failed', 'missing', 'empty', 'symlink', 'wrong-id', 'pass']) {
+      const sha = scenario === 'malformed' ? 'short' : 'a'.repeat(40);
       const dir = mkdtempSync(join(tmpdir(), 'ndarx build-'));
       try {
         const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-c', harness], {
@@ -208,9 +214,14 @@ describe('runtime support contract', () => {
           },
         });
         expect(result.status, scenario + result.stderr).toBe(scenario === 'pass' ? 0 : scenario === 'failed' ? 42 : 1);
-        const beforeSetup = ['push', 'mode', 'revision'].includes(scenario);
-        const beforeBuild = beforeSetup || ['dirty', 'stale'].includes(scenario);
-        const output = [beforeSetup ? '' : 'release: 1.95.0', beforeBuild ? '' : command];
+        const skipSetup = beforeSetup.includes(scenario);
+        const beforeBuild = skipSetup || ['dirty', 'stale'].includes(scenario);
+        const output = [
+          skipSetup ? '' : 'setup',
+          skipSetup ? '' : 'release: 1.95.0',
+          beforeBuild ? '' : command,
+          ['wrong-id', 'pass'].includes(scenario) ? 'load' : '',
+        ];
         expect(result.stdout.trim(), scenario).toBe(output.filter(Boolean).join('\n'));
       } finally {
         rmSync(dir, { recursive: true, force: true });

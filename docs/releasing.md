@@ -19,6 +19,13 @@ and locked dependencies. It checks the dispatch mode, SHA, runtime, clean
 source and embedded binding identity. The upload contains only
 `ndarx.darwin-arm64.node` under the existing run and attempt name.
 
+Keep explicit failure exits on the event, revision and output checks.
+Bash 3.2 can continue past a false standalone `[[ ... ]]` with `set -e`.
+Run the ARM64 build harness in `tests/spec/runtime-support.test.ts` with
+`/bin/bash` at both 3.2 and 5.x. It simulates the toolchain and verifies
+that invalid requests stop before setup and missing, empty and symlinked outputs never load.
+Hosted verification still requires the real binding on macOS.
+
 This intermediate can exist while other CI and safety checks are pending.
 Assembly requires successful quality, safety, the six remaining native
 builds and Wasm. A missing binding fails assembly. Never reuse intermediate

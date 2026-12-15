@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Run on the tested ARM64 host, with no dependencies or binaries from either debug leg.
 set -euo pipefail
-[[ $GITHUB_EVENT_NAME == workflow_dispatch && $DISPATCH_MODE == rehearsal ]]
-[[ $REVIEWED_SHA =~ ^[0-9a-f]{40}$ && $REVIEWED_SHA == "$GITHUB_SHA" ]]
+# Bash 3.2 does not apply errexit to standalone [[ ... ]] commands.
+[[ $GITHUB_EVENT_NAME == workflow_dispatch && $DISPATCH_MODE == rehearsal ]] || {
+  echo "Expected a manual rehearsal" >&2
+  exit 1
+}
+[[ $REVIEWED_SHA =~ ^[0-9a-f]{40}$ && $REVIEWED_SHA == "$GITHUB_SHA" ]] || {
+  echo "Invalid or mismatched reviewed revision" >&2
+  exit 1
+}
 
 work="$RUNNER_TEMP/ndarx-arm64-release"
 test ! -e "$work"
@@ -22,6 +29,9 @@ if [[ -n $status || -e $binding || -L $binding ]]; then
   exit 1
 fi
 npx napi build --platform --release --target aarch64-apple-darwin --cargo-flags="--locked" --js false
-[[ -f $binding && -s $binding && ! -L $binding ]]
+[[ -f $binding && -s $binding && ! -L $binding ]] || {
+  echo "Expected a nonempty regular ARM64 binding" >&2
+  exit 1
+}
 node -e 'const binding = require("./" + process.argv[1]);
   require("node:assert/strict").equal(binding.__ndarxBuildIdentity(), process.env.REVIEWED_SHA);' "$binding"
