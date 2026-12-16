@@ -702,12 +702,39 @@ test('real worker rejects represented constants then normalizes extreme ranges a
   assert.equal(client.status.generation, 1);
 });
 
+for (const dtype of ['float32', 'float64']) {
+  test(`${dtype} repeated rows agree across a short final projection block`, async (t) => {
+    const { tier } = await import('ndarx');
+    if (tier !== 'native') return t.skip('native row blocks');
+    const client = new BatchClient();
+    t.after(() => client.close());
+    const capacity = dtype === 'float32' ? 65_536 : 32_768;
+    // The input repeats every four rows. Identical rows used to round
+    // differently when the final two rows switched to a tiny product.
+    for (const tail of [1, 2, 25]) {
+      const request = generateRequest(2 * capacity + tail, 4, 4, 'full', dtype);
+      for (let i = 0; i < request.weights.length; i++) {
+        request.weights[i] = ((i * 7343 + 23) % 173 - 85) / 256;
+      }
+      const { values } = await client.submit(request);
+      closeEnough(values, oracle(request).values, dtype);
+      for (let i = 16; i < values.length; i++) assert.equal(values[i], values[i % 16]);
+      const summary = await client.submit({ ...request, mode: 'summary' });
+      for (let j = 0; j < 4; j++) {
+        const scores = [values[j], values[j + 4], values[j + 8], values[j + 12]];
+        assert.equal(summary.min[j], Math.min(...scores));
+        assert.equal(summary.max[j], Math.max(...scores));
+      }
+    }
+  });
+}
+
 test('early and final-row failures leave the same worker available for queued work', async (t) => {
   const client = new BatchClient(); t.after(() => client.close());
   await assert.rejects(client.submit({ ...generateRequest(4, 1, 1), values: new Float64Array(4) }), /nonzero/);
   await client.submit(generateRequest(4, 1, 1)); assert.equal(client.status.generation, 1);
   for (const Type of [Float64Array, Float32Array]) {
-    // One complete native block and a single final row. Each column varies
+    // One row over the native block capacity. Each column varies
     // only in that row, so per-block normalization would reject the first block.
     const dtype = Type === Float32Array ? 'float32' : 'float64';
     const rows = (4 * 1024 * 1024) / (2 * (3 + 5) * Type.BYTES_PER_ELEMENT) + 1;
@@ -745,14 +772,14 @@ for (const dtype of ['float64', 'float32']) {
 
 test('Float32 statistics with a partial column group match full scores after queued recovery', async (t) => {
   const client = new BatchClient(); t.after(() => client.close());
-  // Three columns then two. The final projection block also has just one row.
+  // Three columns then two. One row over a multiple of the block capacity.
   await checkNarrowSummary(client, 'float32', 262_145);
 });
 
 test('Float64 active and queued jobs isolate subviews through the last imported row', async (t) => {
   const { tier } = await import('ndarx');
   const client = new BatchClient(); t.after(() => client.close());
-  // Native groups of 3, 3 and 2 columns, followed by a one-row block tail.
+  // Native groups of 3, 3 and 2 columns, with a one-row remainder.
   // Stay inside the separate Wasm generation budget for the ownership control.
   const rows = tier === 'native' ? 524_289 : 16_385;
   const values = new Float64Array(rows * 8 + 2).fill(NaN).subarray(1, -1);

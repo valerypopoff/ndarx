@@ -38,7 +38,12 @@ try {
       const j = i % features % steps.length;
       values[i] = origins[j] + ((seed >>> 12) % 127 - 63) * steps[j];
     }
-    for (let j = 0; j < weights.length; j++) weights[j] = Math.sin(j * 2.1 - 1.56) / 3;
+    // Keep the represented inputs identical across architectures. Math.sin
+    // can round differently before the first native operation.
+    for (let j = 0; j < weights.length; j++) {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      weights[j] = seed / 2 ** 32 - 0.5;
+    }
     const input = digest(data, weights);
     const request = { values, weights, rows, features, outputs, dtype };
     const full = await client.submit(request);

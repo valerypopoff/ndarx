@@ -1,17 +1,17 @@
-# Wide summary diagnostic
+# Projection rounding comparison
 
-This isolated source snapshot compares whole.mjs and the updated
-example/batch-preprocessing/compute.mjs using a single native release
-build on macOS ARM64. Only the native build inputs, public JavaScript
-runtime, test and diagnostic dependencies are included. The unused
-Wasm workspace member is a stub to preserve locked dependency resolution.
-The timing helper includes just the median and warm spread functions
-from the full diagnostics. There is no package installation or publication.
+This isolated development benchmark compares the original blocked worker
+in whole.mjs with the update in example/batch-preprocessing/compute.mjs.
+Both use the same JavaScript runtime and one locked native release build.
+The unused Wasm workspace member is a stub for Cargo resolution.
 
-Run the build and node commands in .github/workflows/wide.yml, using a
-fresh output path per Node version. Timing interleaves six processes,
-three warmup calls and six measurements each. Separate processes check
-peak RSS through job 100, the 28 MiB crossover, recovery and exact
-digests on irregular matrices. Compare each pair within a single runtime
-and host. Absolute speed varies by machine. This is development evidence
-only and does not qualify a release.
+Run the commands in .github/workflows/wide.yml on macOS ARM64.
+Use an empty results directory for each Node version. Node 22 and 24
+run sequentially. Each timing case uses three fresh processes per side,
+with three warmup and six measured full requests in each. The four-row
+input pattern detects mismatched scores in the final partial block.
+The old and deterministic fixtures record separate full and summary
+digests. Verify identical input hashes before comparing hosts.
+
+Only the native build inputs, runtime and diagnostics are included.
+This test branch does not install or publish packages.

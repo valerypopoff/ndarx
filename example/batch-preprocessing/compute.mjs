@@ -296,10 +296,19 @@ export async function compute(input) {
     // use a shorter view because only the four reduced vectors leave here.
     result = summary ? values.subarray(0, rows * outputs)
       : features === outputs ? values : new Type(rows * outputs);
-    for (let start = 0; start < rows; start += blockRows) {
+    // faer uses a vector kernel for a single row and a small product
+    // below 32³ terms. They can round identical rows differently. Share
+    // a short remainder between the final two blocks, keeping the cap
+    // and number of projections unchanged.
+    const tail = rows % blockRows;
+    const balance = tail === 1 || (tail > 0 && tail * features * outputs < 32 ** 3);
+    const penultimate = balance ? rows - tail - blockRows : -1;
+    for (let start = 0; start < rows;) {
       if (start) await turn();
       phases.publish('beforeBlock');
-      const end = Math.min(rows, start + blockRows);
+      const end = start === penultimate
+        ? start + Math.ceil((blockRows + tail) / 2)
+        : Math.min(rows, start + blockRows);
       // The import owns a copy before any result is written. In a reused
       // snapshot end * outputs <= end * features, so unread rows are safe.
       const block = streamRows
@@ -321,6 +330,7 @@ export async function compute(input) {
         exportValues(scores, result, start * outputs, collectExtrema);
       }
       phases.publish('afterBlock');
+      start = end;
     }
   }
   function importScores(first, width) {

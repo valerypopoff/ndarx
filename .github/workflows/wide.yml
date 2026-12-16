@@ -1,7 +1,7 @@
-name: Wide native summary comparison
+name: Projection rounding comparison
 on:
   push:
-    branches: [codex/wide-macos]
+    branches: [codex/rounding-macos]
 permissions:
   contents: read
 jobs:
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
-          name: wide-macos
+          name: rounding-macos
           path: results
           if-no-files-found: error
           retention-days: 14

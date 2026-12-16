@@ -8,6 +8,8 @@ import { columnUnit, conditionColumns } from '../condition-columns.mjs';
 // output and runtime costs are extra.
 const BLOCK_BYTES = 4 * 1024 * 1024;
 const GROUP_BYTES = 16 * 1024 * 1024;
+// Small overflows of the group capacity can increase repeated-job peaks.
+const WIDE_SCORE_BYTES = 28 * 1024 * 1024;
 // An opt-in diagnostic worker listens for phase names only. Never publish
 // a request, result or array reference that could prolong its lifetime.
 const phases = channel('ndarx.batch.projection');
@@ -42,11 +44,20 @@ export function statisticsBlockColumns({ mode, rows, features, outputs, dtype },
   return Math.floor(GROUP_BYTES / (rows * bytes)) || features;
 }
 
-// Float64 reuses the statistics workspace. Float32 score columns are
-// already contiguous. Never split a reduction line between imports.
+// Wide summaries group the projection itself. For staged summaries,
+// Float64 reuses the statistics workspace and Float32 columns are contiguous.
 export function scoreBlockColumns(input, tier, columns = statisticsBlockColumns(input, tier)) {
   const { mode, rows, outputs, features, dtype } = input;
-  if (mode !== 'summary' || tier !== 'native' || outputs > features) return outputs;
+  if (mode !== 'summary' || tier !== 'native') return outputs;
+  if (outputs > features) {
+    const bytes = arrayType(dtype).BYTES_PER_ELEMENT;
+    if (rows * outputs * bytes < WIDE_SCORE_BYTES) return outputs;
+    const width = Math.floor(GROUP_BYTES / (rows * bytes));
+    // The weight slice must fit the same budget. A one-column matrix
+    // product can dispatch to a differently rounded vector kernel.
+    if (width < 2 || features > rows || 4 * outputs * bytes > BLOCK_BYTES) return outputs;
+    return Math.min(outputs, width);
+  }
   if (dtype === 'float64') return Math.min(columns, outputs);
   const bytes = Float32Array.BYTES_PER_ELEMENT;
   if (4 * outputs * bytes > BLOCK_BYTES) return outputs;
@@ -162,6 +173,7 @@ export async function compute(input) {
   const columns = statisticsBlockColumns(input, ndarx.tier);
   const scoreColumns = scoreBlockColumns(input, ndarx.tier, columns);
   const groupedScores = scoreColumns < outputs;
+  const wideGroups = groupedScores && outputs > features;
   const summary = input.mode === 'summary';
   const streamRows = !single && columns < features;
   const collectExtrema = summary && streamRows;
@@ -169,7 +181,8 @@ export async function compute(input) {
   const maxima = collectExtrema ? new Type(outputs).fill(-Infinity) : undefined;
   const largeSingle = single && summary && ndarx.tier === 'native' && outputs <= features
     && values.byteLength >= GROUP_BYTES;
-  const condition = streamRows || largeSingle ? conditionColumnTiles : conditionColumns;
+  const condition = streamRows || largeSingle || (wideGroups && values.byteLength >= GROUP_BYTES)
+    ? conditionColumnTiles : conditionColumns;
   const conditionStart = performance.now();
   condition(values, features, () => new RangeError('columns require nonzero finite population scale'));
   const conditionMs = performance.now() - conditionStart;
@@ -231,6 +244,8 @@ export async function compute(input) {
   }
   const grouped = columns < features ? await groupedStatistics(columns) : undefined;
   const x = streamRows ? undefined : importValues(values, [rows, features]);
+  // Wide projections read only the owned native input, never the snapshot.
+  if (wideGroups) values.buffer.transfer(0);
   const w = importValues(input.weights, [features, outputs]);
   phases.publish(streamRows ? 'weightsImported' : 'imported');
   const [means, scales] = grouped ?? statistics(reductionInput(x));
@@ -240,10 +255,17 @@ export async function compute(input) {
   }
   const blockRows = projectionBlockRows(input, ndarx.tier);
   let typedExportMs = 0, finiteCheckMs = 0, rowCopyMs = 0;
-  function project(block) {
+  function normalize(block) {
     const centered = typed(ndarx.subtract(block, means));
-    const z = typed(ndarx.divide(centered, scales));
-    return typed(ndarx.matmul(z, w));
+    return typed(ndarx.divide(centered, scales));
+  }
+  function project(block) {
+    return typed(ndarx.matmul(normalize(block), w));
+  }
+  function projectColumns(normalized, first, width) {
+    const weights = typed(w.getItem(`:,${first}:${first + width}`).copy());
+    // Write Float32 directly in reduction order: (Z W)^T = W^T Z^T.
+    return single ? typed(ndarx.matmul(weights.T, normalized.T)) : typed(ndarx.matmul(normalized, weights));
   }
   function exportValues(array, destination, offset, trackExtrema = false) {
     const start = performance.now();
@@ -327,12 +349,17 @@ export async function compute(input) {
   }
   let exported;
   if (summary) {
+    const normalized = wideGroups ? normalize(x) : undefined;
     const ops = collectExtrema ? [ndarx.mean, ndarx.std] : [ndarx.mean, ndarx.std, ndarx.min, ndarx.max];
     exported = groupedScores ? ops.map(() => new Type(outputs)) : [];
-    for (let first = 0; first < outputs; first += scoreColumns) {
-      if (first) await turn();
+    for (let offset = 0; offset < outputs; offset += scoreColumns) {
+      if (offset) await turn();
+      // For a singleton tail, recompute its neighbor in the same order.
+      // This avoids a switch to vector multiplication for that last column.
+      const first = wideGroups ? Math.min(offset, outputs - 2) : offset;
       const width = Math.min(scoreColumns, outputs - first);
-      const scores = blocked ? importScores(first, width) : reductionInput(project(x));
+      const scores = wideGroups ? projectColumns(normalized, first, width)
+        : blocked ? importScores(first, width) : reductionInput(project(x));
       phases.publish(groupedScores ? 'scoreGroup' : 'scores');
       for (const [i, op] of ops.entries()) {
         const vector = exportValues(typed(op(scores, { axis })));
@@ -348,7 +375,8 @@ export async function compute(input) {
   phases.publish('exported');
   const exportMs = typedExportMs + finiteCheckMs + rowCopyMs;
   const stages = { computeMs: performance.now() - started - exportMs, exportMs, conditionMs, importMs, transposeCopyMs, columnPackMs,
-    scorePackMs, scoreImportMs, maxScoreImportBytes, typedExportMs, finiteCheckMs, rowCopyMs };
+    scorePackMs, scoreImportMs, maxScoreImportBytes, projectionColumns: wideGroups ? scoreColumns : outputs,
+    typedExportMs, finiteCheckMs, rowCopyMs };
   const backend = { tier: ndarx.tier, wasmFlavor: ndarx.wasmTierFlavor };
   const transferBytes = exported.reduce((total, vector) => total + vector.byteLength, 0);
   const common = { mode: input.mode, shape: [input.rows, input.outputs], stages, backend,
