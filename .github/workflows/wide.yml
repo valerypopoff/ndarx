@@ -1,0 +1,47 @@
+name: Wide native summary comparison
+on:
+  push:
+    branches: [codex/wide-macos]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.repository == 'valerypopoff/ndarx' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: 1.95.0
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Build one shared native binding
+        id: build
+        run: |
+          set -eu
+          test "$(uname -m)" = arm64
+          sw_vers
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          rustc -vV
+          cargo build --release --locked -p ndarx-node
+          cp target/release/libndarx_node.dylib target/ndarx.darwin-arm64.node
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Measure Node 22
+        run: node run.mjs target/ndarx.darwin-arm64.node results/run22
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: node24
+        with:
+          node-version: 24
+      - name: Measure Node 24
+        if: ${{ !cancelled() && steps.node24.outcome == 'success' }}
+        run: node run.mjs target/ndarx.darwin-arm64.node results/run24
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: wide-macos
+          path: results
+          if-no-files-found: error
+          retention-days: 14
