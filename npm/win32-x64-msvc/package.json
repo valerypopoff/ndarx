@@ -1,0 +1,33 @@
+{
+  "name": "ndarx-win32-x64-msvc",
+  "version": "0.1.0-alpha.1",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "main": "ndarx.win32-x64-msvc.node",
+  "files": [
+    "ndarx.win32-x64-msvc.node",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "sbom.spdx.json"
+  ],
+  "description": "ndarx native binding for Windows x64 (MSVC)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22 <23 || >=24 <25"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valerypopoff/ndarx.git"
+  },
+  "homepage": "https://github.com/valerypopoff/ndarx#readme",
+  "bugs": {
+    "url": "https://github.com/valerypopoff/ndarx/issues"
+  },
+  "scripts": {
+    "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Only the protected candidate-promotion workflow may publish validated retained archives.'); process.exit(1)\""
+  }
+}

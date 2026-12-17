@@ -1,0 +1,91 @@
+name: macOS package checks
+on:
+  push:
+    branches: [codex/package-smoke-macos]
+permissions:
+  contents: read
+jobs:
+  packages:
+    if: github.repository == 'valerypopoff/ndarx' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 55
+    env:
+      RUSTUP_TOOLCHAIN: 1.95.0
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Prepare tools and TypeScript
+        id: tools
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          node -v
+          rustup toolchain install 1.95.0 --profile minimal --target wasm32-unknown-unknown --no-self-update
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run package:loader
+          npm run build:ts
+      - name: Build release native binding
+        id: native
+        run: |
+          cargo build --release --locked -p ndarx-node
+          cp target/release/libndarx_node.dylib ndarx.darwin-arm64.node
+      - name: Build all three Wasm flavors
+        id: wasm
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          cargo install wasm-pack --locked --version 0.13.1
+          npm run build:wasm
+          npm run build:wasm:simd
+          npm run build:wasm:relaxed-simd
+      - name: Node 22 native package
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
+        shell: bash
+        run: |
+          node -p 'process.version + " " + process.platform + " " + process.arch'
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
+          npm run test:package:native | tee "$RUNNER_TEMP/22-native.log"
+          grep -qx '# pass 68' "$RUNNER_TEMP/22-native.log"
+      - name: Node 22 wasm package
+        if: ${{ !cancelled() && steps.wasm.outcome == 'success' }}
+        shell: bash
+        run: |
+          node -p 'process.version + " " + process.platform + " " + process.arch'
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
+          npm run test:package:wasm | tee "$RUNNER_TEMP/22-wasm.log"
+          grep -qx '# pass 68' "$RUNNER_TEMP/22-wasm.log"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        id: node24
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        with:
+          node-version: 24
+      - name: Node 24 native package
+        if: ${{ !cancelled() && steps.native.outcome == 'success' && steps.node24.outcome == 'success' }}
+        shell: bash
+        run: |
+          node -p 'process.version + " " + process.platform + " " + process.arch'
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+          npm run test:package:native | tee "$RUNNER_TEMP/24-native.log"
+          grep -qx '# pass 68' "$RUNNER_TEMP/24-native.log"
+      - name: Node 24 wasm package
+        if: ${{ !cancelled() && steps.wasm.outcome == 'success' && steps.node24.outcome == 'success' }}
+        shell: bash
+        run: |
+          node -p 'process.version + " " + process.platform + " " + process.arch'
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+          npm run test:package:wasm | tee "$RUNNER_TEMP/24-wasm.log"
+          grep -qx '# pass 68' "$RUNNER_TEMP/24-wasm.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: package-smokes
+          path: |
+            ${{ runner.temp }}/22-native.log
+            ${{ runner.temp }}/22-wasm.log
+            ${{ runner.temp }}/24-native.log
+            ${{ runner.temp }}/24-wasm.log
+          if-no-files-found: error
+          retention-days: 7
