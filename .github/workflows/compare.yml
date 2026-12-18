@@ -1,0 +1,40 @@
+name: Wasm prediction comparison
+on:
+  push:
+    branches: [codex/vector-macos]
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: github.repository == 'valerypopoff/ndarx' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Check Apple Silicon
+        id: ready
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Node 22 regression
+        run: node check.mjs 22
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        id: node24
+        with:
+          node-version: 24
+      - name: Node 24 regression
+        if: ${{ !cancelled() && steps.node24.outcome == 'success' }}
+        run: node check.mjs 24
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: regression-measurements
+          path: reports
+          if-no-files-found: error
+          retention-days: 14
