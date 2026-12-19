@@ -21,6 +21,46 @@ it('matches the composed chain through leaf, tree and buffer boundaries', () => 
   }
 });
 
+it('keeps wide projections exact across dispatch, lane, block and remainder boundaries', () => {
+  for (const [features, outputs] of [[5, 4], [8, 9], [16, 8], [16, 32], [32, 17]]) {
+    const w = Float64Array.from({ length: features * outputs + 1 },
+      (_, i) => (i % 13 - 6) / 16).subarray(1);
+    for (const rows of [255, 256, 257, 263, 8193, 8199, 8200, 8319]) {
+      const x = Float64Array.from({ length: rows * features + 1 },
+        (_, i) => 1e12 + Math.sin(i) * 10).subarray(1);
+      expect(project(x, features, w)).toEqual(chain(x, features, w));
+    }
+  }
+});
+
+it('matches individual projections with shifted, extreme and nonfinite channels', () => {
+  const features = 9, outputs = 15, rows = 8199;
+  const x = Float64Array.from({ length: features * rows }, (_, i) =>
+    i % features === 0 ? (i % 2 ? 1 : -1) : Math.sin(i));
+  const w = Float64Array.from({ length: features * outputs }, (_, i) => Math.cos(i));
+  // One stable shifted column followed by an eight-wide tile, a four-wide
+  // tile and a scalar tail. A second shifted column falls inside the tile.
+  for (const k of [0, 6]) {
+    for (let j = 0; j < features; j++) w[j * outputs + k] = j === 0 ? 1 : 0;
+  }
+  w[2] = NaN;
+  w[8] = Infinity;
+  for (const k of [4, 10]) {
+    for (let j = 0; j < features; j++) w[j * outputs + k] *= k === 4 ? 1e150 : 1e-150;
+  }
+  const before = x.slice(), weights = w.slice();
+  const result = project(x, features, w);
+  for (let k = 0; k < outputs; k++) {
+    const column = Float64Array.from({ length: features }, (_, j) => w[j * outputs + k]);
+    expect(result[k]).toBe(project(x, features, column)[0]);
+  }
+  expect(x).toEqual(before);
+  expect(w).toEqual(weights);
+  w.fill(0);
+  expect(project(x, features, w)).toEqual(new Float64Array(outputs));
+  expect(result[0]).toBeGreaterThan(0);
+});
+
 it('uses current weights and keeps independent results without mutating inputs', () => {
   const x = Float64Array.of(1, 2, 3, 4, 3, 4, 5, 6);
   const w = Float64Array.of(1, 0, 0, 1, 0, 0, 0, 1);
