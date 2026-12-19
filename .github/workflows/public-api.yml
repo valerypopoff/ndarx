@@ -1,0 +1,52 @@
+name: Public API validation
+on:
+  push:
+    branches: [codex/public-api-macos]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'valerypopoff/ndarx' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      RUSTUP_TOOLCHAIN: 1.95.0
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Build public facade and native library
+        id: build
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run package:loader
+          npm run build:ts
+          cargo build --release --locked -p ndarx-node
+          cp target/release/libndarx_node.dylib ndarx.darwin-arm64.node
+      - name: Node 22 checks and comparison
+        run: |
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
+          bash check.sh "$RUNNER_TEMP/results"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        id: node24
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          node-version: '24'
+      - name: Node 24 checks and comparison
+        if: ${{ !cancelled() && steps.node24.outcome == 'success' }}
+        run: |
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+          bash check.sh "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: public-api-validation
+          path: ${{ runner.temp }}/results/*.log
+          retention-days: 7
+          if-no-files-found: error

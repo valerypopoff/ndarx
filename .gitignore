@@ -1,0 +1,76 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node
+node_modules/
+dist/
+*.node
+js/build-identity.ts
+
+# napi-rs artifacts
+*.d.ts
+!js/**/*.d.ts
+index.js
+index.d.ts
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.claude/settings.local.json
+
+# Local scratch scripts
+/_check_exports.mjs
+
+# Test artifacts
+coverage/
+.nyc_output/
+
+# Stale in-place TypeScript emits (tests and benchmarks run from .ts sources)
+tests/**/*.test.js
+tests/**/*.test.js.map
+tests/**/*.test.d.ts.map
+tests/harness/*.js
+tests/harness/*.js.map
+tests/harness/*.d.ts.map
+benchmarks/**/*.bench.js
+benchmarks/**/*.bench.js.map
+benchmarks/**/*.bench.d.ts.map
+
+# Python benchmark/test caches
+__pycache__/
+*.py[cod]
+
+# Build
+*.tsbuildinfo
+release-packages/
+
+# Wasm build output, including generated nested npm packaging controls
+wasm-dist/*
+
+# napi-rs platform package binaries (populated by CI)
+npm/*/*.node
+
+# Generated platform-package release payloads (populated by assembly/packing)
+/npm/*/LICENSE
+/npm/*/THIRD_PARTY_NOTICES.md
+/npm/*/sbom.spdx.json
+
+# Cargo cache (CI Docker volume mounts)
+.cargo-cache/
+.cargo/
+
+# Benchmark generated artifacts (no protected baseline exists yet)
+benchmarks/baseline.json
+benchmarks/baseline.phase0.json
+benchmarks/reports/
+
+# Environment
+.env
+.env.local

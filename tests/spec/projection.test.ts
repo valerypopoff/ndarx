@@ -1,0 +1,65 @@
+import { expect, it } from 'vitest';
+import * as np from '../../js/index.js';
+import { projectionMeanSquareFloat64 as project } from '../../js/index.js';
+
+function chain(x: Float64Array, width: number, weights: Float64Array) {
+  const a = np.fromFloat64Array(x, [x.length / width, width]);
+  const w = np.fromFloat64Array(weights, [width, weights.length / width]);
+  const z = np.matmul(np.subtract(a, np.mean(a, { axis: 0 })), w);
+  return np.toTypedArray(np.mean(np.multiply(z, z), { axis: 0 }));
+}
+
+it('matches the composed chain through leaf, tree and buffer boundaries', () => {
+  for (const rows of [1, 7, 8, 9, 127, 128, 129, 257, 8191, 8192, 8193, 16411]) {
+    for (const [features, outputs] of [[4, 2], [4, 1], [3, 5], [1, 1]]) {
+      const x = Float64Array.from({ length: rows * features + 1 },
+        (_, i) => 1e12 + Math.sin(i) * 10).subarray(1);
+      const w = Float64Array.from({ length: features * outputs + 1 },
+        (_, i) => (i % 7 - 3) / 8).subarray(1);
+      expect(project(x, features, w)).toEqual(chain(x, features, w));
+    }
+  }
+});
+
+it('uses current weights and keeps independent results without mutating inputs', () => {
+  const x = Float64Array.of(1, 2, 3, 4, 3, 4, 5, 6);
+  const w = Float64Array.of(1, 0, 0, 1, 0, 0, 0, 1);
+  const held = project(x, 4, w);
+  w[0] = 3;
+  expect([...project(x, 4, w)]).toEqual([9, 4]);
+  expect([...held]).toEqual([1, 4]);
+  expect([...x]).toEqual([1, 2, 3, 4, 3, 4, 5, 6]);
+  expect([...w]).toEqual([3, 0, 0, 1, 0, 0, 0, 1]);
+});
+
+it('propagates nonfinite values and handles large and tiny finite scales', () => {
+  const w = Float64Array.of(1, 0, 0, 1, 0, 0, 0, 1);
+  for (const v of [NaN, Infinity, -Infinity, 1e150, 1e-150]) {
+    const x = Float64Array.of(v, v, v, v, -v, -v, -v, -v);
+    expect(project(x, 4, w)).toEqual(chain(x, 4, w));
+  }
+});
+
+it('handles late shift rejection and overflowing sums of finite residuals', () => {
+  const w = Float64Array.of(1, 0, 0, 1, 0, 0, 0, 1);
+  const x = new Float64Array(257 * 4).fill(10);
+  x[x.length - 1] = -12;
+  expect(project(x, 4, w)).toEqual(chain(x, 4, w));
+  const huge = new Float64Array(256).fill(1.25e307);
+  huge[0] = 1e307;
+  const small = Float64Array.of(1e-306);
+  expect(project(huge, 1, small)).toEqual(chain(huge, 1, small));
+  expect(Number.isFinite(project(huge, 1, small)[0])).toBe(true);
+});
+
+it('rejects invalid storage and incomplete shapes and recovers', () => {
+  const x = Float64Array.of(1, 2, 3, 4);
+  for (const width of [0, -1, 3, 1.5, Infinity, NaN]) expect(() => project(x, width, x)).toThrow();
+  for (const bad of [new Float64Array(), new Float64Array(new SharedArrayBuffer(32)),
+    new Float32Array(4) as unknown as Float64Array, x.subarray(1)]) {
+    expect(() => project(bad, 2, x)).toThrow();
+    expect(() => project(x, 2, bad)).toThrow();
+  }
+  Object.defineProperty(x, 'length', { value: 100 });
+  expect([...project(x, 2, x)]).toEqual([16, 36]);
+});
