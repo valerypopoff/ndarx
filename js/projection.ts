@@ -1,3 +1,4 @@
+import { nativeProjectionSums } from './loader.js';
 import { types } from 'node:util';
 import { checkedArrayByteSize, intrinsicTypedArrayBuffer, intrinsicTypedArrayLength } from './allocation-guards.js';
 
@@ -214,6 +215,14 @@ export function projectionMeanSquareFloat64(
       }
       out[0] = shifted(0, true) ?? out[0] / rows;
       out[1] = shifted(1, true) ?? out[1] / rows;
+      return out;
+    }
+    // Keep shifted means and constant-energy corrections identical across
+    // backends. Only the unshifted sums use the fixed-width native kernel.
+    if (dest === out && nativeProjectionSums && rows >= 256 &&
+        ((features === 16 && outputs === 32) || (features === 32 && outputs === 16))) {
+      const sums = nativeProjectionSums(data, means, weights);
+      for (let j = 0; j < outputs; j++) out[j] = shifted(j, true) ?? sums[j] / rows;
       return out;
     }
     let first = 0;

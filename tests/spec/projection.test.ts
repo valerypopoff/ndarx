@@ -61,6 +61,43 @@ it('matches individual projections with shifted, extreme and nonfinite channels'
   expect(result[0]).toBeGreaterThan(0);
 });
 
+it('matches scalar projections exactly for both native widths and overlapping inputs', () => {
+  for (const features of [16, 32]) {
+    const outputs = 512 / features;
+    for (const rows of [255, 256, 263, 8193, 8319, 16411]) {
+      const x = Float64Array.from({ length: rows * features + 1 },
+        (_, i) => Math.sin(i * .47) * (i % 7)).subarray(1);
+      const w = x.subarray(0, 512);
+      const before = x.slice();
+      const actual = project(x, features, w);
+      for (let k = 0; k < outputs; k++) {
+        const column = Float64Array.from({ length: features }, (_, j) => w[j * outputs + k]);
+        expect(actual[k]).toBe(project(x, features, column)[0]);
+      }
+      expect(x).toEqual(before);
+      w.fill(0);
+      expect(project(x, features, w)).toEqual(new Float64Array(outputs));
+      expect(actual[0]).toBeGreaterThan(0);
+    }
+  }
+});
+
+it('retains shifted energy corrections and isolates nonfinite output channels', () => {
+  for (const features of [16, 32]) {
+    const outputs = 512 / features;
+    const x = Float64Array.from({ length: features * 513 }, (_, i) =>
+      i % features ? Math.sin(i) : (i / features) % 2 ? -1 : 1);
+    const w = new Float64Array(512);
+    w.set([1, 1e150, 1e-150, Infinity, NaN]);
+    w[outputs + 1] = 1e143;
+    const actual = project(x, features, w);
+    for (let k = 0; k < outputs; k++) {
+      const column = Float64Array.from({ length: features }, (_, j) => w[j * outputs + k]);
+      expect(actual[k]).toBe(project(x, features, column)[0]);
+    }
+  }
+});
+
 it('uses current weights and keeps independent results without mutating inputs', () => {
   const x = Float64Array.of(1, 2, 3, 4, 3, 4, 5, 6);
   const w = Float64Array.of(1, 0, 0, 1, 0, 0, 0, 1);

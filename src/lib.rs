@@ -30,6 +30,7 @@ use ndarx_core::{DType, NdArray as CoreNdArray};
 
 mod external_memory;
 mod module_lifetime;
+mod projection;
 use external_memory::{ArrayOutput, MemoryCharge};
 
 const BUILD_IDENTITY: Option<&str> = option_env!("NDARX_BUILD_IDENTITY");

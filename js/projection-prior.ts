@@ -70,6 +70,77 @@ export function projectionMeanSquareFloat64(
     return leaf(squares, 0, 1, count);
   }
 
+  // Share each centered sample across four or eight adjacent outputs. Reuse the
+  // scalar scratch for eight sets of eight lanes plus up to seven tail rows.
+  let sumB = 0, sumC = 0, sumD = 0, sumE = 0, sumF = 0, sumG = 0, sumH = 0;
+  function tile(start: number, count: number, column: number): number {
+    if (count > 128) {
+      const left = Math.floor(count / 16) * 8;
+      const a = tile(start, left, column), b = sumB, c = sumC, d = sumD;
+      const e = sumE, f = sumF, g = sumG, h = sumH;
+      const right = tile(start + left, count - left, column);
+      sumB = b + sumB;
+      sumC = c + sumC;
+      sumD = d + sumD;
+      sumE = e + sumE;
+      sumF = f + sumF;
+      sumG = g + sumG;
+      sumH = h + sumH;
+      return a + right;
+    }
+    const full = column + 8 <= outputs;
+    const aligned = count - count % 8;
+    squares.fill(0, 0, full ? 128 : 64);
+    for (let r = 0, i = start * features; r < count; r++, i += features) {
+      let a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0;
+      if (full) {
+        for (let j = 0, k = column; j < features; j++, k += outputs) {
+          const v = data[i+j] - means[j];
+          a += v * weights[k];
+          b += v * weights[k+1];
+          c += v * weights[k+2];
+          d += v * weights[k+3];
+          e += v * weights[k+4];
+          f += v * weights[k+5];
+          g += v * weights[k+6];
+          h += v * weights[k+7];
+        }
+      } else {
+        for (let j = 0, k = column; j < features; j++, k += outputs) {
+          const v = data[i+j] - means[j];
+          a += v * weights[k];
+          b += v * weights[k+1];
+          c += v * weights[k+2];
+          d += v * weights[k+3];
+        }
+      }
+      const lane = r < aligned ? r % 8 : 8 + r - aligned;
+      squares[lane] += a*a;
+      squares[16+lane] += b*b;
+      squares[32+lane] += c*c;
+      squares[48+lane] += d*d;
+      if (full) {
+        squares[64+lane] += e*e;
+        squares[80+lane] += f*f;
+        squares[96+lane] += g*g;
+        squares[112+lane] += h*h;
+      }
+    }
+    // Each lane holds the same partial sum as leaf(). Appending the
+    // tail after those eight sums also handles blocks shorter than eight.
+    const n = 8 + count % 8;
+    sumB = leaf(squares, 16, 1, n);
+    sumC = leaf(squares, 32, 1, n);
+    sumD = leaf(squares, 48, 1, n);
+    if (full) {
+      sumE = leaf(squares, 64, 1, n);
+      sumF = leaf(squares, 80, 1, n);
+      sumG = leaf(squares, 96, 1, n);
+      sumH = leaf(squares, 112, 1, n);
+    }
+    return leaf(squares, 0, 1, n);
+  }
+
   function pair(start: number, count: number, column: number, project: boolean): number {
     if (count > 128) {
       const left = Math.floor(count / 16) * 8;
@@ -145,7 +216,36 @@ export function projectionMeanSquareFloat64(
       out[1] = shifted(1, true) ?? out[1] / rows;
       return out;
     }
-    for (let j = 0; j < dest.length; j++) {
+    let first = 0;
+    if (dest === out && rows >= 256 && features > 4) {
+      while (first + 4 <= outputs) {
+        // Constant-energy channels already have a stable shifted result.
+        const center = shifted(first, true);
+        if (center !== undefined) {
+          out[first++] = center;
+          continue;
+        }
+        const width = first + 8 <= outputs ? 8 : 4;
+        for (let start = 0; start < rows; start += 8192) {
+          out[first] += tile(start, Math.min(8192, rows-start), first);
+          out[first+1] += sumB;
+          out[first+2] += sumC;
+          out[first+3] += sumD;
+          if (width === 8) {
+            out[first+4] += sumE;
+            out[first+5] += sumF;
+            out[first+6] += sumG;
+            out[first+7] += sumH;
+          }
+        }
+        out[first] /= rows;
+        for (let j = first + 1; j < first + width; j++) {
+          out[j] = shifted(j, true) ?? out[j] / rows;
+        }
+        first += width;
+      }
+    }
+    for (let j = first; j < dest.length; j++) {
       const center = shifted(j, dest === out);
       if (center !== undefined) {
         dest[j] = center;

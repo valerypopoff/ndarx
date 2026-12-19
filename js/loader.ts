@@ -277,6 +277,10 @@ export const nativeVectorAdd = bindingTier === 'native'
 export const nativeCopyInto = bindingTier === 'native' && stableBackendMethods.has('copyF64Into');
 export const wasmCopyInto = bindingTier === 'wasm' && stableBackendMethods.has('toF64TypedArrayInto');
 export const nativeAddInto = bindingTier === 'native' && stableBackendMethods.has('addIntoF64');
+// Older addons and Wasm use the JS projection tree.
+export const nativeProjectionSums = bindingTier === 'native' && typeof binding.projectionSquareSums === 'function'
+  ? binding.projectionSquareSums as (data: Float64Array, means: Float64Array, weights: Float64Array) => number[]
+  : undefined;
 export const hasRowMask = stableBackendMethods.has('filterRows');
 
 const requireTrustedBackendReceiver = (receiver: unknown): object => {
