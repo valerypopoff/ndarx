@@ -76,3 +76,14 @@ pub fn projection_square_sums(
         _ => Err(Error::from_reason("Unsupported projection width")),
     }
 }
+
+// Separate capability so a facade paired with a 16/32-only addon can
+// still use the JS tile path for 64 features.
+#[napi(js_name = "projectionSquareSums64")]
+pub fn projection_square_sums_64(
+    data: Float64Array,
+    means: Float64Array,
+    weights: Float64Array,
+) -> Result<Vec<f64>> {
+    totals::<64, 8>(&data, &means, &weights)
+}

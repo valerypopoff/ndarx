@@ -11,16 +11,14 @@ for backend in 0 1; do
   node node_modules/vitest/vitest.mjs run --maxWorkers=1 tests/spec/projection.test.ts tests/spec/public-workflows.test.ts tests/spec/workflow-metadata.test.ts
 done
 export NDARX_FORCE_WASM=0
-node -e 'require("node:assert").equal(typeof require("./dist/loader.js").nativeProjectionSums,"function")'
+node -e 'require("node:assert").equal(typeof require("./dist/loader.js").nativeProjectionSums64,"function")'
 node check-wide.cjs
 run() {
   node benchmarks/p0/wide-projection.mjs "$@"
 }
 for modes in 'fused prior chain' 'chain prior fused' 'prior fused chain' 'chain fused prior'; do
-  for shape in 16x32 32x16; do
+  for shape in 64x8; do
     for mode in $modes; do run "$mode" "${shape%x*}" "${shape#*x}" 4096 512; done
-    for mode in $modes; do
-      if [[ "$mode" != chain ]]; then run "$mode" "${shape%x*}" "${shape#*x}" 256 1024; fi
-    done
+    for mode in $modes; do run "$mode" 64 8 256 1024; done
   done
 done

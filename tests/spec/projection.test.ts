@@ -22,7 +22,7 @@ it('matches the composed chain through leaf, tree and buffer boundaries', () => 
 });
 
 it('keeps wide projections exact across dispatch, lane, block and remainder boundaries', () => {
-  for (const [features, outputs] of [[5, 4], [8, 9], [16, 8], [16, 32], [32, 17]]) {
+  for (const [features, outputs] of [[5, 4], [8, 9], [16, 8], [16, 32], [32, 17], [64, 8], [64, 9]]) {
     const w = Float64Array.from({ length: features * outputs + 1 },
       (_, i) => (i % 13 - 6) / 16).subarray(1);
     for (const rows of [255, 256, 257, 263, 8193, 8199, 8200, 8319]) {
@@ -61,8 +61,8 @@ it('matches individual projections with shifted, extreme and nonfinite channels'
   expect(result[0]).toBeGreaterThan(0);
 });
 
-it('matches scalar projections exactly for both native widths and overlapping inputs', () => {
-  for (const features of [16, 32]) {
+it('matches scalar projections exactly for all native widths and overlapping inputs', () => {
+  for (const features of [16, 32, 64]) {
     const outputs = 512 / features;
     for (const rows of [255, 256, 263, 8193, 8319, 16411]) {
       const x = Float64Array.from({ length: rows * features + 1 },
@@ -74,7 +74,7 @@ it('matches scalar projections exactly for both native widths and overlapping in
         const column = Float64Array.from({ length: features }, (_, j) => w[j * outputs + k]);
         expect(actual[k]).toBe(project(x, features, column)[0]);
       }
-      expect(x).toEqual(before);
+      expect(x.every((v, i) => Object.is(v, before[i]))).toBe(true);
       w.fill(0);
       expect(project(x, features, w)).toEqual(new Float64Array(outputs));
       expect(actual[0]).toBeGreaterThan(0);
@@ -83,7 +83,7 @@ it('matches scalar projections exactly for both native widths and overlapping in
 });
 
 it('retains shifted energy corrections and isolates nonfinite output channels', () => {
-  for (const features of [16, 32]) {
+  for (const features of [16, 32, 64]) {
     const outputs = 512 / features;
     const x = Float64Array.from({ length: features * 513 }, (_, i) =>
       i % features ? Math.sin(i) : (i / features) % 2 ? -1 : 1);

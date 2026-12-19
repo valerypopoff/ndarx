@@ -281,6 +281,9 @@ export const nativeAddInto = bindingTier === 'native' && stableBackendMethods.ha
 export const nativeProjectionSums = bindingTier === 'native' && typeof binding.projectionSquareSums === 'function'
   ? binding.projectionSquareSums as (data: Float64Array, means: Float64Array, weights: Float64Array) => number[]
   : undefined;
+export const nativeProjectionSums64 = bindingTier === 'native' && typeof binding.projectionSquareSums64 === 'function'
+  ? binding.projectionSquareSums64 as typeof nativeProjectionSums
+  : undefined;
 export const hasRowMask = stableBackendMethods.has('filterRows');
 
 const requireTrustedBackendReceiver = (receiver: unknown): object => {

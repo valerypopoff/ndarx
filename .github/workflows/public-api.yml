@@ -1,7 +1,7 @@
-name: Native sensor comparison
+name: 64 by 8 sensor comparison
 on:
   push:
-    branches: [codex/native-sensor-macos]
+    branches: [codex/sensor64-macos]
 permissions:
   contents: read
 jobs:
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() }}
         with:
-          name: native-sensor-comparison
+          name: sensor64-comparison
           path: ${{ runner.temp }}/results/*.log
           retention-days: 7
           if-no-files-found: error
