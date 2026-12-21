@@ -15,4 +15,5 @@ for i in 1 2 3 4;do
 done
 cp "$RUNNER_TEMP/fixed.node" ndarx.darwin-arm64.node
 node projection.mjs check
+node node_modules/vitest/vitest.mjs run --maxWorkers=1 tests/spec
 test "$failed" = 0

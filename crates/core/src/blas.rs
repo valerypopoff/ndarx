@@ -888,6 +888,31 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     build_c_contiguous_array(buf, shape, result_dtype)
 }
 
+// Faer 0.19.4 selects GEMM at 32^3 scalar products. On ARM64, smaller
+// tiles can switch to nano-gemm and change the contraction rounding.
+// For narrow outputs accumulate each row in GEMM's fused feature order.
+#[cfg(all(
+    target_arch = "aarch64",
+    feature = "faer-matmul",
+    not(feature = "openblas")
+))]
+fn centered_fma<const N: usize>(data: &[f64], center: &[f64], weights: &[f64], output: &mut [f64]) {
+    let weights = weights.as_chunks::<N>().0;
+    for (row, dst) in data
+        .chunks_exact(center.len())
+        .zip(output.chunks_exact_mut(N))
+    {
+        let mut scores = [0.; N];
+        for ((&x, &offset), w) in row.iter().zip(center).zip(weights) {
+            let delta = x - offset;
+            for j in 0..N {
+                scores[j] = delta.mul_add(w[j], scores[j]);
+            }
+        }
+        dst.copy_from_slice(&scores);
+    }
+}
+
 /// Center row blocks directly before GEMM. Use the same backend and dot
 /// order as a materialized C-order product, including the final short block.
 pub fn centered_product(a: &NdArray, center: &[f64], weights: &[f64]) -> NdarxResult<Vec<f64>> {
@@ -915,38 +940,40 @@ pub fn centered_product(a: &NdArray, center: &[f64], weights: &[f64]) -> NdarxRe
     let size = checked_shape_size(&[rows, cols], "centered product")?;
     checked_nbytes(&[rows, cols], 8, "centered product")?;
     let mut output = try_f64_work_buffer(size, "centered product")?;
-    // Faer 0.19.4 dispatches to nano-gemm below 32^3 operations.
-    // On ARM64 the two kernels round differently. Balance the blocks so
-    // even the last one uses the same kernel as the full product.
-    let mut stack = [0.; 2048];
-    let step = (stack.len() / width / 8) * 8;
-    let mut blocks = 0;
-    let mut scratch;
-    let block = if cfg!(all(
+    #[cfg(all(
         target_arch = "aarch64",
         feature = "faer-matmul",
         not(feature = "openblas")
-    )) && width > 1
-        && cols > 1
-        && rows >= 32768usize.div_ceil(weights.len())
-    {
-        let min_rows = 32768usize.div_ceil(weights.len()).max(32);
-        blocks = (rows / min_rows).max(1).min(rows.div_ceil(step));
-        scratch = try_f64_work_buffer(rows.div_ceil(blocks) * width, "centered tile")?;
-        scratch.as_mut_slice()
-    } else {
-        stack.as_mut_slice()
-    };
+    ))]
+    if width >= 3 && (2..=16).contains(&cols) && rows >= 32768usize.div_ceil(weights.len()) {
+        let kernel = match cols {
+            2 => centered_fma::<2>,
+            3 => centered_fma::<3>,
+            4 => centered_fma::<4>,
+            5 => centered_fma::<5>,
+            6 => centered_fma::<6>,
+            7 => centered_fma::<7>,
+            8 => centered_fma::<8>,
+            9 => centered_fma::<9>,
+            10 => centered_fma::<10>,
+            11 => centered_fma::<11>,
+            12 => centered_fma::<12>,
+            13 => centered_fma::<13>,
+            14 => centered_fma::<14>,
+            15 => centered_fma::<15>,
+            _ => centered_fma::<16>,
+        };
+        kernel(data, center, weights, &mut output);
+        return Ok(output);
+    }
+    let mut block = [0.; 2048];
+    let step = (block.len() / width / 8) * 8;
     let mut start = 0;
     while start < rows {
         // Faer uses a differently rounded small GEMM below 32 combined
         // rows and columns. Leave at least 32 rows for the last call.
         let remaining = rows - start;
-        let count = if blocks > 0 {
-            let count = remaining.div_ceil(blocks);
-            blocks -= 1;
-            count
-        } else if remaining <= step {
+        let count = if remaining <= step {
             remaining
         } else {
             step.min((remaining - 32) / 8 * 8)
