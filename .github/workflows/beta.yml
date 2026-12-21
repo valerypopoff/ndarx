@@ -202,6 +202,9 @@ jobs:
       - name: Assemble, verify, and pack release archives
         run: |
           npm run beta:check
+          npm run runtime:check
+          node scripts/check-documentation-claims.mjs
+          node scripts/check-doc-links.mjs
           npm run release:check-tag -- v0.1.0-beta.1
           npm run package:assemble-native -- native-artifacts
           npm run package:loader
@@ -317,3 +320,10 @@ jobs:
         env:
           DIGEST: ${{ needs.assemble-packages.outputs.manifest_sha256 }}
         run: node scripts/check-beta.mjs results "$GITHUB_SHA" "$DIGEST"
+      - name: Retain the verified report set
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: beta-reports
+          path: results/
+          if-no-files-found: error
+          retention-days: 30

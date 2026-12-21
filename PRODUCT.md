@@ -76,11 +76,10 @@ The list above is the final `v0.1` target, not a blanket promise for
 - every other real dtype remains experimental until its declared
   operation-by-layout matrix has direct evidence.
 
-An alpha operation must reject a dtype combination that is outside its
-contract. Routing unsupported integers through lossy floating-point traversal
-is not an acceptable experimental fallback. Beta must either complete the nine
-real-dtype target above or deliberately narrow the final `v0.1` contract before
-the beta API freeze.
+Beta operations must reject unsupported dtype combinations. Never route
+unsupported integers through lossy floating-point traversal. Freeze the
+roles above for this beta. Before RC, complete the broader dtype target
+or explicitly narrow the final `v0.1` contract to verified combinations.
 
 ### Tier-1 operation families
 
@@ -107,8 +106,7 @@ private analogues, and placeholders belong behind an explicit
 `ndarx/experimental` entry point and must not patch supported array prototypes
 as a side effect of importing `ndarx`.
 
-As a temporary pre-alpha safety boundary, one logical array or newly allocated
-result is limited to 1 GiB. Checked shape, stride, offset, and byte-size
+This beta limits a logical array or newly allocated result to 1 GiB. Checked shape, stride, offset, and byte-size
 arithmetic rejects overflow and larger requests before allocation. This limit
 is a product constraint for now, not a claim that allocating 1 GiB will succeed
 on every host.

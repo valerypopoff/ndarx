@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beta } from './beta-lifecycle.mjs';
+import { alternateLibcPackage, beta } from './beta-lifecycle.mjs';
 import { DIRECT_PUBLISH_GUARD, NODE_ENGINE_RANGE, PLATFORM_PACKAGES,
   SUPPORTED_NODE_MAJORS, assertNoInstallLifecycleScripts, platformOptionalDependencies } from './package-contract.mjs';
 import { npmTagForReleaseVersion, publishAuthorityForVersion, assertReleaseDocumentation } from './release-policy.mjs';
@@ -17,6 +17,7 @@ export function checkBeta(root) {
   assert.equal(pkg.name,'ndarx');
   const contract = json('docs/public-api-contract.json');
   assert.equal(contract.contractVersion, beta);
+  assert.equal(json('package-lock.json').packages[''].version, beta);
   assert.deepEqual(pkg.optionalDependencies, platformOptionalDependencies('ndarx',beta));
   for (const p of [pkg, ...PLATFORM_PACKAGES.map(p => json('npm/'+p.target+'/package.json'))]) {
     assert.equal(p.version,beta);
@@ -47,6 +48,9 @@ export function checkReports(reports, source, manifest) {
     assert.match(r.node,/^v\d+\.\d+\.\d+$/);
     assert.match(r.npm,/^\d+\.\d+\.\d+$/);
     assert.ok(pending.delete(r.target+'/'+r.node.slice(1).split('.')[0]),'unexpected or duplicate runtime');
+    if (r.extraOnRestore !== null) {
+      assert.equal(r.extraOnRestore, alternateLibcPackage(r.target, r.npm));
+    }
     assert.deepEqual(r.steps,steps);
     assert.deepEqual(r.applications.map(app => app.tier),['native','wasm']);
     for (const a of r.applications) {

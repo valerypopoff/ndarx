@@ -9,7 +9,7 @@ const source = 'a'.repeat(40);
 const manifest = 'b'.repeat(64);
 const reports = PLATFORM_PACKAGES.flatMap(({target}) => SUPPORTED_NODE_MAJORS.map(major => ({
   schema: 1, version: beta, source, manifest, target, node: 'v'+major+'.0.0', npm: '11.12.1',
-  registryWrites: 0, steps,
+  registryWrites: 0, extraOnRestore: null, steps,
   applications: ['native','wasm'].map(tier => ({
     tier, recipes: 7, examples: ['esm','commonjs','typescript'], counts: [33,68,67,5],
     observed: 'Observed worker regression, 40 held-out predictions, RMSE (ms) 2.421273321837531',
@@ -30,6 +30,7 @@ test('reject mixed bundles, skipped checks, writes and inaccurate results', () =
   for (const change of [
     r => r.source = 'c'.repeat(40), r => r.manifest = 'd'.repeat(64), r => r.version = '0.1.0-beta.0',
     r => r.target = 'unsupported', r => r.node = 'v25.0.0', r => r.registryWrites++,
+    r => r.extraOnRestore = 'ndarx-linux-x64-gnu',
     r => r.steps = r.steps.slice(1), r => r.applications.pop(), r => r.applications[0].tier = 'wasm',
     r => r.applications[0].recipes--, r => r.applications[1].examples.pop(),
     r => r.applications[0].counts[1]--, r => r.applications[1].observed += 'x',
@@ -39,6 +40,19 @@ test('reject mixed bundles, skipped checks, writes and inaccurate results', () =
     change(altered.at(-1));
     assert.throws(() => checkReports(altered, source, manifest), String(change));
   }
+});
+
+test('only npm 10 may retain a same-architecture alternate Linux libc on restore', () => {
+  const copy = structuredClone(reports);
+  const linux = copy.find(r => r.target === 'linux-arm64-musl');
+  linux.npm = '10.9.8';
+  linux.extraOnRestore = 'ndarx-linux-arm64-gnu';
+  checkReports(copy, source, manifest);
+  linux.extraOnRestore = 'ndarx-linux-x64-gnu';
+  assert.throws(() => checkReports(copy, source, manifest));
+  linux.extraOnRestore = 'ndarx-linux-arm64-gnu';
+  linux.npm = '11.12.1';
+  assert.throws(() => checkReports(copy, source, manifest));
 });
 
 test('beta rehearsal stays on a test branch without publishing authority', () => {

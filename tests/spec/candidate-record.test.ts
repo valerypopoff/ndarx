@@ -142,7 +142,8 @@ const createReleaseFixture = async ({
   const staging = join(root, 'release-packages');
   await mkdir(staging);
   const rootManifest = JSON.parse(await readFile(resolve('package.json'), 'utf8')) as Record<string, unknown>;
-  const packageVersion = version ?? String(rootManifest.version);
+  // The historical A4 record format accepts recovery alphas only.
+  const packageVersion = version ?? '0.1.0-alpha.1';
   rootManifest.version = packageVersion;
   rootManifest.optionalDependencies = platformOptionalDependencies('ndarx', packageVersion);
   await writeFile(join(root, 'package.json'), JSON.stringify(rootManifest));

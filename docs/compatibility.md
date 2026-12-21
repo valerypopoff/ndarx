@@ -139,8 +139,8 @@ accumulator overflow and failure to fit that selected output dtype are errors,
 not modular reduction. Empty-input identities retain the existing reduction
 contract. Integer mean/nanmean also require the checked sum to enter the safe
 JavaScript-integer interval before division; a future rational-to-f64 path may
-accept additional cases whose quotient is representable, but the alpha rule is
-the deterministic rejection.
+accept additional cases whose quotient is representable. The beta rejects
+these cases deterministically.
 
 The stable core code for an unsafe scalar result, accumulator overflow, or
 result-dtype range failure is `NDARX_E_INTEGER_REDUCTION_RANGE`. The native and
@@ -149,7 +149,7 @@ supported facade exposes it through `NdarxError.code` while retaining the
 backend error as `cause`.
 `int64` and `uint64` array extraction remains experimental, so an exact 64-bit
 axis result is not a promise that conversion through `toF64Array()` is lossless.
-Unsupported integer cells must remain outside the alpha manifest until their
+Unsupported integer cells must remain outside the supported manifest until their
 full dtype/layout/error evidence is recorded.
 
 ## Status vocabulary

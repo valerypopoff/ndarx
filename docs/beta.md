@@ -12,6 +12,8 @@ There is no public alpha requirement and no prior supported npm version.
   Seven native targets and their exact [runtime floors](runtime-support.md)
   cover macOS 15 Intel and Apple Silicon, Windows x64 and Linux x64 or
   ARM64 on glibc 2.36 or musl 1.2.6. Verify the backend with `showRuntime()`.
+  Budget for an extra, inactive Linux package on [npm 10 lockfile
+  restores](runtime-support.md#native-targets-and-floors).
 - Float64 is the default. Use Float32 only for recorded roles, including
   typed exchange, selection, same-dtype arithmetic, statistics and dense
   rank-2 multiplication. Use Float64 for solvers, signal processing and

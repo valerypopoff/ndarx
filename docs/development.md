@@ -1678,6 +1678,8 @@ remains on hold. Run `npm ci`, `npm run beta:check` and
 `npm run release:check-tag -- v0.1.0-beta.1` on the clean candidate.
 The last command checks a proposed name without creating a tag.
 `release:check-channel` and the assisted operator remain closed to beta.
+Keep alpha-only record fixtures on an explicit alpha version and require
+rejection of beta records in `tests/spec/candidate-record.test.ts`.
 
 1. The [beta workflow](../.github/workflows/beta.yml) runs on a push to
    `codex/beta1-rehearsal`. Retain the run URL, source SHA, `beta-archives`
@@ -1691,11 +1693,17 @@ The last command checks a proposed name without creating a tag.
    Use the same npm cache as the initial install. The isolated loopback
    registry serves only verified archives, lockfile dependencies and a
    synthetic `0.1.0-beta.0` fixture. Each npm invocation has a cold cache.
-3. Require default and omitted-optional clean installs, lockfile restore,
+3. Require default and omitted-optional clean installs, all eight
+   lockfile entries with the expected integrity, lockfile restore,
    README examples, seven recipes, the installed suites and held-out
    regression on each backend. Verify upgrade, withdrawal of `next`,
    rollback, damaged downloads, missing native packages, repair and
-   removal. Download only the 21 `beta-result-*` JSON files into `results/`.
+   removal. Check the loaded native binary path and a numerical result
+   after every recovery. The only allowed extra package is the other
+   [Linux libc variant](runtime-support.md#native-targets-and-floors)
+   on an npm 10 restore with a missing libc selector. Omitted-optional
+   installs must have no platform packages.
+   Extract the 21 JSON files from `beta-reports` into `results/`.
    Run `node scripts/check-beta.mjs results <source-sha> <digest>`.
 4. On Windows x64, warm `target/npm-cache` with the runtime dependencies,
    then run `node tests/support/blind/run.mjs prepare-beta <new-dir> <tier> <digest>`

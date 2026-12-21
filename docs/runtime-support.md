@@ -25,7 +25,15 @@ The package engine is exactly <!-- ndarx-claim: node-engine-range -->`>=22 <23 |
 | `linux-arm64-gnu`, `linux-x64-gnu` | glibc 2.36, represented by Debian 12 | Node 22, 24 and 26 in digest-pinned Bookworm images on both architectures |
 | `linux-arm64-musl`, `linux-x64-musl` | musl 1.2.6, represented by Alpine 3.24 | Node 22, 24 and 26 in digest-pinned Alpine images on both architectures |
 
-These are minimum claimed release environments, not all environments on which the code might happen to load. Older operating systems, older libc versions, Windows arm64, Linux architectures other than x64/arm64, and macOS before 15 are unsupported for the first alpha.
+These are minimum claimed release environments, not all environments on which the code might happen to load. Older operating systems, older libc versions, Windows arm64, Linux architectures other than x64/arm64, and macOS before 15 are unsupported for the first beta.
+
+On Linux, npm 10 can omit `libc` in a newly generated lockfile.
+Restoring that lock with `npm ci` can put both glibc and musl packages
+for the host CPU on disk. Only the matching binary may load. If that
+binary is missing, ndarx must select Wasm even when the other file is
+present. The [rehearsal](development.md#beta-rehearsal) records this
+as `extraOnRestore`. We observed that npm 11 retained the selector in
+fresh locks. Inspect `showRuntime()` before starting large jobs.
 
 The Linux runtime containers execute the exact retained root and platform archives. Before installing anything, [`scripts/assert-runtime-environment.mjs`](../scripts/assert-runtime-environment.mjs) measures the actual package target, distro, and libc. It reads the distro identity from `os-release`, obtains glibc from Node's runtime report, and obtains musl from `ldd --version`. Target, distro ID, and libc family are exact matches. Distro and libc versions use dot-segment prefixes: Debian `12` accepts `12` and `12.x` but not `120` or `13`, while musl `1.2.6` accepts only `1.2.6` and any `1.2.6.x` form. This permits patch-level image refreshes without silently moving the documented major/minor floor.
 

@@ -21,6 +21,14 @@ const digest = bytes => sha(bytes).digest('hex');
 const sri = bytes => 'sha512-' + sha(bytes, 'sha512').digest('base64');
 const binaryPackage = platformPackageName('ndarx', currentPlatformTarget());
 
+// npm 10 drops libc from its lockfile. Only a restore of such a lock can
+// install the other libc on the same architecture. Never accept it as loaded.
+export function alternateLibcPackage(target, npmVersion) {
+  const match = /^linux-(x64|arm64)-(gnu|musl)$/.exec(target);
+  if (!match || !npmVersion.startsWith('10.')) return null;
+  return 'ndarx-linux-' + match[1] + (match[2] === 'gnu' ? '-musl' : '-gnu');
+}
+
 export function snapshot(file, entry) {
   const bytes = readFileSync(file);
   assert.equal(digest(bytes), entry.sha256, 'changed archive ' + entry.name);
@@ -147,6 +155,8 @@ export async function lifecycle(packages, revision, checkApplication) {
     const old = await predecessor(project('fixtures'), packages, npm);
     for (const item of [...dependencies(), ...old, ...packages]) add(base, item);
     const cliVersion = (await npm(home, ['--version'])).trim();
+    const alternate = alternateLibcPackage(currentPlatformTarget(), cliVersion);
+    let extraOnRestore = null;
     const steps = [];
     const capture = cwd => ['package.json', 'package-lock.json'].map(f => [f, readFileSync(join(cwd, f))]);
     const restore = async (cwd, files, ...args) => {
@@ -154,7 +164,7 @@ export async function lifecycle(packages, revision, checkApplication) {
       await npm(cwd, ['ci', ...args]);
       assert.deepEqual(capture(cwd), files);
     };
-    function verify(cwd, version, tier) {
+    function verify(cwd, version, tier, restored = false) {
       const installed = join(cwd, 'node_modules');
       const lock = read(join(cwd, 'package-lock.json')).packages;
       assert.equal(read(join(cwd, 'package.json')).dependencies.ndarx, version);
@@ -162,21 +172,38 @@ export async function lifecycle(packages, revision, checkApplication) {
       for (const { manifest, integrity } of chosen) {
         const name = manifest.name;
         const present = name === 'ndarx' || (name === binaryPackage && tier === 'native');
-        assert.equal(existsSync(join(installed, name, 'package.json')), present, name);
-        if (!present) continue;
+        const found = existsSync(join(installed, name, 'package.json'));
+        // A portable lock must retain the other platforms even when omitted.
         const entry = lock['node_modules/' + name];
+        assert.ok(entry, 'missing lock entry for ' + name);
         assert.equal(entry.version, version);
         assert.equal(entry.integrity, integrity);
         assert.ok(entry.resolved.startsWith(base + '/'));
+        if (found && name === alternate && restored && (tier === 'native' || state.fault === 'missing')) {
+          assert.equal(entry.libc, undefined, 'unexpected alternate with libc-aware lock');
+          extraOnRestore = name;
+        } else {
+          assert.equal(found, present, name);
+        }
+        if (!found) continue;
         assert.equal(read(join(installed, name, 'package.json')).version, version);
       }
-      const code = version === beta ? 'require("ndarx").showRuntime()' : 'require("ndarx")';
+      const code = version === beta ? `(() => {
+        const nd = require("ndarx");
+        const readings = nd.fromFloat64Array(Float64Array.of(18, NaN, 22), [3]);
+        if (nd.nanmean(readings) !== 20) throw Error("installed computation failed");
+        const bindings = Object.keys(require.cache).filter(p => p.endsWith('.node'));
+        require('node:assert/strict').deepEqual(bindings,
+          nd.tier === 'native' ? [require.resolve(${JSON.stringify(binaryPackage)})] : []);
+        return nd.showRuntime();
+      })()` : 'require("ndarx")';
       const runtime = JSON.parse(run(process.execPath, ['-p', 'JSON.stringify(' + code + ')'], {cwd, env, capture:true}));
       if (version === previous) return assert.equal(runtime, 'synthetic predecessor');
       assert.equal(runtime.package.version, beta);
       assert.equal(runtime.package.buildIdentity, revision);
       assert.equal(runtime.backend.tier, tier);
       assert.equal(runtime.platform.target, currentPlatformTarget());
+      assert.equal(runtime.platform.package, tier === 'native' ? binaryPackage : null);
     }
     const install = (cwd, spec, ...args) => npm(cwd, ['install', '--save-exact', 'ndarx@'+spec, ...args]);
     const uninstall = async cwd => {
@@ -196,7 +223,7 @@ export async function lifecycle(packages, revision, checkApplication) {
       await install(cwd, beta, ...flags);
       verify(cwd, beta, tier);
       await restore(cwd, capture(cwd), ...flags);
-      verify(cwd, beta, tier);
+      verify(cwd, beta, tier, true);
       await checkApplication(cwd, env, tier);
       await uninstall(cwd);
       steps.push(tier + '-clean-ci-app-uninstall');
@@ -212,21 +239,21 @@ export async function lifecycle(packages, revision, checkApplication) {
     next(null);
     await assert.rejects(install(project('withdrawn'), 'next'), /ETARGET|No matching version/i);
     await restore(app, baseline);
-    verify(app, previous, 'native');
+    verify(app, previous, 'native', true);
     steps.push('withdraw-next-and-restore-prior-lock');
     state.fault = 'damage';
     await assert.rejects(restore(app, candidate), /EINTEGRITY|integrity checksum failed/i);
     assert.ok(!existsSync(join(app,'node_modules','ndarx','package.json')));
     state.fault = null;
     await restore(app, candidate);
-    verify(app, beta, 'native');
+    verify(app, beta, 'native', true);
     steps.push('reject-damaged-root-and-recover');
     state.fault = 'missing';
     await restore(app, candidate);
-    verify(app, beta, 'wasm');
+    verify(app, beta, 'wasm', true);
     state.fault = null;
     await restore(app, candidate, '--include=optional');
-    verify(app, beta, 'native');
+    verify(app, beta, 'native', true);
     steps.push('missing-native-fallback-and-recovery');
     next(beta);
     await uninstall(app);
@@ -236,7 +263,7 @@ export async function lifecycle(packages, revision, checkApplication) {
     steps.push('restore-next-reinstall-uninstall');
     assert.equal(state.writes, 0);
     assert.ok(state.reads > 0);
-    return { npm: cliVersion, steps, registryWrites: state.writes };
+    return { npm: cliVersion, steps, registryWrites: state.writes, extraOnRestore };
   } finally {
     server.closeAllConnections();
     server.close();
