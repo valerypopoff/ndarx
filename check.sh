@@ -5,11 +5,12 @@ major=$(node -p 'process.versions.node.split(".")[0]')
 exec > >(tee "$1/$major-filter.log") 2>&1
 export RAYON_NUM_THREADS=1
 node -p 'JSON.stringify({node:process.version,os:process.platform,arch:process.arch,cpu:require("os").cpus()[0].model})'
+failed=0
 for t in 0 1; do
   export NDARX_FORCE_WASM=$t
   node -e 'require("node:assert").equal(require("ndarx").tier,+process.env.NDARX_FORCE_WASM?"wasm":"native")'
-  node node_modules/vitest/vitest.mjs run --maxWorkers=1 tests/spec
-  node --test examples/array-apps/*.test.mjs
+  node node_modules/vitest/vitest.mjs run --maxWorkers=1 tests/spec || failed=1
+  node --test examples/array-apps/*.test.mjs || failed=1
 done
 node check-filter.cjs
 for i in 1 2 3 4; do
@@ -50,5 +51,6 @@ for t in 0 1; do
   done
 done
 node --expose-gc benchmarks/p0/notch.mjs real 4096 4096
+test "$failed" = 0
 echo "PASS Node $major"
 

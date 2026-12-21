@@ -915,14 +915,38 @@ pub fn centered_product(a: &NdArray, center: &[f64], weights: &[f64]) -> NdarxRe
     let size = checked_shape_size(&[rows, cols], "centered product")?;
     checked_nbytes(&[rows, cols], 8, "centered product")?;
     let mut output = try_f64_work_buffer(size, "centered product")?;
-    let mut block = [0.; 2048];
-    let step = (block.len() / width / 8) * 8;
+    // Faer 0.19.4 dispatches to nano-gemm below 32^3 operations.
+    // On ARM64 the two kernels round differently. Balance the blocks so
+    // even the last one uses the same kernel as the full product.
+    let mut stack = [0.; 2048];
+    let step = (stack.len() / width / 8) * 8;
+    let mut blocks = 0;
+    let mut scratch;
+    let block = if cfg!(all(
+        target_arch = "aarch64",
+        feature = "faer-matmul",
+        not(feature = "openblas")
+    )) && width > 1
+        && cols > 1
+        && rows >= 32768usize.div_ceil(weights.len())
+    {
+        let min_rows = 32768usize.div_ceil(weights.len()).max(32);
+        blocks = (rows / min_rows).max(1).min(rows.div_ceil(step));
+        scratch = try_f64_work_buffer(rows.div_ceil(blocks) * width, "centered tile")?;
+        scratch.as_mut_slice()
+    } else {
+        stack.as_mut_slice()
+    };
     let mut start = 0;
     while start < rows {
         // Faer uses a differently rounded small GEMM below 32 combined
         // rows and columns. Leave at least 32 rows for the last call.
         let remaining = rows - start;
-        let count = if remaining <= step {
+        let count = if blocks > 0 {
+            let count = remaining.div_ceil(blocks);
+            blocks -= 1;
+            count
+        } else if remaining <= step {
             remaining
         } else {
             step.min((remaining - 32) / 8 * 8)

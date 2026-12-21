@@ -132,6 +132,29 @@ it('keeps whole-product rounding for narrow contractions and short final blocks'
   }
 });
 
+it('matches whole GEMM rounding across the centered projection dispatch boundary', () => {
+  for (const [rows, width, columns] of [
+    [4095, 4, 2], [4096, 4, 2], [4097, 4, 2],
+    [409, 16, 5], [410, 16, 5], [819, 16, 5], [821, 16, 5],
+    [2049, 8, 8], [8193, 3, 4],
+  ]) {
+    const x = Float64Array.from({ length: rows * width }, (_, i) => Math.sin(i * .73) + (i % 3 ? 0 : 1e12));
+    const w = np.fromFloat64Array(Float64Array.from({ length: width * columns }, (_, i) => Math.cos(i)), [width, columns]);
+    const project = (eager: boolean) => {
+      const data = np.fromFloat64Array(x, [rows, width]);
+      const a = eager ? data.copy() : data;
+      const z = np.matmul(np.subtract(a, np.mean(a, { axis: 0 })), w);
+      const energy = np.toTypedArray(np.mean(np.multiply(z, z), { axis: 0 }));
+      return [energy, np.toTypedArray(z)];
+    };
+    const actual = project(false), expected = project(true);
+    for (let i = 0; i < 2; i++) {
+      expect(Buffer.from(actual[i].buffer).equals(Buffer.from(expected[i].buffer)),
+        `rows=${rows} width=${width} columns=${columns} output=${i}`).toBe(true);
+    }
+  }
+});
+
 it('matches split FFT filtering on offset inputs and owns each fresh frame', () => {
   for (const n of [1, 2, 127, 128, 4095, 4096, 65536, 65537]) {
     const bins = Math.floor(n / 2) + 1;
