@@ -24,7 +24,7 @@ npm run recipes -- --find np.linalg.lstsq
 ```
 
 **Run your first example.**
-With Node.js 22, 24 or 26, npm, rustup and a [native build toolchain](docs/getting-started.md#prerequisites),
+With Node.js 22, 24 or 26, npm, rustup and a [native build toolchain](https://github.com/valerypopoff/ndarx/blob/main/docs/getting-started.md#prerequisites),
 run these commands in the repository root.
 
 ```sh
@@ -33,7 +33,7 @@ npm run build:debug
 npm run recipes -- rank
 ```
 
-The [ranking recipe](examples/recipes/rank.ts) sorts four alerts by severity.
+The [ranking recipe](https://github.com/valerypopoff/ndarx/blob/main/examples/recipes/rank.ts) sorts four alerts by severity.
 Look for sensor IDs **103, 101, 104, 102**. Equal scores keep arrival order
 and the missing score comes last. Every recipe checks its own answer.
 
@@ -53,7 +53,7 @@ lockfile and local package archives in `vendor/`. Keep those archives
 when moving it to another folder on the same platform. A native build
 needs both the library and its platform package. Packing only the root
 after `build:debug` leaves the app without a runtime.
-See [Wasm and reinstall instructions](docs/getting-started.md#run-outside-the-checkout).
+See [Wasm and reinstall instructions](https://github.com/valerypopoff/ndarx/blob/main/docs/getting-started.md#run-outside-the-checkout).
 
 ## Choose a TypeScript recipe
 
@@ -63,17 +63,17 @@ Each file imports the supported package and runs on either backend.
 
 | I need to | Recipe | What saves work |
 | --- | --- | --- |
-| Repair a sensor stream and count faults | [`repair`](examples/recipes/repair.ts) | `nanToNumWithCounts` writes into reusable storage. `rmsColumns` reads that buffer directly. |
-| Drop incomplete rows without shifting labels | [`align`](examples/recipes/align.ts) | Reuse one row mask and select the model columns while filtering Float32 data. |
-| Substitute backup readings and keep targets and IDs aligned | [`clean`](examples/recipes/clean.ts) | `readFiniteColumns` reads a resident table into one reusable buffer per output column. |
-| Rank alerts without separating IDs and scores | [`rank`](examples/recipes/rank.ts) | Scoped `argsort` chooses the key layout. `readRows` exports the ordered rows. |
-| Summarize projected sensor energy | [`project`](examples/recipes/project.ts) | `projectionMeanSquareFloat64` avoids storing a full score matrix. |
-| Filter successive real signal frames | [`filter`](examples/recipes/filter.ts) | Reuse the frequency response and output of `filterFloat64Frame`. |
-| Fit a line with an intercept and predict batches | [`fit`](examples/recipes/fit.ts) | Check rank and conditioning, then read two coefficients once for raw predictions. |
+| Repair a sensor stream and count faults | [`repair`](https://github.com/valerypopoff/ndarx/blob/main/examples/recipes/repair.ts) | `nanToNumWithCounts` writes into reusable storage. `rmsColumns` reads that buffer directly. |
+| Drop incomplete rows without shifting labels | [`align`](https://github.com/valerypopoff/ndarx/blob/main/examples/recipes/align.ts) | Reuse one row mask and select the model columns while filtering Float32 data. |
+| Substitute backup readings and keep targets and IDs aligned | [`clean`](https://github.com/valerypopoff/ndarx/blob/main/examples/recipes/clean.ts) | `readFiniteColumns` reads a resident table into one reusable buffer per output column. |
+| Rank alerts without separating IDs and scores | [`rank`](https://github.com/valerypopoff/ndarx/blob/main/examples/recipes/rank.ts) | Scoped `argsort` chooses the key layout. `readRows` exports the ordered rows. |
+| Summarize projected sensor energy | [`project`](https://github.com/valerypopoff/ndarx/blob/main/examples/recipes/project.ts) | `projectionMeanSquareFloat64` avoids storing a full score matrix. |
+| Filter successive real signal frames | [`filter`](https://github.com/valerypopoff/ndarx/blob/main/examples/recipes/filter.ts) | Reuse the frequency response and output of `filterFloat64Frame`. |
+| Fit a line with an intercept and predict batches | [`fit`](https://github.com/valerypopoff/ndarx/blob/main/examples/recipes/fit.ts) | Check rank and conditioning, then read two coefficients once for raw predictions. |
 
-See [how to choose storage](docs/getting-started.md#choose-an-execution-path),
-[NumPy equivalents](docs/getting-started.md#port-a-numpy-workflow) and
-the [API reference](docs/api-reference.md). For a larger application,
+See [how to choose storage](https://github.com/valerypopoff/ndarx/blob/main/docs/getting-started.md#choose-an-execution-path),
+[NumPy equivalents](https://github.com/valerypopoff/ndarx/blob/main/docs/getting-started.md#port-a-numpy-workflow) and
+the [API reference](https://github.com/valerypopoff/ndarx/blob/main/docs/api-reference.md). For a larger application,
 run `node examples/array-apps/run.mjs signal 1` to find a 60 Hz vibration.
 Use `npm run build` for performance measurements.
 
@@ -83,7 +83,7 @@ The [numerical repair](https://github.com/valerypopoff/ndarx/blob/main/docs/deve
 passed local checks for constant variance, represented column variation and
 nested batch submissions. Reduction accuracy still depends on layout and
 input scale. Both examples shift large offsets before normalization.
-The [column statistics correction](docs/implementation/07-numerical-correctness.md#column-statistics)
+The [column statistics correction](https://github.com/valerypopoff/ndarx/blob/main/docs/implementation/07-numerical-correctness.md#column-statistics)
 also protects direct `mean`, `nanmean`, `variance` and `std` calls from
 common-offset rounding errors. Some answers intentionally differ from
 NumPy. Release qualification remains open.
@@ -192,7 +192,7 @@ The platform package manifests under `npm/` describe the intended release matrix
 
 Follow the [first run](#try-it-from-this-checkout) before running tests.
 The optional Wasm build uses `wasm-pack`. For fixture and benchmark
-dependencies see [development setup](docs/development.md#clean-setup).
+dependencies see [development setup](https://github.com/valerypopoff/ndarx/blob/main/docs/development.md#clean-setup).
 
 ```bash
 # Native JS/TS suite and Rust core suite

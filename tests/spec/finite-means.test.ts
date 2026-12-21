@@ -59,6 +59,13 @@ describe('finite results when intermediates exceed the dtype', () => {
       expect(np.tolist(np.linspace(0, sign * 2 * tiny, 5))).toEqual(
         [0, sign * 0, sign * tiny, sign * 2 * tiny, sign * 2 * tiny]);
     }
+    // At index 9 the exact value is -5.5 units. Computing 9/14 first
+    // biases it toward -5. The reverse grid must make the same tie choice.
+    const units = (a: number, b: number) => Array.from(
+      np.toTypedArray(np.linspace(a * tiny, b * tiny, 15)), v => v / tiny);
+    const expected = [-19, -18, -16, -14, -13, -12, -10, -8, -7, -6, -4, -2, -1, 0, 2];
+    expect(units(-19, 2)).toEqual(expected);
+    expect(units(2, -19)).toEqual(expected.reverse());
     const offCenter = np.tolist(np.linspace(-1.2e308, 6e307, 4)) as number[];
     expect(offCenter[2]).toBe(0);
     expect(np.tolist(np.linspace(6e307, -1.2e308, 4))).toEqual(offCenter.reverse());

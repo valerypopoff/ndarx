@@ -779,8 +779,25 @@ impl NdArray {
                     let right = i as f64 / intervals;
                     encode_f64_as_dtype(start * left + stop * right, dtype, &mut buffer);
                 }
+            } else if delta != 0.0 && start.abs().max(stop.abs()) <= 2.0 * f64::MIN_POSITIVE {
+                // Up to the second normal binade every point lies on the same
+                // subnormal grid. Its index fits in 53 bits, so even a usize
+                // weight leaves room in i128. Round exact ties to even once.
+                let unit = f64::from_bits(1);
+                let a = (start / unit) as i128;
+                let b = (stop / unit) as i128;
+                let n = (num - 1) as i128;
+                for i in 1..n {
+                    let numerator = a * (n - i) + b * i;
+                    let q = numerator.abs() / n;
+                    let twice_rem = 2 * (numerator.abs() % n);
+                    let up = twice_rem > n || (twice_rem == n && q % 2 == 1);
+                    let rounded = (q + i128::from(up)) as f64;
+                    let value = (rounded * unit).copysign(numerator as f64);
+                    encode_f64_as_dtype(value, dtype, &mut buffer);
+                }
             } else if step.abs() < f64::MIN_POSITIVE && delta != 0.0 {
-                // Interpolate in normal units and round back only once.
+                // Keep a tiny step in normal units until the final scaling.
                 let unit = f64::MIN_POSITIVE;
                 for i in 1..num - 1 {
                     let value = start / unit + (delta / unit) * (i as f64 / intervals);
