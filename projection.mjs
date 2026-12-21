@@ -31,10 +31,11 @@ if(mode==='check'){
  assert.equal(bad,0);
 }else{
  const run=fixture(4096,+width,+columns),ref=run(true,false), times=[];
- const trace=process.argv[5], samples=[];
+ const controlled=process.argv[5]==='controlled', trace=process.argv[5]==='trace', samples=[];
  let err=0;
  for(let i=-32;i<512;i++){
   if(!(i%8))await turn();
+  if(controlled && i%32===0){global.gc();await turn();}
   const t=performance.now(), result=run(false,false);
   if(trace && i>=0 && !(i%8)){
    const {rss,external,arrayBuffers,heapUsed}=process.memoryUsage();
@@ -49,6 +50,6 @@ if(mode==='check'){
   process.exit(0);
  }
  times.sort((x,y)=>x-y);
- console.log(JSON.stringify({mode,node:process.version,width,columns,median:times[255],p95:times[486],peak:process.resourceUsage().maxRSS/1024,err}));
- if(mode==='fixed')assert.equal(err,0);
+ console.log(JSON.stringify({mode,controlled,node:process.version,width,columns,median:times[255],p95:times[486],peak:process.resourceUsage().maxRSS/1024,err}));
+ assert.equal(err,0);
 }
