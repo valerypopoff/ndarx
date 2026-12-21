@@ -31,12 +31,22 @@ if(mode==='check'){
  assert.equal(bad,0);
 }else{
  const run=fixture(4096,+width,+columns),ref=run(true,false), times=[];
+ const trace=process.argv[5], samples=[];
  let err=0;
  for(let i=-32;i<512;i++){
   if(!(i%8))await turn();
   const t=performance.now(), result=run(false,false);
+  if(trace && i>=0 && !(i%8)){
+   const {rss,external,arrayBuffers,heapUsed}=process.memoryUsage();
+   samples.push([rss,external,arrayBuffers,heapUsed].map(x=>Math.round(x/1048576)));
+  }
   if(i>=0)times.push((performance.now()-t)*1000);
   for(let j=0;j<ref.length;j++)err=Math.max(err,Math.abs(result[j]-ref[j])/Math.max(1,Math.abs(ref[j])));
+ }
+ if(trace){
+  global.gc();await turn();global.gc();await turn();
+  console.log('trace',mode,width,JSON.stringify({max:samples[0].map((_,i)=>Math.max(...samples.map(s=>s[i]))),after:process.memoryUsage(),samples:samples.filter((_,i)=>i%8===0)}));
+  process.exit(0);
  }
  times.sort((x,y)=>x-y);
  console.log(JSON.stringify({mode,node:process.version,width,columns,median:times[255],p95:times[486],peak:process.resourceUsage().maxRSS/1024,err}));

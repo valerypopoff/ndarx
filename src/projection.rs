@@ -75,6 +75,22 @@ pub fn centered_product(
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+// Keep the temporary scores in Rust so the allocator can reuse them on
+// the next frame without waiting for V8 to collect an external buffer.
+#[napi(js_name = "centeredEnergy")]
+pub fn centered_energy(
+    data: &crate::NdArray,
+    center: Float64Array,
+    weights: Float64Array,
+) -> Result<Float64Array> {
+    ndarx_core::blas::centered_product(&data.inner, &center, &weights)
+        .and_then(|scores| {
+            ndarx_core::reduce::column_means(&scores, weights.len() / center.len(), true)
+        })
+        .map(Float64Array::from)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 #[napi(js_name = "scoreMeans")]
 pub fn score_means(data: Float64Array, width: u32, square: bool) -> Result<Float64Array> {
     ndarx_core::reduce::column_means(&data, width as usize, square)

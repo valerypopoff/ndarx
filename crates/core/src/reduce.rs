@@ -1100,8 +1100,16 @@ pub fn sensor_energy(a: &NdArray, center: &[f64], weights: &[f64]) -> NdarxResul
         not(feature = "openblas")
     ))]
     let fused = std::is_x86_feature_detected!("fma") && std::is_x86_feature_detected!("avx2");
+    // Match centered_product's ARM64 GEMM contraction only above the
+    // nano-gemm cutoff. The leaf then needs just 128 rows of scratch.
+    #[cfg(all(
+        target_arch = "aarch64",
+        feature = "faer-matmul",
+        not(feature = "openblas")
+    ))]
+    let fused = a.shape()[0] >= 32768 / 8;
     #[cfg(not(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86_64", target_arch = "aarch64"),
         feature = "faer-matmul",
         not(feature = "openblas")
     )))]
@@ -1185,7 +1193,7 @@ fn energy_tree(rows: &[[f64; 4]], center: &[f64; 4], w: &[[f64; 2]; 4], fused: b
         // SAFETY: sensor_energy checks AVX2 and FMA before setting fused.
         return unsafe { energy_fma(rows, center, w) };
     }
-    energy_leaf(rows, center, w, false)
+    energy_leaf(rows, center, w, fused)
 }
 
 /// Same grouping for private score buffers as for native arrays.

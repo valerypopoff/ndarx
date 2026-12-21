@@ -1299,6 +1299,9 @@ export const nativeColumns = bindingTier === 'native'
   && typeof binding.scoreMeans === 'function'
   && typeof binding.centeredProduct === 'function' && typeof binding.snapshotMeans === 'function'
   ? Object.freeze({
+      energy: typeof binding.centeredEnergy === 'function' && process.arch === 'arm64'
+        ? binding.centeredEnergy as (data: INdArray, center: Float64Array, weights: Float64Array) => Float64Array
+        : undefined,
       product: binding.centeredProduct as (data: INdArray, center: Float64Array, weights: Float64Array) => Float64Array,
       scoreMeans: binding.scoreMeans as (data: Float64Array, width: number, square: boolean) => Float64Array,
       means: binding.snapshotMeans as (data: INdArray, square: boolean) => Float64Array,

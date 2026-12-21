@@ -1061,7 +1061,8 @@ const pendingMatrix = (pending: PendingMatrix, metadata?: StableArrayMetadata): 
           ? nativeColumns.product(p.data, p.center, p.weights)
           : invokeInternalMethod<Float64Array>(p.data, 'sensorScores', [p.center, p.weights]);
         if (p.squared) for (let i = 0; i < values.length; i++) values[i] *= values[i];
-        raw = internalFromFloat64Array(values, [values.length / 2, 2]);
+        const width = p.weights.length / p.center.length;
+        raw = internalFromFloat64Array(values, [values.length / width, width]);
       } else if (p.kind === 'scores') {
         const scores = internalFromFloat64Array(p.data, [p.data.length / p.width, p.width]);
         raw = p.squared ? invokeStableBinaryKernel('multiply', scores, scores) : scores;
@@ -2306,7 +2307,9 @@ const reduction = (
   const matrix = stateByStableProxy.get(array)?.pending;
   if (matrix?.kind === 'projection' && matrix.squared && name === 'mean' && !keepdims
       && (normalizedOptions?.axis === 0 || normalizedOptions?.axis === -2)) {
-    const data = invokeInternalMethod<Float64Array>(matrix.data, 'sensorEnergy', [matrix.center, matrix.weights]);
+    const data = matrix.center.length === 4 && matrix.weights.length === 8
+      ? invokeInternalMethod<Float64Array>(matrix.data, 'sensorEnergy', [matrix.center, matrix.weights])
+      : nativeColumns!.energy!(matrix.data, matrix.center, matrix.weights);
     return pendingMatrix({ kind: 'means', data });
   }
   if ((matrix?.kind === 'scores' || (matrix?.kind === 'columns' && !matrix.center)) && name === 'mean' && !keepdims
@@ -4091,7 +4094,7 @@ export const matmul: PublicMatmulOperation = ((...args: unknown[]) => {
           && meta.shape[0] === input.width && meta.shape[1] > 0 && meta.shape[1] <= 16
           && (nativeColumns || meta.shape[1] === 2)) {
         const values = invokeInternalMethod<Float64Array>(weights, 'toF64TypedArray');
-        if (sensorFusion && input.width === 4 && meta.shape[1] === 2) {
+        if (sensorFusion && ((input.width === 4 && meta.shape[1] === 2) || nativeColumns?.energy)) {
           return pendingMatrix({ kind: 'projection', data: input.data, center: input.center, weights: values });
         }
         const data = nativeColumns!.product(input.data, input.center, values);

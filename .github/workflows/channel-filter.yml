@@ -30,10 +30,10 @@ jobs:
           npm run build:ts
           cargo build --release --locked -p ndarx-node
           cp target/release/libndarx_node.dylib "$RUNNER_TEMP/fixed.node"
-          git show 29bcfb6019601c0f295ecf1f8105f854d4bf5b0f:crates/core/src/blas.rs > crates/core/src/blas.rs
+          git restore --source=4b175c9437ae41b14d64ad7d7c3d379ac2cf5a53 -- crates/core/src src
           cargo build --release --locked -p ndarx-node
           cp target/release/libndarx_node.dylib "$RUNNER_TEMP/prior.node"
-          git restore crates/core/src/blas.rs
+          git restore crates/core/src src
       - name: Node 22 checks and comparison
         run: |
           test "$(node -p 'process.versions.node.split(".")[0]')" = 22
