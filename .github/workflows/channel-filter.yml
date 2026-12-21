@@ -1,4 +1,4 @@
-name: Projection threshold checks
+name: Interleaved Wasm filter latency
 on:
   push:
     branches: [codex/channel-filter-macos]
@@ -9,35 +9,25 @@ jobs:
     if: github.repository == 'valerypopoff/ndarx' && github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 40
-    env:
-      RUSTUP_TOOLCHAIN: 1.95.0
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-          fetch-depth: 4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - name: Build public facade and native library
+      - name: Build public facade
         id: build
         run: |
           test "$(uname -m)" = arm64
           sw_vers
-          rustup toolchain install 1.95.0 --profile minimal --no-self-update
           npm ci --ignore-scripts --no-audit --no-fund
           npm run package:loader
           npm run build:ts
-          cargo build --release --locked -p ndarx-node
-          cp target/release/libndarx_node.dylib "$RUNNER_TEMP/fixed.node"
-          git show 29bcfb6019601c0f295ecf1f8105f854d4bf5b0f:crates/core/src/blas.rs > crates/core/src/blas.rs
-          cargo build --release --locked -p ndarx-node
-          cp target/release/libndarx_node.dylib "$RUNNER_TEMP/prior.node"
-          git restore crates/core/src/blas.rs
       - name: Node 22 checks and comparison
         run: |
           test "$(node -p 'process.versions.node.split(".")[0]')" = 22
-          bash projection.sh "$RUNNER_TEMP/results"
+          bash paired.sh "$RUNNER_TEMP/results"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         id: node24
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -47,11 +37,11 @@ jobs:
         if: ${{ !cancelled() && steps.node24.outcome == 'success' }}
         run: |
           test "$(node -p 'process.versions.node.split(".")[0]')" = 24
-          bash projection.sh "$RUNNER_TEMP/results"
+          bash paired.sh "$RUNNER_TEMP/results"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() }}
         with:
-          name: projection-checks
+          name: filter-paired
           path: ${{ runner.temp }}/results/*.log
           retention-days: 7
           if-no-files-found: error
