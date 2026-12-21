@@ -1,0 +1,36 @@
+{
+  "name": "ndarx-linux-arm64-gnu",
+  "version": "0.1.0-alpha.1",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "main": "ndarx.linux-arm64-gnu.node",
+  "files": [
+    "ndarx.linux-arm64-gnu.node",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "sbom.spdx.json"
+  ],
+  "description": "ndarx native binding for Linux arm64 (glibc)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22 <23 || >=24 <25 || >=26 <27"
+  },
+  "libc": [
+    "glibc"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valerypopoff/ndarx.git"
+  },
+  "homepage": "https://github.com/valerypopoff/ndarx#readme",
+  "bugs": {
+    "url": "https://github.com/valerypopoff/ndarx/issues"
+  },
+  "scripts": {
+    "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Only the protected candidate-promotion workflow may publish validated retained archives.'); process.exit(1)\""
+  }
+}
