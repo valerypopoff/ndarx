@@ -11,6 +11,11 @@ import { installExperimentalPrototypeExtensions } from './loader.js';
 installExperimentalPrototypeExtensions();
 
 export * from './index.js';
+export { withFloat32Scope, type Float32Scope, type ScopedFloat32, withFloat64Scope, type Float64Scope, type ScopedFloat64, type ScopedMask } from './stable-api.js';
+export { projectionMeanSquareFloat64 } from './projection.js';
+export { filterFiniteFloat64 } from './filter-finite.js';
+export { interleaveFloat64Into } from './interleave.js';
+export { choleskyFloat64, correlationStatsFloat64, filterFloat64Frame, addIntoFloat64Array, copyToFloat64Array } from './stable-api.js';
 
 // Explicit broad re-exports resolve names that also exist on the supported
 // facade. Experimental consumers intentionally receive the wider signatures.
@@ -19,10 +24,13 @@ export {
   arrayFromFlat,
   argmax,
   argmin,
+  argsort,
   concatenate,
+  cumsum,
   hstack,
   max,
   mean,
+  median,
   min,
   nanmax,
   nanmean,
@@ -48,8 +56,27 @@ export {
   subtract,
 } from './ufunc.js';
 export {
+  log2,
+  log10,
+  log1p,
+  expm1,
+  sin,
+  cos,
+  tan,
+  floor,
+  ceil,
+  trunc,
+  round,
+  isinf, nanToNum,
   ascontiguousarray,
   broadcastTo,
+  corrcoef,
+  cov,
+  fft,
+  ifft,
+  irfft,
+  rfft,
+  percentile,
   requireArray as require,
   show_runtime,
   take,
@@ -64,7 +91,7 @@ export * from './api.js';
 export * from './ufunc.js';
 export * from './p2.js';
 export { transpose } from './api.js';
-export { linalg } from './p2.js';
+export { takeAlongAxis, linalg, any, all, countNonzero, isclose, allclose, isnan, nanstd, nanvar, isfinite, logicalAnd, logicalOr, logicalNot } from './p2.js';
 export * from './arena.js';
 export * from './chunked.js';
 export * from './interop.js';

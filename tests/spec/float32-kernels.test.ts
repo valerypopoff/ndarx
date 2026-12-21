@@ -20,8 +20,24 @@ describe('Float32 numerical vertical slice', () => {
     expect(corpus.numpy_version).toBe('2.2.6'); expect(cases).toHaveLength(257);
     expect(new Set(cases.map(fixture => fixture.id)).size).toBe(257);
   });
-  for (const fixture of cases) it(`matches NumPy: ${fixture.id}`, () => {
+  for (const fixture of cases) it(`checks Float32 reference: ${fixture.id}`, () => {
     expect(validateAlphaFixture(fixture, observeAlphaFixture(np, fixture))).toEqual([]);
+  });
+
+  it('groups wide-range column statistics like contiguous rows over a million samples', () => {
+    // Last feature of generateRequest(1_000_000, 8, 8), with a second
+    // column to force the slow axis. The first column has no common offset.
+    const rows = 1_000_000;
+    const cycle = [94, 46, 62, 78];
+    const data = new Float32Array(rows * 2);
+    for (let i = 0; i < rows; i++) data[2 * i] = cycle[i % 4];
+    const x = np.fromFloat32Array(data, [rows, 2]);
+    const options = { axis: 0 };
+    expect(values(np.mean(x, options))).toEqual([70, 0]);
+    expect(values(np.nanmean(x, options))).toEqual([70, 0]);
+    expect(values(np.variance(x, options))).toEqual([320, 0]);
+    expect(values(np.std(x, options))).toEqual([Math.fround(Math.sqrt(320)), 0]);
+    expect(x.item([rows - 1, 0])).toBe(78);
   });
 
   it('rounds weak scalars before arithmetic on contiguous, transposed and reversed inputs', () => {
@@ -53,6 +69,7 @@ describe('Float32 numerical vertical slice', () => {
     const smallMeans = values(np.mean(normalized, { axis: 0 }));
     expect(smallMeans.every(value => Math.abs(value) < 1e-6)).toBe(true);
     const output = np.toTypedArray(correlation);
+    if (!(output.buffer instanceof ArrayBuffer)) throw new Error('Expected a transferable Float32 result');
     const received = structuredClone(output, { transfer: [output.buffer] });
     expect(output.byteLength).toBe(0); expect(received).toBeInstanceOf(Float32Array);
     expect(received[0]).toBeCloseTo(4, 5); expect(received[4]).toBeCloseTo(4, 5);
@@ -130,7 +147,7 @@ describe('Float32 numerical vertical slice', () => {
     }
     fails(() => np.matmul(make([1, 2]), make([1, 2])), 'NDARX_E_VALUE');
     fails(() => np.matmul(a.getItem('::-1,:'), a), 'NDARX_E_VALUE');
-    fails(() => (np.argmax as Function)(a), 'NDARX_E_DTYPE');
+    fails(() => (np.argmax as Function)(np.zeros([2], 'int32')), 'NDARX_E_DTYPE');
     fails(() => (np.dot as Function)(a, a), 'NDARX_E_DTYPE');
     fails(() => (np.add as Function)(a, a, { out: a }), 'NDARX_E_TYPE');
     fails(() => (np.std as Function)(a, { ddof: 2 }), 'NDARX_E_VALUE');

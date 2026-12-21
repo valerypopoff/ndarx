@@ -1,0 +1,319 @@
+name: Beta package rehearsal
+
+on:
+  push:
+    branches: [codex/beta1-rehearsal]
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: 1.95.0
+  WASM_PACK_VERSION: 0.13.1
+
+jobs:
+  build-native:
+    name: Build native - ${{ matrix.settings.target }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        settings:
+          - target: aarch64-apple-darwin
+            host: macos-15
+          - target: x86_64-apple-darwin
+            host: macos-15-intel
+          - target: x86_64-unknown-linux-gnu
+            host: ubuntu-latest
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-debian@sha256:6f910fc8a723a1eeab2483d2302e8c1fabe36e54c51eb0da27fafd5c3083e08c
+          - target: x86_64-unknown-linux-musl
+            host: ubuntu-latest
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-alpine@sha256:caac2d1b9194eada0c69e669e72763869701351d8957ab805cc45a43999d8be2
+          - target: aarch64-unknown-linux-gnu
+            host: ubuntu-latest
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-debian-aarch64@sha256:54509bac10132e6a4148fd5ef59c0057c37bb332221fb7448d907bd575936114
+          - target: aarch64-unknown-linux-musl
+            host: ubuntu-latest
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-alpine@sha256:caac2d1b9194eada0c69e669e72763869701351d8957ab805cc45a43999d8be2
+          - target: x86_64-pc-windows-msvc
+            host: windows-2025
+    runs-on: ${{ matrix.settings.host }}
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust
+        uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
+        with:
+          targets: ${{ matrix.settings.target }}
+        if: ${{ !matrix.settings.docker }}
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
+        with:
+          workspaces: '. -> target'
+          shared-key: beta-preview-${{ matrix.settings.target }}
+        if: ${{ !matrix.settings.docker }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+        if: ${{ !matrix.settings.docker }}
+
+      - name: Install dependencies
+        run: npm ci
+        if: ${{ !matrix.settings.docker }}
+
+      - name: Build native addon
+        run: >-
+          npx napi build --platform --release
+          --target ${{ matrix.settings.target }}
+          --cargo-flags="--locked" --js false
+        if: ${{ !matrix.settings.docker }}
+
+      - name: Build Linux addon in pinned Docker image
+        if: ${{ matrix.settings.docker }}
+        shell: bash
+        env:
+          BUILD_IMAGE: ${{ matrix.settings.docker }}
+          TARGET: ${{ matrix.settings.target }}
+        run: |
+          # Stream the script. A wrapper-created file would dirty the source before build.rs.
+          docker run --rm -i --user 0:0 --volume "$GITHUB_WORKSPACE:/build" --workdir /build \
+            --env GITHUB_SHA --env RUST_VERSION --env TARGET --entrypoint sh "$BUILD_IMAGE" -eu <<'BUILD'
+          git config --global --add safe.directory /build
+          head=$(git rev-parse --verify HEAD)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "Expected $GITHUB_SHA, found $head" >&2
+            exit 1
+          fi
+          status=$(git status --porcelain=v1 --untracked-files=all)
+          if [ -n "$status" ]; then
+            echo "Unexpected working tree changes before Linux build" >&2
+            printf '%s\n' "$status" >&2
+            exit 1
+          fi
+          echo "Building $TARGET from clean $head"
+          case "$TARGET" in
+            x86_64-unknown-linux-gnu)  binding=linux-x64-gnu ;;
+            x86_64-unknown-linux-musl) binding=linux-x64-musl ;;
+            aarch64-unknown-linux-gnu) binding=linux-arm64-gnu ;;
+            aarch64-unknown-linux-musl)
+              binding=linux-arm64-musl
+              export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc
+              ;;
+            *) echo "Unsupported Linux release target $TARGET" >&2; exit 1 ;;
+          esac
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target "$TARGET"
+          export RUSTUP_TOOLCHAIN="$RUST_VERSION"
+          rustc --version
+          cargo --version
+          cargo build --release --locked --target "$TARGET"
+          cp "target/$TARGET/release/libndarx_node.so" "ndarx.$binding.node"
+          BUILD
+
+      - name: Upload native artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bindings-${{ matrix.settings.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: 'ndarx.*.node'
+          if-no-files-found: error
+
+  build-wasm:
+    name: Build Node.js Wasm fallback
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install pinned Rust
+        uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
+        with:
+          workspaces: '. -> target'
+          shared-key: beta-preview-wasm32
+
+      - run: npm ci
+
+      - name: Install pinned wasm-pack
+        run: cargo install wasm-pack --locked --version "$WASM_PACK_VERSION"
+
+      - name: Build scalar and SIMD Wasm artifacts
+        run: |
+          npm run build:wasm
+          npm run build:wasm:simd
+          npm run build:wasm:relaxed-simd
+
+      - name: Upload Wasm artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wasm-binding-${{ github.run_id }}-${{ github.run_attempt }}
+          path: wasm-dist/
+          if-no-files-found: error
+          include-hidden-files: true
+
+  assemble-packages:
+    name: Assemble retained release archives
+    timeout-minutes: 10
+    needs: [build-native, build-wasm]
+    runs-on: ubuntu-latest
+    outputs:
+      manifest_sha256: ${{ steps.retained-manifest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Download native artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: bindings-*-${{ github.run_id }}-${{ github.run_attempt }}
+          path: native-artifacts
+          merge-multiple: true
+
+      - name: Download Wasm artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: wasm-binding-${{ github.run_id }}-${{ github.run_attempt }}
+          path: wasm-dist
+
+      - name: Assemble, verify, and pack release archives
+        run: |
+          npm run beta:check
+          npm run release:check-tag -- v0.1.0-beta.1
+          npm run package:assemble-native -- native-artifacts
+          npm run package:loader
+          npm run build:ts
+          npm run api:check
+          npm run package:verify:release
+          npm run release:pack -- release-packages
+
+      - name: Smoke exact retained Wasm archive
+        run: npm run test:package:wasm -- --release-directory release-packages
+
+      - name: Record the common manifest digest
+        id: retained-manifest
+        shell: bash
+        run: |
+          digest="$(sha256sum release-packages/manifest.json | cut -d' ' -f1)"
+          echo "Manifest SHA256 $digest"
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Retained release manifest"
+            echo
+            echo "\`$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload retained release archives
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: beta-archives
+          path: release-packages/
+          if-no-files-found: error
+          retention-days: 30
+
+  lifecycle:
+    needs: assemble-packages
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26]
+        platform:
+          - { target: win32-x64-msvc, host: windows-2025 }
+          - { target: darwin-x64, host: macos-15-intel }
+          - { target: darwin-arm64, host: macos-15 }
+          - { target: linux-x64-gnu, host: ubuntu-24.04 }
+          - { target: linux-arm64-gnu, host: ubuntu-24.04-arm }
+          - { target: linux-x64-musl, host: ubuntu-24.04 }
+          - { target: linux-arm64-musl, host: ubuntu-24.04-arm }
+    name: Installed ${{ matrix.platform.target }} Node ${{ matrix.node }}
+    runs-on: ${{ matrix.platform.host }}
+    env:
+      EXPECTED_TARGET: ${{ matrix.platform.target }}
+      EXPECTED_NODE: ${{ matrix.node }}
+      DIGEST: ${{ needs.assemble-packages.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: beta-archives
+          path: release-packages
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Verify Windows and macOS installs
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/assert-runtime-environment.mjs --target "$EXPECTED_TARGET"
+          npm run beta:rehearse -- release-packages "$DIGEST" "$EXPECTED_TARGET-$EXPECTED_NODE.json"
+      - name: Verify installs on the pinned Linux floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          case "$RUNNER_ARCH:$EXPECTED_TARGET" in
+            X64:linux-x64-*|ARM64:linux-arm64-*) ;;
+            *) exit 1 ;;
+          esac
+          image=$(node --input-type=module -e "import { RUNTIME_FLOORS } from './scripts/package-contract.mjs'; console.log(RUNTIME_FLOORS[process.env.EXPECTED_TARGET.endsWith('musl') ? 'musl' : 'glibc'].images[process.env.EXPECTED_NODE]);")
+          docker run --rm -i -v "$GITHUB_WORKSPACE:/work" -w /work -e EXPECTED_TARGET -e EXPECTED_NODE -e DIGEST "$image" sh -eu <<'LINUX'
+          floor=glibc
+          if [ -e /etc/alpine-release ]; then apk add --no-cache git; floor=musl; fi
+          git config --global --add safe.directory /work
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/assert-runtime-environment.mjs --target "$EXPECTED_TARGET" --floor "$floor"
+          npm run beta:rehearse -- release-packages "$DIGEST" "$EXPECTED_TARGET-$EXPECTED_NODE.json"
+          LINUX
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: beta-result-${{ matrix.platform.target }}-${{ matrix.node }}
+          path: ${{ matrix.platform.target }}-${{ matrix.node }}.json
+          if-no-files-found: error
+          retention-days: 14
+
+  verify:
+    needs: [assemble-packages, lifecycle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: beta-result-*
+          merge-multiple: true
+          path: results
+      - name: Check all reports against the same archive digest and source
+        env:
+          DIGEST: ${{ needs.assemble-packages.outputs.manifest_sha256 }}
+        run: node scripts/check-beta.mjs results "$GITHUB_SHA" "$DIGEST"

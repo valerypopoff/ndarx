@@ -15,7 +15,7 @@ import { sumAllScalar, meanAllScalar } from '../../js/loader.js';
 type Recipe = {
   dtype: 'float32' | 'float64'; size: number; origin: number; step: number;
   total: number; mean: number; variance: number; sample: number; std: number;
-  centeredVariance: number; columnMean?: number; columnVariance?: number;
+  centeredMean: number; centeredVariance: number; columnMean?: number; columnVariance?: number;
 };
 const recipes = JSON.parse(readFileSync(new URL('../crossval/reduction-recipes.json', import.meta.url), 'utf8')) as {
   numpy: string; cases: Recipe[];
@@ -41,30 +41,57 @@ describe('supported reductions on generated NumPy 2.2.6 inputs', () => {
         expect(Math.abs(actual - expected)).toBeLessThanOrEqual(atol + rtol * Math.abs(expected));
       // Exact sums guard the grouping at boundaries where relative error on the mean would hide it.
       expect(stable.sum(x)).toBe(fixture.total);
-      expect(stable.mean(x)).toBe(fixture.mean);
-      check(stable.variance(x), fixture.variance);
-      check(stable.std(x), fixture.std);
-      check(stable.variance(x, { ddof: 1 }), fixture.sample);
+      // Python computes the centered oracle with math.fsum on the represented
+      // offsets. Keep the original NumPy fields to expose rounding conflicts.
+      const { centeredMean, centeredVariance } = fixture;
+      const avg = stable.mean(x);
+      expect(avg).toBe(centeredMean);
+      check(avg, fixture.mean);
+      expect(stable.nanmean(x)).toBe(centeredMean);
+      const population = stable.variance(x);
+      const deviation = stable.std(x);
+      const sample = stable.variance(x, { ddof: 1 });
+      check(population, centeredVariance);
+      check(deviation, Math.sqrt(centeredVariance));
+      check(sample, centeredVariance * size / (size - 1));
+      // Keep the original NumPy checks wherever the two references agree
+      // within the pinned tolerance. Explicitly account for all three conflicts.
+      const differs = (origin === 1e6 && (size === 10103 || size === 100000))
+        || (origin === 1e9 && size === 1000000);
+      if (differs) {
+        expect(Math.abs(centeredVariance - fixture.variance))
+          .toBeGreaterThan(atol + rtol * Math.abs(fixture.variance));
+      } else {
+        check(population, fixture.variance);
+        check(deviation, fixture.std);
+        check(sample, fixture.sample);
+      }
       for (const keepdims of [false, true]) {
         const result = stable.variance(x, { axis: 1, keepdims });
         expect(result.shape).toEqual(keepdims ? [1, 1] : [1]);
         expect(result.dtype).toBe(dtype);
         const index = keepdims ? [0, 0] : [0];
-        check(result.item(index), fixture.variance);
-        check(stable.std(x, { axis: 1, keepdims }).item(index), fixture.std);
+        check(result.item(index), centeredVariance);
+        check(stable.std(x, { axis: 1, keepdims }).item(index), Math.sqrt(centeredVariance));
       }
       if (fixture.columnVariance !== undefined) {
         const matrix = make(8);
         expect(matrix.strides).toEqual([8, 1]);
-        expect(stable.tolist(stable.mean(matrix, { axis: 0 }))).toEqual(Array(8).fill(fixture.columnMean));
+        for (const mean of [stable.mean, stable.nanmean]) {
+          expect(stable.tolist(mean(matrix, { axis: 0 }))).toEqual(Array(8).fill(centeredMean));
+        }
         const columns = stable.variance(matrix, { axis: 0 });
-        for (let j = 0; j < 8; j++) check(columns.item([j]), fixture.columnVariance);
-        // NumPy's slow-axis results are deliberately distinct from the application oracle.
+        const scales = stable.std(matrix, { axis: 0 });
+        for (let j = 0; j < 8; j++) {
+          check(columns.item([j]), centeredVariance);
+          check(scales.item([j]), Math.sqrt(centeredVariance));
+        }
+        expect(fixture.columnMean).not.toBe(centeredMean);
         expect(fixture.columnVariance).not.toBe(fixture.centeredVariance);
         const fast = matrix.T.copy();
         expect(fast.strides).toEqual([size, 1]);
         const rows = stable.variance(fast, { axis: 1 });
-        for (let j = 0; j < 8; j++) check(rows.item([j]), fixture.variance);
+        for (let j = 0; j < 8; j++) check(rows.item([j]), centeredVariance);
       }
     });
   }
@@ -93,8 +120,10 @@ describe('supported reductions on generated NumPy 2.2.6 inputs', () => {
     const view = line.T.getItem('::2,:');
     expect(view.strides).toEqual([2, 200000]);
     expect(view.sharesMemory(line)).toBe(true);
-    expect(stable.toTypedArray(stable.variance(view, { axis: 0, ddof: 1 }))[0]).toBeCloseTo(3.999990002594156, 12);
-    expect(stable.toTypedArray(stable.mean(view, { axis: 0 }))[0]).toBe(1000000000002.9999);
+    const centered = (14285 * 21 + 10) / 100000;
+    const sample = (14285 * 91 + 30 - 100000 * centered ** 2) / 99999;
+    expect(stable.toTypedArray(stable.variance(view, { axis: 0, ddof: 1 }))[0]).toBeCloseTo(sample, 12);
+    expect(stable.toTypedArray(stable.mean(view, { axis: 0 }))[0]).toBe(1e12 + centered);
     expect(stable.toTypedArray(line)[1]).toBe(42);
     expect(stable.toTypedArray(owner)).toEqual(Float64Array.from([9, ...data, ...data, 9]));
   });
@@ -105,7 +134,108 @@ function items(a: InstanceType<typeof NdArray>): number[] {
   return a.toF64Array() as unknown as number[];
 }
 
+describe('statistics around a large common offset', () => {
+  for (const dtype of ['float64', 'float32'] as const) {
+    const single = dtype === 'float32';
+    const base = single ? 1e8 : 1e16;
+    const step = single ? 8 : 2;
+    const round = single ? Math.fround : (x: number) => x;
+    const make = (data: number[], shape: number[]) => single
+      ? stable.fromFloat32Array(Float32Array.from(data), shape)
+      : stable.fromFloat64Array(Float64Array.from(data), shape);
+
+    it(`${dtype} distinguishes adjacent readings from a constant across layouts`, () => {
+      // Half a spacing cannot be represented at this magnitude. Subtracting
+      // a rounded public mean would double the population variance.
+      const input = make([NaN, -base, base, NaN, -base, base + step], [2, 3]).getItem(':,1:');
+      expect(input.strides).toEqual([3, 1]);
+      const dense = input.copy();
+      for (const [view, axis] of [[input, 0], [dense.T, 1], [dense.getItem('::-1,:'), 0],
+        [dense.T.copy(), 1]] as const) {
+        for (const ddof of [0, 1] as const) {
+          const options = { axis, ddof, keepdims: true };
+          const expected = step ** 2 / (ddof ? 2 : 4);
+          const variance = stable.variance(view, options);
+          const std = stable.std(view, options);
+          expect(variance.shape).toEqual(axis === 0 ? [1, 2] : [2, 1]);
+          expect(variance.dtype).toBe(dtype);
+          expect(std.dtype).toBe(dtype);
+          const scale = round(Math.sqrt(expected));
+          expect(stable.tolist(variance)).toEqual(axis === 0 ? [[0, expected]] : [[0], [expected]]);
+          expect(stable.tolist(std)).toEqual(axis === 0 ? [[0, scale]] : [[0], [scale]]);
+        }
+      }
+      const line = dense.getItem(':,1');
+      expect(stable.std(line)).toBe(step / 2);
+      expect(stable.variance(dense.getItem('::-1,1'))).toBe(step ** 2 / 4);
+      expect(stable.std(stable.broadcastTo(line.copy(), [8193, 2]))).toBe(step / 2);
+      expect(stable.tolist(input.copy())).toEqual([[-base, base], [-base, base + step]]);
+    });
+
+    it(`${dtype} handles mixed columns and a final outlier beyond the first block`, () => {
+      const rows = 8193, cols = 10;
+      const values = Array.from({ length: rows * cols }, (_, i) => {
+        const row = Math.floor(i / cols), col = i % cols;
+        if (col === 0) return row === rows - 1 ? -8192 : 1;
+        if (col === 8) return row === 0 ? NaN : base + (row % 2 ? step : -step);
+        if (col === 9) return row === rows - 1 ? Infinity : base;
+        return col % 2 ? base : -col;
+      });
+      const x = make(values, [rows, cols]);
+      const expected = [0, base, -2, base, -4, base, -6, base, NaN, Infinity];
+      for (const [view, axis] of [[x, 0], [x.T.copy(), 1]] as const) {
+        expect(stable.tolist(stable.mean(view, { axis }))).toEqual(expected);
+        expect(stable.tolist(stable.nanmean(view, { axis }))).toEqual([...expected.slice(0, 8), base, Infinity]);
+      }
+    });
+
+    it(`${dtype} keeps finite constants finite when their unshifted sum overflows`, () => {
+      const max = single ? 3.4028234663852886e38 : Number.MAX_VALUE;
+      const x = make([max, -max, max, -max], [2, 2]);
+      const line = x.getItem(':,0');
+      expect(stable.sum(line)).toBe(Infinity);
+      expect(stable.mean(line)).toBe(max);
+      expect(stable.variance(line)).toBe(0);
+      expect(stable.std(line, { ddof: 1 })).toBe(0);
+      expect(stable.tolist(stable.mean(x, { axis: 0 }))).toEqual([max, -max]);
+      expect(stable.tolist(stable.std(x, { axis: 0 }))).toEqual([0, 0]);
+      const gaps = make([NaN, max, NaN, max], [4]);
+      expect(stable.nanmean(gaps)).toBe(max);
+      expect(stable.mean(gaps)).toBeNaN();
+      expect(stable.std(gaps)).toBeNaN();
+      expect(stable.variance(make([Infinity, Infinity], [2]))).toBeNaN();
+      expect(stable.std(make([base], [1]), { ddof: 1 })).toBeNaN();
+    });
+  }
+});
+
 describe('supported read-only statistics on views', () => {
+  it('keeps centered Float64 results on reversed, stepped and broadcast views', () => {
+    // Cross the 8192-value accumulation boundary with nonfinite padding.
+    const n = 8193;
+    const values = Float64Array.from({ length: n }, (_, i) => 1e12 + (i % 7) / 10);
+    const padded = new Float64Array(n * 2).fill(NaN);
+    for (let i = 0; i < n; i++) padded[2 * i + 1] = values[n - 1 - i];
+    const owner = stable.fromFloat64Array(padded, [n, 2]);
+    const reversed = owner.getItem('::-1,1');
+    expect(reversed.strides).toEqual([-2]);
+    expect(reversed.sharesMemory(owner)).toBe(true);
+    const line = stable.fromFloat64Array(values, [n]);
+    const repeated = stable.broadcastTo(line, [3, n]);
+    expect(repeated.strides).toEqual([0, 1]);
+    expect(repeated.sharesMemory(line)).toBe(true);
+    const dense = new Float64Array(n * 3);
+    for (let row = 0; row < 3; row++) dense.set(values, row * n);
+    const expected = stable.fromFloat64Array(dense, [3, n]);
+    for (const ddof of [0, 1] as const) {
+      for (const [view, reference] of [[reversed, line], [repeated, expected]] as const) {
+        expect(stable.variance(view, { ddof })).toBe(stable.variance(reference, { ddof }));
+        expect(stable.std(view, { ddof })).toBe(stable.std(reference, { ddof }));
+      }
+    }
+    expect(stable.toTypedArray(owner)).toEqual(padded);
+  });
+
   it('reads only the logical offset span and returns independent outputs', () => {
     const owner = stable.array([[999, 999, 999], [1, 3, 5], [5, 7, 9], [-999, -999, -999]]);
     const view = owner.getItem('1:3,:');

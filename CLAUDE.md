@@ -7,8 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **ndarx** is a pre-alpha dense numerical array library for Node.js with familiar NumPy semantics. It is not currently a production-ready or complete NumPy replacement. Read these files before changing product behavior:
 
 - `PRODUCT.md` — `v0.1` users, supported scope, non-goals, and alpha gates.
-- `ROADMAP.md` — current alpha-to-beta execution plan, dependencies, and release gates.
-- `plan.md` — recovery audit and detailed rationale.
+- `ROADMAP.md` — historical milestones and release gates.
+- `plan.md` — current development priorities and execution queue.
 - `docs/getting-started.md` — runnable pre-alpha source-checkout workflow.
 - `docs/architecture.md` — current semantic paths and owning implementation seams.
 - `docs/development.md` — pinned toolchain, clean build, and CI-equivalent verification commands.
@@ -16,11 +16,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `docs/compatibility.md` — evidence-backed compatibility policy and Tier-1 manifest.
 - `docs/releasing.md` — deterministic package assembly and explicit release procedure.
 - `docs/validation-dependency-map.md` — compatibility evidence and generated-inventory ownership.
-- `docs/documentation.md` — long-form implementation manual and historical detail.
+- `docs/documentation.md` — developer documentation index.
 
 Contributor policy is in `CONTRIBUTING.md`; private vulnerability reporting is in `SECURITY.md`; user-visible recovery changes are recorded in `CHANGELOG.md`.
 
-When these documents conflict, `PRODUCT.md` and `ROADMAP.md` describe the current direction.
+`PRODUCT.md` owns supported behavior. Use `plan.md` for current work.
 
 The runtime has more than three semantic paths:
 
@@ -36,7 +36,7 @@ size threshold. Do not assume that Rust owns every experimental operation.
 Backend selection must not change Tier-1 public semantics or concrete array
 identity; closing remaining native/Wasm adapter gaps is active roadmap work.
 
-The root `index.js` / `index.d.ts` are **auto-generated** by napi-rs for platform detection — do not edit them by hand.
+The root `index.js` / `index.d.ts` are **generated** by the loader and native build scripts — do not edit them by hand.
 
 ## Build Commands
 

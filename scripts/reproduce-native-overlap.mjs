@@ -13,12 +13,13 @@ const bytes = rows * width * Float64Array.BYTES_PER_ELEMENT;
 const MiB = 1024 ** 2;
 const schedules = ['burst', 'burst-marking', 'steady', 'delayed'];
 const controlled = (name) => name === 'steady' || name === 'delayed';
+const writes = (name) => name === 'write-all' || name === 'write-yield';
 const batchCount = (name) => controlled(name) ? 10 : name === 'burst-marking' ? 3 : 4;
 
 export function summarize(name, samples, model = 'eager') {
   assert.ok(['eager', 'cow'].includes(model));
-  assert.ok(schedules.includes(name) || name === 'write-all');
-  const perBatch = model === 'cow' && name !== 'write-all' ? 1 : 4;
+  assert.ok(schedules.includes(name) || writes(name));
+  const perBatch = model === 'cow' && !writes(name) ? 1 : 4;
   const warm = controlled(name);
   const count = batchCount(name);
   assert.equal(samples.length, count + 1);
@@ -35,6 +36,12 @@ export function summarize(name, samples, model = 'eager') {
     assert.ok(ledger.liveWrappers <= ledger.liveBackings * (4 / perBatch));
     assert.equal(ledger.liveBytes, ledger.liveBackings * bytes);
     assert.equal(ledger.finalizedWrappers, 4 * batches - ledger.liveWrappers);
+    if (name === 'write-yield') {
+      // During each call the new owners must still be live. Older batches
+      // can finalize between calls, with no guaranteed collection deadline.
+      assert.ok(ledger.liveBackings >= (last ? 0 : perBatch) && ledger.liveBackings <= created);
+      continue;
+    }
     // The unforced observation after three turns depends on the runtime.
     if (!warm && last) continue;
     const live = warm ? (last ? 0 : name === 'delayed' && i === 9 ? 2 : 1) : batches;
@@ -71,14 +78,14 @@ async function measure(root, name, model) {
   }
   function batch(keep) {
     // The stable facade is read-only. Use the binding for the write control.
-    const a = (name === 'write-all' ? raw : np).fromFloat64Array(input, [rows, width]);
+    const a = (writes(name) ? raw : np).fromFloat64Array(input, [rows, width]);
     const b = a.copy();
     const c = b.copy();
     const d = c.copy();
     assert.deepEqual(d.shape, [rows, width]);
     assert.equal(d.item([0, 0]), -1);
     assert.equal(d.item([rows - 1, width - 1]), width);
-    if (name === 'write-all') {
+    if (writes(name)) {
       const copies = [a, b, c, d];
       copies.forEach((copy, i) => copy.setItemScalar([0, 0], i + 1));
       assert.deepEqual(copies.map(copy => copy.item([0, 0])), [1, 2, 3, 4]);
@@ -108,9 +115,10 @@ async function measure(root, name, model) {
     await settle();
     sample('released');
   } else {
-    // No JS roots escape batch(). Normal Node-API finalizers cannot drain
-    // between these synchronous calls, even if V8 starts collection.
+    // The optional comparison gives Node one turn between identical batches.
+    // Leave the original synchronous schedules and cleanup observations intact.
     for (let i = 1; i <= batchCount(name); i++) {
+      if (name === 'write-yield' && i > 1) await turn();
       batch();
       sample('batch-' + i);
     }
@@ -145,7 +153,7 @@ function run(root, model) {
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const [, , root = resolve(import.meta.dirname, '..'), model = 'cow', name] = process.argv;
   assert.ok(process.argv.length <= 5 && ['cow', 'eager'].includes(model)
-    && (name === undefined || schedules.includes(name) || name === 'write-all'),
-  'usage: node scripts/reproduce-native-overlap.mjs [diagnostic-package-root] [cow|eager]');
+    && (name === undefined || schedules.includes(name) || writes(name)),
+  'usage: node scripts/reproduce-native-overlap.mjs [diagnostic-package-root] [cow|eager] [schedule]');
   console.log(JSON.stringify(name ? await measure(resolve(root), name, model) : run(resolve(root), model)));
 }

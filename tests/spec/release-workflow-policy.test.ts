@@ -99,9 +99,9 @@ describe('candidate rehearsal and promotion firewall', () => {
         }
         const timeout = body.match(/^    timeout-minutes: (.+)$/m)?.[1];
         if (id === 'js-test-macos-arm64') {
-          expect(timeout).toBe("${{ inputs.release_revision != '' && 75 || 50 }}");
+          expect(timeout).toBe("${{ inputs.release_revision != '' && 100 || 75 }}");
         }
-        const minutes = id === 'js-test-macos-arm64' ? 75 : Number(timeout);
+        const minutes = id === 'js-test-macos-arm64' ? 100 : Number(timeout);
         expect(minutes, id).toBeGreaterThan(0);
         const host = body.match(/^    runs-on: (.+)$/m)![1];
         // Only the matrix portion can expand the runner count.
@@ -128,15 +128,15 @@ describe('candidate rehearsal and promotion firewall', () => {
       }
     }
     expect(calls.sort()).toEqual(['./.github/workflows/ci.yml', './.github/workflows/safety.yml']);
-    expect(totals).toEqual({ ubuntu: [37, 929], windows: [5, 115], macos: [5, 180] });
+    expect(totals).toEqual({ ubuntu: [45, 1104], windows: [7, 160], macos: [6, 245] });
   });
 
-  it('keeps the macOS time budgets and binds the optimized pair to this attempt', () => {
+  it('keeps the macOS time budgets and binds the three Node runs to this attempt', () => {
     const debug = job(readWorkflow('ci.yml'), 'js-test-macos-arm64', 'wasm-test');
     const release = job(rehearsal, 'test-native-macos-arm64', 'test-native-linux-runtime');
-    expect(debug.split('\n        timeout-minutes: 25\n')).toHaveLength(4);
-    expect(release).toContain('\n    timeout-minutes: 40\n');
-    expect(release.split('\n        timeout-minutes: 20\n')).toHaveLength(3);
+    expect(debug.split('\n        timeout-minutes: 25\n')).toHaveLength(5);
+    expect(release).toContain('\n    timeout-minutes: 60\n');
+    expect(release.split('\n        timeout-minutes: 20\n')).toHaveLength(4);
     expect(release).toContain('needs: assemble-packages');
     for (const [name, path] of [
       ['bindings-aarch64-apple-darwin', 'bindings'],

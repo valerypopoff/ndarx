@@ -37,7 +37,7 @@ if (contractCheck.status !== 0) {
 assertReleaseDocumentation({
   version: rootPackage.version,
   changelog: await readFile(join(process.cwd(), 'CHANGELOG.md'), 'utf8'),
-  limitations: await readFile(join(process.cwd(), 'docs', 'alpha-limitations.md'), 'utf8'),
+  limitations: await readFile(join(process.cwd(), 'docs', rootPackage.version === '0.1.0-beta.1' ? 'beta.md' : 'alpha-limitations.md'), 'utf8'),
 });
 
 console.log(`Release tag ${tag} matches npm and Cargo version ${rootPackage.version}.`);

@@ -1,11 +1,12 @@
 // One workload per process. Keep reference arithmetic outside the ndarx pipeline.
 import assert from 'node:assert/strict';
 import * as np from 'ndarx';
+import { conditionColumns } from '../../examples/condition-columns.mjs';
 import { generateRequest } from '../../examples/batch-preprocessing/contract.mjs';
 import { readTelemetry, referenceStatistics } from '../../examples/preview-consumer/analyze.mjs';
 
 const [, , workload, layout, path, expectedTier] = process.argv;
-assert.ok(['batch', 'csv'].includes(workload) && ['direct', 'fast', 'translated'].includes(layout));
+assert.ok(['batch', 'csv'].includes(workload) && ['direct', 'fast', 'translated', 'conditioned'].includes(layout));
 if (expectedTier) assert.equal(np.tier, expectedTier);
 const batch = workload === 'batch';
 const rows = 1_000_000;
@@ -37,8 +38,13 @@ function export32(array, count = 8) {
   assert.equal(output.length, count);
   return output;
 }
-const origin = layout === 'translated' ? data.slice(0, 8) : new Float32Array(8);
-for (let i = 0; i < data.length; i++) data[i] -= origin[i % 8];
+const origins = layout === 'translated' ? data.slice(0, 8) : new Float64Array(8);
+const units = new Float64Array(8).fill(1);
+if (layout === 'conditioned') {
+  conditionColumns(data, 8, j => new RangeError('constant column ' + j), { units, origins });
+} else {
+  for (let i = 0; i < data.length; i++) data[i] -= origins[i % 8];
+}
 const x = f32(np.fromFloat32Array(data, [rows, 8]));
 const axis = layout === 'direct' ? 0 : 1;
 const lines = axis ? f32(x.T.copy()) : x;
@@ -46,14 +52,16 @@ const centers = f32(np.mean(lines, { axis }));
 const scales = f32(np.std(lines, { axis }));
 const means = export32(centers), deviations = export32(scales);
 for (let j = 0; j < 8; j++) {
-  check('centerInScaleUnits', (means[j] - (reference.means[j] - origin[j])) / reference.deviations[j], 0, 1e-5);
-  check('scale', deviations[j], reference.deviations[j], 0);
+  const residual = (origins[j] * units[j] - reference.anchors[j]) + means[j] * units[j];
+  check('centerInScaleUnits', (residual - reference.residualMeans[j]) / reference.deviations[j], 0, 1e-5);
+  check('scale', deviations[j] * units[j], reference.deviations[j], 0);
 }
 const z = f32(np.divide(f32(np.subtract(x, centers)), scales));
 const samples = export32(z, rows * 8);
 for (let i = 0; i < samples.length; i++) {
   const j = i % 8;
-  check('standardized', samples[i], (Math.fround(source.values[i]) - reference.means[j]) / reference.deviations[j]);
+  const centered = (Math.fround(source.values[i]) - reference.anchors[j]) - reference.residualMeans[j];
+  check('standardized', samples[i], centered / reference.deviations[j]);
 }
 if (batch) {
   const weights = f32(np.fromFloat32Array(new Float32Array(source.weights), [8, 8]));
@@ -79,5 +87,5 @@ if (batch) {
   for (let i = 0; i < 64; i++) check('correlation', actual[i], reference.correlation[i]);
 }
 console.log(JSON.stringify({ workload, layout, node: process.version, tier: np.tier, flavor: np.wasmTierFlavor,
-  maxInputRounding, lastMean: means[7] + origin[7], errors, failures, peakKiB: process.resourceUsage().maxRSS }));
+  maxInputRounding, lastMean: (means[7] + origins[7]) * units[7], errors, failures, peakKiB: process.resourceUsage().maxRSS }));
 if (failures) process.exitCode = 1;

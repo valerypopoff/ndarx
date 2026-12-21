@@ -23,6 +23,7 @@ import {
 } from './comparison-lifecycle.mjs';
 import { buildWilliamsSchedule, summarizeComparisonRounds } from './comparison-schema.mjs';
 import { captureBenchmarkThreadEnvironment } from './environment.mjs';
+import { median } from './regression-policy.mjs';
 import { createLocalDiagnosticOutput } from './local-diagnostic-runtime.mjs';
 import { readCheckoutGitState, readRetainedReleaseProvenance } from '../scripts/artifact-provenance.mjs';
 import {
@@ -54,9 +55,13 @@ const THIS_FILE = fileURLToPath(import.meta.url);
 const WORKFLOW_WORKER_URL = new URL('./workflow-worker.mjs', import.meta.url);
 const RUNNER_FILES = Object.freeze([
   THIS_FILE,
+  fileURLToPath(new URL('./regression-policy.mjs', import.meta.url)),
   fileURLToPath(new URL('./workflow-adapters.mjs', import.meta.url)),
+  fileURLToPath(new URL('./pyodide-runtime.mjs', import.meta.url)),
+  fileURLToPath(new URL('./pyodide-workflow.py', import.meta.url)),
   fileURLToPath(new URL('./workflow-cases.mjs', import.meta.url)),
   fileURLToPath(new URL('../examples/preprocess-contract.mjs', import.meta.url)),
+  fileURLToPath(new URL('../examples/condition-columns.mjs', import.meta.url)),
   fileURLToPath(WORKFLOW_WORKER_URL),
   fileURLToPath(new URL('./local-diagnostic-runtime.mjs', import.meta.url)),
   fileURLToPath(new URL('../scripts/artifact-provenance.mjs', import.meta.url)),
@@ -220,7 +225,8 @@ performance floor nor alpha-candidate evidence.
 Options:
   --profile <smoke|full>        Case selection (default: smoke).
   --case <id>                   Select one bounded case; repeat to select more.
-  --implementation <id>         ndarx-stable, numpy-ts, or typedarray; repeat to select.
+  --implementation <id>         ndarx-stable, numpy-ts, typedarray, or pyodide-numpy.
+                                Repeat to select. Pyodide needs bench:install:pyodide first.
   --processes <n>               Fresh processes per peer/case, at least 3 (default: 3).
   --rounds <n>                  Complete Williams-order rounds (default: 6).
   --warmups <n>                 Unmeasured warmed runs per peer (default: 1).
@@ -339,7 +345,7 @@ export function runOwnedWorkflowWorker(implementationId, benchmarkCase, samples,
   });
 }
 
-function scenarioRunner(adapter, benchmarkCase, fixture, retained, local = null) {
+export function scenarioRunner(adapter, benchmarkCase, fixture, retained, local = null) {
   if (benchmarkCase.kind === 'workflow' && benchmarkCase.scenario === 'owned-worker') {
     return () => runOwnedWorkflowWorker(adapter.id, benchmarkCase, fixture.inputs.samples, {
       retained, local, expectedPeer: portablePeerProvenance(adapter),
@@ -378,6 +384,15 @@ function unsupportedResult(adapter, benchmarkCase) {
 }
 
 async function runWarmWorker(request) {
+  const runners = new Map();
+  try {
+    return await measureWarmWorker(request, runners);
+  } finally {
+    for (const { run } of runners.values()) run.dispose?.();
+  }
+}
+
+async function measureWarmWorker(request, runners) {
   assert(typeof globalThis.gc === 'function', 'workflow diagnostic worker requires node --expose-gc');
   const retained = retainedContext(request);
   const local = await readLocalWorkflowContext(request);
@@ -391,7 +406,6 @@ async function runWarmWorker(request) {
   assert(request.rounds % schedule.length === 0, 'worker request has incomplete Williams cycles');
   let sink = null;
   const lifecycle = createComparisonLifecycle({ clearSink: () => { sink = null; } });
-  const runners = new Map();
   const validation = new Map();
   for (const adapter of supported) {
     const fixture = createWorkflowFixture(benchmarkCase);
@@ -399,9 +413,9 @@ async function runWarmWorker(request) {
       packageRoot: retained.packageRoot, releaseProvenance: retained.releaseProvenance,
       expectedReleaseSha256: retained.expectedReleaseSha256,
     }, local);
+    runners.set(adapter.id, { fixture, run });
     sink = await run();
     validation.set(adapter.id, verifyWorkflowOutput(fixture, sink, `${benchmarkCase.id}/${adapter.id} setup`));
-    runners.set(adapter.id, { fixture, run });
   }
   const records = new Map(supported.map((adapter) => [adapter.id, {
     implementation: adapter.id,
@@ -461,8 +475,14 @@ async function runColdWorker(request) {
   const retained = retainedContext(request);
   const local = await readLocalWorkflowContext(request);
   const benchmarkCase = selectWorkflowCases({ caseIds: [request.caseId], profile: 'full' })[0];
+  // Cold children load only one implementation. Warm processes deliberately
+  // share all peers, so their RSS cannot be attributed to individual libraries.
+  const rssBeforeAdapterBytes = process.memoryUsage.rss();
+  const loadStarted = performance.now();
   const [adapter] = await createWorkflowAdapters({ include: [request.implementation],
     packageRoot: retained?.packageRoot ?? local?.localPackageRoot, verifyInstalledSource: !retained });
+  const adapterLoadMs = performance.now() - loadStarted;
+  const rssAfterAdapterBytes = process.memoryUsage.rss();
   const unsupported = unsupportedResult(adapter, benchmarkCase);
   if (unsupported) {
     if (local) await readLocalWorkflowContext(local);
@@ -480,9 +500,14 @@ async function runColdWorker(request) {
     packageRoot: retained.packageRoot, releaseProvenance: retained.releaseProvenance,
     expectedReleaseSha256: retained.expectedReleaseSha256,
   }, local);
-  const started = performance.now();
-  const output = await run();
-  const elapsedMs = performance.now() - started;
+  let output, elapsedMs;
+  try {
+    const started = performance.now();
+    output = await run();
+    elapsedMs = performance.now() - started;
+  } finally {
+    run.dispose?.();
+  }
   const correctness = verifyWorkflowOutput(fixture, output, `${benchmarkCase.id}/${adapter.id} cold first task`);
   if (local) await readLocalWorkflowContext(local);
   return {
@@ -491,6 +516,9 @@ async function runColdWorker(request) {
     caseId: benchmarkCase.id,
     implementation: adapter.id,
     status: 'pass',
+    adapterLoadMs,
+    rssBeforeAdapterBytes,
+    rssAfterAdapterBytes,
     taskElapsedMs: elapsedMs,
     correctness,
     peer: portablePeerProvenance(adapter),
@@ -529,17 +557,50 @@ export function invokeWorkflowDiagnosticWorker(request, {
   }
 }
 
-function summarizeRecords(records) {
+// Use call latencies here. The pooled throughput summary below answers a
+// different question and can hide both outliers and process-to-process drift.
+function latencySpread(samples) {
+  const medianMs = median(samples);
+  const madPercent = median(samples.map(ms => Math.abs(ms - medianMs))) / medianMs * 100;
+  const rangePercent = (Math.max(...samples) - Math.min(...samples)) / medianMs * 100;
+  assert(Number.isFinite(madPercent) && Number.isFinite(rangePercent), 'invalid warm latency spread');
+  return { medianMs, madPercent, rangePercent, withinLimits: madPercent <= 5 && rangePercent <= 10 };
+}
+
+export function summarizeWarmStability(record, { processes, rounds }) {
+  assert(Number.isSafeInteger(processes) && processes >= 3 && processes <= 32
+    && Number.isSafeInteger(rounds) && rounds >= 1 && rounds <= 240
+    && record?.status === 'pass' && Array.isArray(record.processes) && record.processes.length === processes
+    && Array.isArray(record.rounds) && record.rounds.length === processes * rounds,
+  'incomplete warm process or round set');
+  // The collector emits a complete block per launch. Check its index as
+  // well as the PID because the OS can reuse PIDs between launches.
+  const perProcess = Array.from(record.processes, (process, index) => {
+    assert(process?.processIndex === index && Number.isSafeInteger(process.pid) && process.pid > 0,
+      'invalid warm process identity');
+    const samples = Array.from({ length: rounds }, (_, offset) => {
+      const sample = record.rounds[index * rounds + offset];
+      assert(sample?.round === offset + 1 && sample.processPid === process.pid
+        && sample.processIndex === index && Number.isFinite(sample.millisecondsPerCall)
+        && sample.millisecondsPerCall > 0, 'invalid warm round identity or latency');
+      return sample.millisecondsPerCall;
+    });
+    return { processIndex: index, pid: process.pid, ...latencySpread(samples) };
+  });
+  const acrossProcesses = latencySpread(perProcess.map(p => p.medianMs));
+  const status = rounds < 3 ? 'insufficient'
+    : acrossProcesses.withinLimits && perProcess.every(p => p.withinLimits) ? 'stable' : 'noisy';
+  return { status, perProcess, acrossProcesses };
+}
+
+function summarizeRecords(records, options) {
   return records.map((record) => {
     if (record.status !== 'pass') return record;
-    const roundHz = record.rounds.flatMap((round) => (
-      Number.isFinite(round.millisecondsPerCall) && round.millisecondsPerCall > 0
-        ? [1_000 / round.millisecondsPerCall]
-        : []
-    ));
-    assert(roundHz.length === record.rounds.length, `${record.implementation} has invalid raw warm timing`);
+    const warmStability = summarizeWarmStability(record, options);
+    const roundHz = record.rounds.map(round => 1_000 / round.millisecondsPerCall);
     return {
       ...record,
+      warmStability,
       warmSummary: {
         ...summarizeComparisonRounds(roundHz),
         sampleCount: roundHz.length,
@@ -568,6 +629,7 @@ function mergeWarmProcesses(warmProcesses, implementations) {
     const flattened = row.processes.flatMap((process) => process.rounds.map((round) => ({
       ...round,
       processPid: process.pid,
+      processIndex: process.processIndex,
       processWallMs: process.processWallMs,
     })));
     return {
@@ -639,10 +701,14 @@ export function createWorkflowDiagnosticReport(options, caseReports, metadata = 
     generatedAt: new Date().toISOString(),
     methodology: {
       processesPerPeerCase: options.processes,
+      roundsPerProcess: options.rounds,
       warmupRuns: options.warmups,
       targetBatchMilliseconds: options.targetMs,
       counterbalance: 'Williams order within each fresh-process warm diagnostic',
       coldMeasurement: 'fresh Node process wall time plus first task; separate from warmed task timings',
+      adapterMeasurement: 'fresh single-peer load including provenance checks, before fixtures, with RSS sampled at both endpoints',
+      operationMeasurement: 'prepared inputs in the case dtype and owned JS output, except roundtrip which also imports on each call',
+      workflowMeasurement: 'import samples and weights, standardize, project and export requested JS results on every call',
       workerMeasurement: 'owned Worker creation, typed-array clone, task, message, and termination in every call',
       gcPolicy: COMPARISON_NODE_GC_POLICY,
       rssPolicy: COMPARISON_RSS_OBSERVATION_POLICY,
@@ -650,6 +716,7 @@ export function createWorkflowDiagnosticReport(options, caseReports, metadata = 
       caveats: [
         'Raw durations are local diagnostics, not a protected scorecard or release claim.',
         'RSS is sampled before/after batches and after finalizer draining; it is not a true process peak.',
+        'Warm processes share all peers. Only cold adapter RSS samples isolate a single implementation.',
         'Event-loop delay and stage attribution require separate instrumentation runs and are intentionally absent here.',
         ...(metadata.localInstalledSource ? ['Local installed cold/owned-worker wall times include source identity checks; not retained-mode startup timing.'] : []),
       ],
@@ -666,6 +733,7 @@ export function createWorkflowDiagnosticReport(options, caseReports, metadata = 
 
 export async function collectWorkflowDiagnostic(options, {
   invokeWorker = invokeWorkflowDiagnosticWorker,
+  onCaseComplete,
 } = {}) {
   const retained = retainedContext(options);
   const local = await readLocalWorkflowContext(options);
@@ -695,7 +763,7 @@ export async function collectWorkflowDiagnostic(options, {
     const peers = validatePeerProvenance(warmProcesses, cold, options.implementations,
       retained?.expectedReleaseSha256 ?? null);
     const merged = mergeWarmProcesses(warmProcesses, options.implementations);
-    const results = summarizeRecords(merged).map((row) => ({
+    const results = summarizeRecords(merged, options).map((row) => ({
       ...row,
       cold: cold.get(row.implementation) ?? [],
     }));
@@ -708,6 +776,7 @@ export async function collectWorkflowDiagnostic(options, {
       peers,
       results,
     });
+    onCaseComplete?.(caseReports.at(-1), caseReports.length, selectedCases.length);
   }
   if (local) await readLocalWorkflowContext(local);
   return caseReports;
@@ -758,7 +827,13 @@ async function main() {
     console.log(JSON.stringify(await executeWorkflowDiagnosticWorker(options.workerRequest)));
     return;
   }
-  const report = await runWorkflowDiagnostic(options);
+  const report = await runWorkflowDiagnostic(options, {
+    onCaseComplete({ id, results }, count, total) {
+      const times = results.map(row => `${row.implementation} ${row.warmSummary
+        ? (row.warmSummary.medianNs / 1e6).toPrecision(4) + ' ms ' + row.warmStability.status : row.status}`);
+      console.error(`[${count}/${total}] ${id} (warm)  ${times.join('  ')}`);
+    },
+  });
   console.log(`workflow diagnostic wrote ${report.cases.length} case(s) to ${options.output}`);
 }
 

@@ -24,7 +24,53 @@ import {
   parseWorkflowDiagnosticArgs,
   runOwnedWorkflowWorker,
   runWorkflowDiagnostic,
+  summarizeWarmStability,
 } from './workflow-diagnostics.mjs';
+
+function warmRecord(...groups) {
+  return {
+    status: 'pass',
+    processes: groups.map((_, processIndex) => ({ processIndex, pid: 10 + processIndex })),
+    rounds: groups.flatMap((values, processIndex) => values.map((millisecondsPerCall, i) => ({
+      processIndex, processPid: 10 + processIndex, round: i + 1, millisecondsPerCall,
+    }))),
+  };
+}
+
+test('warm stability checks latency within launches and across their medians independently', () => {
+  const options = { processes: 3, rounds: 4 };
+  const flat = [100, 100, 100, 100];
+  const boundary = warmRecord(flat, [95, 95, 105, 105], flat);
+  const summary = summarizeWarmStability(boundary, options);
+  assert.equal(summary.status, 'stable');
+  assert.deepEqual(summary.perProcess[1], {
+    processIndex: 1, pid: 11, medianMs: 100, madPercent: 5, rangePercent: 10, withinLimits: true,
+  });
+  const spike = summarizeWarmStability(warmRecord(flat, flat, [100, 100, 100, 111]), options);
+  assert.equal(spike.status, 'noisy');
+  assert.equal(spike.acrossProcesses.withinLimits, true);
+  assert.equal(spike.perProcess[2].madPercent, 0);
+  const drift = summarizeWarmStability(warmRecord(flat, flat, flat.map(() => 112)), options);
+  assert.equal(drift.status, 'noisy');
+  assert.ok(drift.perProcess.every(p => p.withinLimits));
+  assert.equal(drift.acrossProcesses.rangePercent, 12);
+  assert.equal(summarizeWarmStability(warmRecord([1], [1], [1]), { ...options, rounds: 1 }).status,
+    'insufficient');
+});
+
+test('warm stability rejects missing, duplicated, misattributed and invalid observations', () => {
+  const group = [1, 1, 1];
+  for (const corrupt of [
+    r => r.processes.pop(), r => r.rounds.pop(), r => { r.status = 'unsupported'; },
+    r => { r.processes[0].processIndex = 2; }, r => { r.rounds[2].round = 1; },
+    r => { r.rounds[2].processPid = 11; }, r => { r.rounds[2].processIndex = 1; },
+    ...[0, -1, NaN, Infinity, null, '1'].map(value => r => { r.rounds[2].millisecondsPerCall = value; }),
+  ]) {
+    const record = warmRecord(group, group, group);
+    corrupt(record);
+    assert.throws(() => summarizeWarmStability(record, { processes: 3, rounds: 3 }), /warm/);
+  }
+});
 
 test('preprocessing oracle distinguishes constants and adjacent Float64 observations', () => {
   const rows = 100_000;
@@ -57,6 +103,13 @@ test('workflow diagnostic keeps the peer set counterbalanced and requires a fres
   assert.throws(() => parseWorkflowDiagnosticArgs([
     '--output', 'report.json', '--release-provenance', 'receipt.json',
   ]), /must be supplied together/);
+});
+
+test('the three numerical peers share a complete six-round schedule', () => {
+  const implementations = ['ndarx-stable', 'numpy-ts', 'pyodide-numpy'];
+  const args = ['--output', 'fresh.json', ...implementations.flatMap(id => ['--implementation', id])];
+  assert.deepEqual(parseWorkflowDiagnosticArgs(args).implementations, implementations);
+  assert.throws(() => parseWorkflowDiagnosticArgs([...args, '--rounds', '3']), /Williams cycles of 6/);
 });
 
 test('workflow diagnostic rejects ambiguous source and internal-worker arguments', () => {
@@ -120,6 +173,8 @@ test('local source snapshot is propagated to every child and detects changes bef
     assert.equal(published.candidateArchiveReference, null);
     assert.equal(published.claimEligibility.eligible, false);
     assert.deepEqual(published.localInstalledSource, local.expectedLocalSource);
+    assert.equal(published.methodology.roundsPerProcess, options.rounds);
+    assert.equal(published.cases[0].results[0].warmStability.status, 'stable');
     await assert.rejects(collectWorkflowDiagnostic(options, { invokeWorker: request => {
       const result = invokeWorker(request);
       if (request.mode === 'cold' && request.processIndex === 2) writeFileSync(join(root, binary), 'changed-native');
@@ -181,6 +236,8 @@ test('retained workflow propagates and binds the installed package receipt acros
     assert.equal(report.candidateArchiveReference.manifestSha256, digest);
     assert.equal(report.candidateArchiveReference.releaseProvenanceSha256, receiptSha);
     assert.equal(report.reportOnly, true);
+    // Reused mock PIDs still correspond to three distinct process launches.
+    assert.equal(report.cases[0].results[0].warmStability.perProcess.length, 3);
     assert.equal(report.claimEligibility.eligible, false);
     assert.ok(!report.claimEligibility.reasons.includes('not-retained-package-evidence'));
     await assert.rejects(collectWorkflowDiagnostic(options, { invokeWorker: (request) => ({
@@ -207,6 +264,39 @@ test('workflow diagnostic fixtures fail closed for unsupported dtype, wrong valu
   assert.throws(() => createWorkflowFixture({ ...benchmarkCase, dtype: 'float32' }), /only supports float64/);
 });
 
+test('Float32 cases require an owned output of the requested precision', () => {
+  const [single] = selectWorkflowCases({ caseIds: ['roundtrip-100k-f32'] });
+  const fixture = createWorkflowFixture(structuredClone(single));
+  assert.throws(() => createWorkflowFixture({ ...single, size: 1 }), /registered float32/);
+  const { source } = fixture.inputs;
+  assert.ok(source instanceof Float32Array);
+  assert.throws(() => verifyWorkflowOutput(fixture, source), /owned Float32Array/);
+  assert.throws(() => verifyWorkflowOutput(fixture, Float64Array.from(source)), /owned Float32Array/);
+  verifyWorkflowOutput(fixture, source.slice());
+  const wrong = source.slice();
+  wrong[0] += 1;
+  assert.throws(() => verifyWorkflowOutput(fixture, wrong), /expected/);
+  assert.ok(selectWorkflowCases({ profile: 'full' }).every(c => c.dtype === 'float64'));
+});
+
+test('round trips reject borrowed results and respect bounded typed-array spans', async () => {
+  const [benchmarkCase] = selectWorkflowCases({ caseIds: ['roundtrip-100k'] });
+  const fixture = createWorkflowFixture(benchmarkCase);
+  const { source } = fixture.inputs;
+  assert.throws(() => verifyWorkflowOutput(fixture, source.subarray()), /owned Float64Array/);
+  const padded = new Float64Array(source.length + 2).fill(NaN);
+  padded.set(source, 1);
+  fixture.inputs.source = padded.subarray(1, -1);
+  assert.throws(() => verifyWorkflowOutput(fixture, padded.slice().subarray(1, -1)), /owned Float64Array/);
+  for (const adapter of await createWorkflowAdapters({ include: ['numpy-ts', 'typedarray'] })) {
+    const run = adapter.createRunner(fixture);
+    const first = run();
+    verifyWorkflowOutput(fixture, first, adapter.id);
+    first.fill(NaN);
+    verifyWorkflowOutput(fixture, run(), adapter.id);
+  }
+});
+
 test('workflow diagnostic shares the documented worker recipe fixture exactly', () => {
   assert.deepEqual(createPreprocessSamples(17), createDemoSamples(17));
 });
@@ -220,14 +310,70 @@ test('full-output and summary batch cases match all three independent adapters',
     import {selectWorkflowCases,createWorkflowFixture,verifyWorkflowOutput} from ${JSON.stringify(new URL('./workflow-cases.mjs', import.meta.url).href)};
     const cases=selectWorkflowCases({profile:'full'}).filter(value=>value.task==='batch-projection');
     assert.equal(cases.length,4);
-    for(const adapter of await createWorkflowAdapters()) for(const benchmarkCase of cases) {
-      const fixture=createWorkflowFixture(benchmarkCase);
-      assert.equal(fixture.expected.values.length,benchmarkCase.outputMode==='full'?benchmarkCase.rows*2:8);
-      assert.equal(adapter.supports(benchmarkCase),null);
-      verifyWorkflowOutput(fixture,adapter.createRunner(fixture)(),adapter.id+'/'+benchmarkCase.id);
+    const single=selectWorkflowCases({caseIds:['roundtrip-100k-f32','add-100k-f32','sum-1m-f32',
+      'matmul-256-f32','batch-full-inline-1k-f32']});
+    for(const adapter of await createWorkflowAdapters()) {
+      for(const benchmarkCase of cases) {
+        const fixture=createWorkflowFixture(benchmarkCase);
+        assert.equal(fixture.expected.values.length,benchmarkCase.outputMode==='full'?benchmarkCase.rows*2:8);
+        assert.equal(adapter.supports(benchmarkCase),null);
+        verifyWorkflowOutput(fixture,adapter.createRunner(fixture)(),adapter.id+'/'+benchmarkCase.id);
+      }
+      for(const benchmarkCase of single) {
+        if(adapter.id!=='ndarx-stable') {
+          assert.match(adapter.supports(benchmarkCase),/Float64/);
+          continue;
+        }
+        const fixture=createWorkflowFixture(benchmarkCase);
+        assert.equal(adapter.supports(benchmarkCase),null);
+        verifyWorkflowOutput(fixture,adapter.createRunner(fixture)(),benchmarkCase.id);
+      }
     }
   `], { encoding: 'utf8', timeout: 30_000, windowsHide: true });
   assert.equal(result.error, undefined); assert.equal(result.status, 0, result.stderr);
+});
+
+test('conditioned cases preserve inputs, recover after rejection and export only requested values', () => {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import {createWorkflowAdapters} from ${JSON.stringify(new URL('./workflow-adapters.mjs', import.meta.url).href)};
+    import {CONDITIONED_WORKFLOW_CASES,selectWorkflowCases,createWorkflowFixture,verifyWorkflowOutput}
+      from ${JSON.stringify(new URL('./workflow-cases.mjs', import.meta.url).href)};
+    assert.equal(CONDITIONED_WORKFLOW_CASES.length,6);
+    assert.ok(selectWorkflowCases({profile:'full'}).every(item => !item.conditioned));
+    for (const adapter of await createWorkflowAdapters()) {
+      const ops = adapter.projectionOps;
+      const imports = [], exports = [];
+      const instrumented = !ops ? adapter : { ...adapter, projectionOps: {
+        ...ops,
+        load(input,shape) { imports.push(input.byteLength); return ops.load(input,shape); },
+        export(handle) { const values = ops.export(handle); exports.push(values.byteLength); return values; },
+      }};
+      for (const item of CONDITIONED_WORKFLOW_CASES.filter(c => c.scenario === 'inline')) {
+        const f = createWorkflowFixture(item);
+        const run = instrumented.createRunner(f);
+        const original = f.inputs.samples.slice();
+        f.inputs.samples.fill(1e16);
+        assert.throws(run,/constant column/);
+        f.inputs.samples.set(original);
+        f.inputs.samples[0] = NaN;
+        assert.throws(run,/NaN/);
+        f.inputs.samples.set(original);
+        for (let i = 0; i < 2; i++) {
+          const output = run();
+          verifyWorkflowOutput(f,output);
+          if (ops) {
+            assert.deepEqual(imports.splice(0),[original.byteLength,128]);
+            assert.deepEqual(exports.splice(0),item.outputMode === 'full' ? [16000]
+              : item.outputMode === 'summary' ? [16,16,16,16] : [64,16]);
+          }
+          output.fill(NaN);
+        }
+      }
+    }
+  `], { encoding: 'utf8', timeout: 30_000, windowsHide: true });
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test('retained adapter resolves only installed stable entry and colocated native bytes', async () => {

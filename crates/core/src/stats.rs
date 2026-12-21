@@ -2,7 +2,7 @@
 //
 // Implements NumPy-compatible statistical operations.
 
-use crate::accumulation::{axis_base, fast_axis, logical_offset, sum};
+use crate::accumulation::{axis_base, logical_offset, squared_deviations};
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
@@ -12,10 +12,339 @@ use crate::shape::{
     try_vec_with_capacity,
 };
 
+// One scan for valid count and exponent, then pairwise centered moments.
+// Rescale by an exact power of two before subtracting the origin. This
+// preserves adjacent high-offset values and opposite signs near f64::MAX.
+fn nan_spread_line(len: usize, ddof: usize, std: bool, read: impl Fn(usize) -> f64) -> f64 {
+    let mut n = 0usize;
+    let mut first = 0.0;
+    let mut peak = 0.0_f64;
+    for i in 0..len {
+        let x = read(i);
+        if x.is_nan() {
+            continue;
+        }
+        if !x.is_finite() {
+            return f64::NAN;
+        }
+        if n == 0 {
+            first = x;
+        }
+        n += 1;
+        peak = peak.max(x.abs());
+    }
+    if n <= ddof {
+        return f64::NAN;
+    }
+    let scale = f64::from_bits(peak.max(f64::MIN_POSITIVE).to_bits() & (0x7ff_u64 << 52));
+    let inv = scale.recip();
+    let origin = first * inv;
+    let mean = crate::accumulation::sum(len, true, |i| {
+        let x = read(i);
+        if x.is_nan() {
+            0.0
+        } else {
+            x * inv - origin
+        }
+    }) / n as f64;
+    let moment = crate::accumulation::sum(len, true, |i| {
+        let x = read(i);
+        if x.is_nan() {
+            return 0.0;
+        }
+        let d = (x * inv - origin) - mean;
+        d * d
+    }) / (n - ddof) as f64;
+    if std {
+        moment.sqrt() * scale
+    } else {
+        (moment * scale) * scale
+    }
+}
+
+/// Missing values contribute zero at their original tree positions.
+/// Binary rescaling is only needed when the translated squares overflow
+/// or individual squares might underflow. Replay those lines independently.
+fn finish_spread(rows: usize, n: usize, squares: f64, read: impl Fn(usize) -> f64) -> f64 {
+    if n == 0 {
+        return f64::NAN;
+    }
+    if squares.is_finite() && squares >= n as f64 * f64::MIN_POSITIVE {
+        (squares / n as f64).sqrt()
+    } else {
+        nan_spread_line(rows, 0, true, read)
+    }
+}
+
+// Reduce adjacent channels together. Reuse the same tree as the shaped
+// reductions, and never allocate a mask or a widened copy of the frame.
+fn spread_tile<const N: usize, T: Copy + Into<f64>>(data: &[T], out: &mut Vec<f64>) {
+    use crate::accumulation::sum_column_values;
+    let rows = data.as_chunks::<N>().0;
+    let mut counts = [0usize; N];
+    let origins: [f64; N] = std::array::from_fn(|j| {
+        rows.iter()
+            .map(|row| row[j].into())
+            .find(|v| !v.is_nan())
+            .unwrap_or(0.)
+    });
+    for row in rows {
+        for j in 0..N {
+            counts[j] += (!row[j].into().is_nan()) as usize;
+        }
+    }
+    let mut means: [f64; N] =
+        sum_column_values(data, |x, j| if x.is_nan() { 0. } else { x - origins[j] });
+    for j in 0..N {
+        means[j] /= counts[j] as f64;
+    }
+    let squares: [f64; N] = sum_column_values(data, |x, j| {
+        let d = (x - origins[j]) - means[j];
+        if x.is_nan() {
+            0.
+        } else {
+            d * d
+        }
+    });
+    for j in 0..N {
+        out.push(finish_spread(rows.len(), counts[j], squares[j], |i| {
+            rows[i][j].into()
+        }));
+    }
+    out.push((data.len() - counts.iter().sum::<usize>()) as f64);
+}
+
+/// Raw row-major channels. The final entry carries the total number of
+/// missing samples, so the caller never needs a full boolean mask.
+pub fn channel_spread<T: Copy + Into<f64>>(data: &[T], width: usize) -> NdarxResult<Vec<f64>> {
+    if data.is_empty() || width == 0 || !data.len().is_multiple_of(width) {
+        return Err(NdarxError::ValueError(
+            "expected complete sensor rows".into(),
+        ));
+    }
+    let rows = data.len() / width;
+    checked_nbytes(&[width + 1], 8, "sensor spread")?;
+    let mut out = try_vec_with_capacity::<f64>(width + 1, "sensor spread")?;
+    if width == 8 && rows >= 128 {
+        spread_tile::<8, T>(data, &mut out);
+        return Ok(out);
+    }
+    let mut missing = 0;
+    for col in 0..width {
+        let read = |i: usize| data[i * width + col].into();
+        let Some(origin) = (0..rows).map(read).find(|x| !x.is_nan()) else {
+            missing += rows;
+            out.push(f64::NAN);
+            continue;
+        };
+        let mut absent = 0;
+        // Translate before summing to preserve fluctuations at a large
+        // baseline. Missing positions remain zero in the pairwise tree.
+        let sum = crate::accumulation::sum(rows, true, |i| {
+            let x = read(i);
+            absent += x.is_nan() as usize;
+            if x.is_nan() {
+                0.
+            } else {
+                x - origin
+            }
+        });
+        missing += absent;
+        let count = (rows - absent) as f64;
+        let mean = sum / count;
+        let squares = crate::accumulation::sum(rows, true, |i| {
+            let x = read(i);
+            let d = (x - origin) - mean;
+            if x.is_nan() {
+                0.
+            } else {
+                d * d
+            }
+        });
+        out.push(finish_spread(rows, rows - absent, squares, read));
+    }
+    out.push(missing as f64);
+    Ok(out)
+}
+
+fn floating_reader<'a>(a: &NdArray, bytes: &'a [u8]) -> NdarxResult<impl Fn(usize) -> f64 + 'a> {
+    let dtype = a.dtype();
+    if !matches!(dtype, DType::Float32 | DType::Float64) {
+        return Err(NdarxError::ValueError(
+            "expected floating-point input".into(),
+        ));
+    }
+    Ok(move |at| match dtype {
+        DType::Float32 => f64::from(crate::float32::read(bytes, at)),
+        _ => bytemuck::pod_read_unaligned(&bytes[at..at + 8]),
+    })
+}
+
+#[derive(Clone, Copy)]
+enum Statistic {
+    Spread { ddof: usize, std: bool },
+    Magnitude { rms: bool },
+}
+
+impl Statistic {
+    fn line(self, len: usize, read: impl Fn(usize) -> f64) -> f64 {
+        match self {
+            Self::Spread { ddof, std } => nan_spread_line(len, ddof, std, read),
+            Self::Magnitude { rms } => magnitude_line(len, rms, read),
+        }
+    }
+}
+
+fn magnitude_line(len: usize, rms: bool, read: impl Fn(usize) -> f64) -> f64 {
+    if len == 0 {
+        return if rms { f64::NAN } else { 0.0 };
+    }
+    let sum = crate::accumulation::sum(len, true, |i| {
+        let x = read(i);
+        x * x
+    });
+    finish_magnitude(sum, len, rms, read)
+}
+
+fn finish_magnitude(sum: f64, len: usize, rms: bool, read: impl Fn(usize) -> f64) -> f64 {
+    let divisor = if rms { len as f64 } else { 1.0 };
+    // An ordinary sum needs no second input pass. Guard even a normal
+    // total if individual subnormal squares can materially affect it.
+    if sum.is_nan() || (sum.is_finite() && sum >= len as f64 * f64::MIN_POSITIVE) {
+        return (sum / divisor).sqrt();
+    }
+    let peak = (0..len).fold(0.0_f64, |p, i| p.max(read(i).abs()));
+    if peak == 0.0 || peak.is_infinite() {
+        return peak;
+    }
+    // Divide directly: the reciprocal of a subnormal peak may overflow.
+    let scaled = crate::accumulation::sum(len, true, |i| {
+        let x = read(i) / peak;
+        x * x
+    });
+    peak * (scaled / divisor).sqrt()
+}
+
+/// Euclidean norm or root mean square across all elements.
+pub fn magnitude_all(a: &NdArray, rms: bool) -> NdarxResult<f64> {
+    statistic_all(a, Statistic::Magnitude { rms })
+}
+
+/// Reduce independent vectors along one axis.
+pub fn magnitude_axis(a: &NdArray, axis: usize, keepdims: bool, rms: bool) -> NdarxResult<NdArray> {
+    // Read adjacent channels together. Each column retains the same pairwise
+    // order and rescales independently, including when just one overflows.
+    if axis == 0 && a.ndim() == 2 && a.shape()[0] > 0 && matches!(a.shape()[1], 2 | 3 | 4 | 8) {
+        let rows = a.shape()[0];
+        let width = a.shape()[1];
+        if let Some(result) = with_contiguous_typed_slice::<f64, _>(a, |data| {
+            use crate::accumulation::sum_columns;
+            let square = |x: f64, _: usize| x * x;
+            let mut sums = match width {
+                2 => sum_columns::<2>(data, square).to_vec(),
+                3 => sum_columns::<3>(data, square).to_vec(),
+                4 => sum_columns::<4>(data, square).to_vec(),
+                8 => sum_columns::<8>(data, square).to_vec(),
+                _ => unreachable!(),
+            };
+            for (j, sum) in sums.iter_mut().enumerate() {
+                *sum = finish_magnitude(*sum, rows, rms, |i| data[i * width + j]);
+            }
+            let shape = if keepdims {
+                vec![1, width]
+            } else {
+                vec![width]
+            };
+            NdArray::try_from_f64_contiguous_output(sums, shape)
+        }) {
+            return result;
+        }
+    }
+    statistic_axis(a, axis, keepdims, Statistic::Magnitude { rms })
+}
+
+/// Whole-array variance or standard deviation ignoring only NaNs.
+pub fn nan_spread_all(a: &NdArray, ddof: usize, std: bool) -> NdarxResult<f64> {
+    statistic_all(a, Statistic::Spread { ddof, std })
+}
+
+fn statistic_all(a: &NdArray, statistic: Statistic) -> NdarxResult<f64> {
+    let bytes = a.read_buffer();
+    let read = floating_reader(a, &bytes)?;
+    let dense = a.is_c_contiguous() || a.is_f_contiguous();
+    let result = statistic.line(a.size(), |i| {
+        read(if dense {
+            a.offset() + i * a.dtype().itemsize()
+        } else {
+            logical_offset(a, i)
+        })
+    });
+    Ok(if a.dtype() == DType::Float32 {
+        f64::from(result as f32)
+    } else {
+        result
+    })
+}
+
+/// Reduce each line independently without compacting or widening the input.
+pub fn nan_spread_axis(
+    a: &NdArray,
+    axis: usize,
+    ddof: usize,
+    keepdims: bool,
+    std: bool,
+) -> NdarxResult<NdArray> {
+    statistic_axis(a, axis, keepdims, Statistic::Spread { ddof, std })
+}
+
+fn statistic_axis(
+    a: &NdArray,
+    axis: usize,
+    keepdims: bool,
+    statistic: Statistic,
+) -> NdarxResult<NdArray> {
+    if axis >= a.ndim() {
+        return Err(NdarxError::AxisError {
+            axis,
+            ndim: a.ndim(),
+        });
+    }
+    let len = a.shape()[axis];
+    let mut shape = a.shape().to_vec();
+    if keepdims {
+        shape[axis] = 1;
+    } else {
+        shape.remove(axis);
+    }
+    let size = checked_shape_size(&shape, "floating statistic")?;
+    let capacity = checked_nbytes(&shape, a.dtype().itemsize(), "floating statistic")?;
+    let bytes = a.read_buffer();
+    let read = floating_reader(a, &bytes)?;
+    let mut out = try_vec_with_capacity(capacity, "floating statistic")?;
+    let stride = a.strides_bytes()[axis];
+    for i in 0..size {
+        let result = if len == 0 {
+            statistic.line(0, |_| unreachable!())
+        } else {
+            let base = axis_base(a, axis, i);
+            statistic.line(len, |j| {
+                read(base.wrapping_add_signed(stride.wrapping_mul(j as isize)))
+            })
+        };
+        if a.dtype() == DType::Float32 {
+            out.extend_from_slice(&(result as f32).to_ne_bytes());
+        } else {
+            out.extend_from_slice(&result.to_ne_bytes());
+        }
+    }
+    NdArray::try_from_contiguous_output(out, shape, a.dtype())
+}
+
 /// Compute variance of all elements.
 ///
 /// `ddof` is degrees of freedom correction (0 = population, 1 = sample).
-/// Matches NumPy: var = mean((x - mean(x))^2) with ddof correction.
+/// Compact floating-point inputs use translated deviations, which can
+/// differ from NumPy when the unshifted mean loses precision.
 pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
     let size = a.size();
     if size == 0 {
@@ -26,7 +355,7 @@ pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
     if a.dtype() == DType::Float32 {
         let buffer = a.read_buffer();
         let dense = a.is_c_contiguous() || a.is_f_contiguous();
-        return Ok(f64::from(crate::float32::variance(size, ddof, true, |i| {
+        return Ok(f64::from(crate::float32::variance(size, ddof, |i| {
             let at = if dense {
                 a.offset() + i * 4
             } else {
@@ -45,23 +374,18 @@ pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
     }
 
     if a.dtype() == DType::Float64 {
-        // Newly supported strided Float64 statistics must retain the stable
-        // two-pass calculation instead of Welford's high-offset rounding loss.
-        // F-dense spans reduce in physical order, matching the dense path.
-        let mut values = try_vec_with_capacity::<f64>(size, "strided variance normalization")?;
-        if a.is_f_contiguous() {
-            let buffer = a.read_buffer();
-            let end = a.offset() + a.nbytes();
-            for chunk in buffer[a.offset()..end].chunks_exact(8) {
-                let mut bytes = [0; 8];
-                bytes.copy_from_slice(chunk);
-                values.push(f64::from_ne_bytes(bytes));
-            }
-        } else {
-            values.resize(size, 0.);
-            a.copy_f64_into(bytemuck::cast_slice_mut(&mut values))?;
-        }
-        return Ok(variance_f64_slice(&values, ddof));
+        // Keep all passes on the same storage. Unaligned dense spans use
+        // physical order, other views use the logical order of copy_f64_into.
+        let buffer = a.read_buffer();
+        let dense = a.is_c_contiguous() || a.is_f_contiguous();
+        return Ok(variance_f64(size, ddof, |i| {
+            let at = if dense {
+                a.offset() + i * 8
+            } else {
+                logical_offset(a, i)
+            };
+            bytemuck::pod_read_unaligned(&buffer[at..at + 8])
+        }));
     }
 
     // Non-contiguous/general fallback: single-pass Welford.
@@ -93,7 +417,7 @@ fn var_all_welford(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
     Ok(m2 / (size - ddof) as f64)
 }
 
-/// Fast contiguous variance: two-pass (mean then sum-of-squares) on typed slices.
+/// Fast contiguous variance on typed slices.
 fn var_all_contiguous(a: &NdArray, ddof: usize) -> Option<f64> {
     let size = a.size();
     match a.dtype() {
@@ -114,19 +438,14 @@ fn var_all_contiguous(a: &NdArray, ddof: usize) -> Option<f64> {
 }
 
 fn variance_f64_slice(values: &[f64], ddof: usize) -> f64 {
-    variance_f64(values.len(), ddof, true, |i| values[i])
+    variance_f64(values.len(), ddof, |i| values[i])
 }
 
-fn variance_f64(count: usize, ddof: usize, pairwise: bool, value: impl Fn(usize) -> f64) -> f64 {
+fn variance_f64(count: usize, ddof: usize, value: impl Fn(usize) -> f64) -> f64 {
     if ddof >= count {
         return f64::NAN;
     }
-    let mean = sum(count, pairwise, &value) / count as f64;
-    let squared = sum(count, pairwise, |i| {
-        let difference = value(i) - mean;
-        difference * difference
-    });
-    squared / (count - ddof) as f64
+    squared_deviations(count, count as f64, value) / (count - ddof) as f64
 }
 
 #[cfg(test)]
@@ -137,11 +456,17 @@ mod global_view_variance_tests {
     use std::sync::Arc;
 
     #[test]
-    fn float64_high_offset_variance_uses_two_pass_dense_order_even_when_unaligned() {
+    fn float64_high_offset_variance_uses_translated_dense_order_even_when_unaligned() {
         let values = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6].map(|value| 1e12 + value);
         let owner = NdArray::from_f64_vec(&values, &[3, 2], DType::Float64).unwrap();
         let expected = var_all(&owner, 1).unwrap();
-        assert!((expected - 0.035002443194389346).abs() < 1e-15);
+        // Exact input offsets in units of 2^-13. Keep the fractional
+        // center even though it cannot be added back to 1e12 exactly.
+        let units = [819., 1638., 2458., 3277., 4096., 4915.];
+        let mean = units.iter().sum::<f64>() / 6.;
+        let reference =
+            units.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (5. * 8192. * 8192.);
+        assert!((expected - reference).abs() < 1e-15);
         assert_eq!(var_all(&owner.transpose(), 1).unwrap(), expected);
         let mut bytes = vec![0; 48 + 8];
         let offset = bytes.as_ptr().align_offset(8) + 1;
@@ -490,8 +815,8 @@ where
 
 fn cumsum_flat_contiguous(a: &NdArray) -> NdarxResult<Option<NdArray>> {
     match a.dtype() {
-        DType::Float64 => cumulative_flat_contiguous(a, 0.0f64, |x, y| x + y, "cumsum"),
-        DType::Float32 => cumulative_flat_contiguous(a, 0.0f32, |x, y| x + y, "cumsum"),
+        DType::Float64 => cumulative_flat_contiguous(a, -0.0f64, |x, y| x + y, "cumsum"),
+        DType::Float32 => cumulative_flat_contiguous(a, -0.0f32, |x, y| x + y, "cumsum"),
         DType::Int32 => cumulative_flat_contiguous(a, 0i32, i32::wrapping_add, "cumsum"),
         DType::Int64 => cumulative_flat_contiguous(a, 0i64, i64::wrapping_add, "cumsum"),
         _ => Ok(None),
@@ -510,8 +835,8 @@ fn cumprod_flat_contiguous(a: &NdArray) -> NdarxResult<Option<NdArray>> {
 
 fn cumsum_axis_contiguous(a: &NdArray, axis: usize) -> NdarxResult<Option<NdArray>> {
     match a.dtype() {
-        DType::Float64 => cumulative_axis_contiguous(a, axis, 0.0f64, |x, y| x + y, "cumsum"),
-        DType::Float32 => cumulative_axis_contiguous(a, axis, 0.0f32, |x, y| x + y, "cumsum"),
+        DType::Float64 => cumulative_axis_contiguous(a, axis, -0.0f64, |x, y| x + y, "cumsum"),
+        DType::Float32 => cumulative_axis_contiguous(a, axis, -0.0f32, |x, y| x + y, "cumsum"),
         DType::Int32 => cumulative_axis_contiguous(a, axis, 0i32, i32::wrapping_add, "cumsum"),
         DType::Int64 => cumulative_axis_contiguous(a, axis, 0i64, i64::wrapping_add, "cumsum"),
         _ => Ok(None),
@@ -659,10 +984,10 @@ pub fn cumsum_into(input: &NdArray, output: &NdArray, axis: Option<usize>) -> Nd
     validate_cumulative_axis(input, axis)?;
     match input.dtype() {
         DType::Float64 => {
-            cumulative_into_contiguous(input, output, axis, 0.0f64, |x, y| x + y, "cumsum out")
+            cumulative_into_contiguous(input, output, axis, -0.0f64, |x, y| x + y, "cumsum out")
         }
         DType::Float32 => {
-            cumulative_into_contiguous(input, output, axis, 0.0f32, |x, y| x + y, "cumsum out")
+            cumulative_into_contiguous(input, output, axis, -0.0f32, |x, y| x + y, "cumsum out")
         }
         DType::Int32 => {
             cumulative_into_contiguous(input, output, axis, 0i32, i32::wrapping_add, "cumsum out")
@@ -697,15 +1022,82 @@ pub fn cumprod_into(input: &NdArray, output: &NdArray, axis: Option<usize>) -> N
     }
 }
 
+// A representable standard deviation can have an unrepresentable variance.
+// Revisit only exceptional lines. Power-of-two division keeps adjacent large
+// inputs distinct and also works when the smallest input is subnormal.
+#[cold]
+fn scaled_std(a: &NdArray, line: Option<(usize, usize)>, ddof: usize) -> f64 {
+    let bytes = a.read_buffer();
+    let (count, base, stride) = match line {
+        Some((axis, i)) => (
+            a.shape()[axis],
+            axis_base(a, axis, i),
+            Some(a.strides_bytes()[axis]),
+        ),
+        None => (
+            a.size(),
+            a.offset(),
+            (a.is_c_contiguous() || a.is_f_contiguous()).then_some(a.dtype().itemsize() as isize),
+        ),
+    };
+    let read = |i: usize| {
+        let at = match stride {
+            Some(step) => base.wrapping_add_signed(step.wrapping_mul(i as isize)),
+            None => logical_offset(a, i),
+        };
+        if a.dtype() == DType::Float32 {
+            f64::from(crate::float32::read(&bytes, at))
+        } else {
+            bytemuck::pod_read_unaligned::<f64>(&bytes[at..at + 8])
+        }
+    };
+    let first = read(0);
+    let mut largest = 0.0_f64;
+    let mut constant = true;
+    for i in 0..count {
+        let x = read(i);
+        if !x.is_finite() {
+            return f64::NAN;
+        }
+        constant &= x == first;
+        largest = largest.max(x.abs());
+    }
+    if constant {
+        return 0.0;
+    }
+    let scale = f64::from_bits(largest.max(f64::MIN_POSITIVE).to_bits() & (0x7ff_u64 << 52));
+    let sum = squared_deviations(count, count as f64, |i| read(i) / scale);
+    scale * (sum / (count - ddof) as f64).sqrt()
+}
+
+fn finish_std(a: &NdArray, line: Option<(usize, usize)>, ddof: usize, v: f64) -> f64 {
+    let single = a.dtype() == DType::Float32;
+    let minimum = if single {
+        f64::from(f32::MIN_POSITIVE)
+    } else {
+        f64::MIN_POSITIVE
+    };
+    if (!v.is_finite() || v < minimum)
+        && matches!(a.dtype(), DType::Float32 | DType::Float64)
+        && ddof < line.map_or_else(|| a.size(), |(axis, _)| a.shape()[axis])
+    {
+        let result = scaled_std(a, line, ddof);
+        return if single {
+            f64::from(result as f32)
+        } else {
+            result
+        };
+    }
+    if single {
+        f64::from((v as f32).sqrt())
+    } else {
+        v.sqrt()
+    }
+}
+
 /// Compute standard deviation of all elements.
 pub fn std_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
-    var_all(a, ddof).map(|v| {
-        if a.dtype() == DType::Float32 {
-            f64::from((v as f32).sqrt())
-        } else {
-            v.sqrt()
-        }
-    })
+    Ok(finish_std(a, None, ddof, var_all(a, ddof)?))
 }
 
 /// Compute variance along an axis. Returns a new array.
@@ -744,7 +1136,7 @@ pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxR
         let stride = a.strides_bytes()[axis];
         for i in 0..count {
             let base = axis_base(a, axis, i) as isize;
-            let result = crate::float32::variance(axis_len, ddof, fast_axis(a, axis), |k| {
+            let result = crate::float32::variance(axis_len, ddof, |k| {
                 crate::float32::read(&buffer, (base + k as isize * stride) as usize)
             });
             output.extend_from_slice(&result.to_ne_bytes());
@@ -774,10 +1166,9 @@ pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxR
     if a.dtype() == DType::Float64 {
         let bytes = a.read_buffer();
         let stride = a.strides_bytes()[axis];
-        let pairwise = fast_axis(a, axis);
         for i in 0..out_size {
             let base = axis_base(a, axis, i) as isize;
-            out_data.push(variance_f64(axis_len, ddof, pairwise, |k| {
+            out_data.push(variance_f64(axis_len, ddof, |k| {
                 let at = (base + k as isize * stride) as usize;
                 bytemuck::pod_read_unaligned(&bytes[at..at + 8])
             }));
@@ -833,6 +1224,38 @@ pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxR
     NdArray::from_f64_vec(&out_data, &out_shape, DType::Float64)
 }
 
+// Accumulate the same squared_deviations trees in adjacent columns
+// while each block of rows is hot. Keep the translated center split.
+fn dense_column_variances(slab: &[f64], rows: usize, ddof: usize, output: &mut [f64]) {
+    use crate::accumulation::{column_centers, pair, sum_columns, BLOCK, COLUMN_TILE};
+    let cols = output.len();
+    for (index, tile) in output.chunks_mut(COLUMN_TILE).enumerate() {
+        let start = index * COLUMN_TILE;
+        let centers = column_centers(slab, rows, cols, start);
+        let square = |x: f64, j: usize| {
+            let (origin, center) = centers[j];
+            let d = (x - origin) - center;
+            d * d
+        };
+        match cols {
+            2 => tile.copy_from_slice(&sum_columns::<2>(slab, square)),
+            8 => tile.copy_from_slice(&sum_columns::<8>(slab, square)),
+            _ => {
+                tile.fill(0.);
+                for block in slab.chunks(BLOCK * cols) {
+                    let len = block.len() / cols;
+                    for (j, total) in tile.iter_mut().enumerate() {
+                        *total += pair(len, 0, &mut |k| square(block[k * cols + start + j], j));
+                    }
+                }
+            }
+        }
+        for value in tile {
+            *value /= (rows - ddof) as f64;
+        }
+    }
+}
+
 /// Contiguous fast path for axis variance on C-contiguous f64 arrays.
 fn var_axis_contiguous(
     a: &NdArray,
@@ -860,17 +1283,27 @@ fn var_axis_contiguous(
         // Compute stride along axis and inner/outer sizes
         let inner = checked_shape_size(&shape[axis + 1..], "variance inner span")?;
         let outer = checked_shape_size(&shape[..axis], "variance outer span")?;
-        let pairwise = fast_axis(a, axis);
         let out_size = outer.checked_mul(inner).ok_or_else(|| {
             NdarxError::ValueError("variance output element count overflow".to_string())
         })?;
         let mut out_data = vec![0.0f64; out_size];
 
-        for o in 0..outer {
-            for i in 0..inner {
-                let base = o * axis_len * inner + i;
-                out_data[o * inner + i] =
-                    variance_f64(axis_len, ddof, pairwise, |k| slice[base + k * inner]);
+        if ddof >= axis_len {
+            out_data.fill(f64::NAN);
+        } else if axis_len > crate::accumulation::BLOCK && inner > 1 && outer > 0 {
+            for (slab, output) in slice
+                .chunks_exact(axis_len * inner)
+                .zip(out_data.chunks_mut(inner))
+            {
+                dense_column_variances(slab, axis_len, ddof, output);
+            }
+        } else {
+            for o in 0..outer {
+                for i in 0..inner {
+                    let base = o * axis_len * inner + i;
+                    out_data[o * inner + i] =
+                        variance_f64(axis_len, ddof, |k| slice[base + k * inner]);
+                }
             }
         }
 
@@ -882,27 +1315,110 @@ fn var_axis_contiguous(
 /// Compute standard deviation along an axis.
 pub fn std_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxResult<NdArray> {
     let var = var_axis(a, axis, ddof, keepdims)?;
+    // var_axis always returns a fresh contiguous output, never an input view.
+    // Keep fixed-width loads and sqrt in the common loop, particularly
+    // for matrices with thousands of short rows.
     if var.dtype() == DType::Float32 {
-        return crate::ufunc::unary_ufunc(crate::ufunc::UnaryOp::Sqrt, &var);
+        for (i, slot) in var.write_buffer()?.chunks_exact_mut(4).enumerate() {
+            let v = bytemuck::pod_read_unaligned::<f32>(slot);
+            let result = if v.is_normal() {
+                v.sqrt()
+            } else {
+                finish_std(a, Some((axis, i)), ddof, f64::from(v)) as f32
+            };
+            slot.copy_from_slice(&result.to_ne_bytes());
+        }
+    } else {
+        for (i, slot) in var.write_buffer()?.chunks_exact_mut(8).enumerate() {
+            let v = bytemuck::pod_read_unaligned::<f64>(slot);
+            let result = if v.is_normal() {
+                v.sqrt()
+            } else {
+                finish_std(a, Some((axis, i)), ddof, v)
+            };
+            slot.copy_from_slice(&result.to_ne_bytes());
+        }
     }
-    // Apply sqrt elementwise — var result is always contiguous f64
-    if let Some(result) = with_contiguous_typed_slice::<f64, _>(&var, |var_slice| {
-        let result: Vec<f64> = var_slice.iter().map(|&v| v.sqrt()).collect();
-        NdArray::from_f64_vec(&result, var.shape(), DType::Float64)
-    }) {
-        return result;
+    Ok(var)
+}
+
+/// Positive-order forward differences. The facade handles order zero
+/// as an identity, without acquiring storage or creating a new handle.
+pub fn diff(a: &NdArray, axis: usize, n: usize) -> NdarxResult<NdArray> {
+    validate_cumulative_axis(a, Some(axis))?;
+    if n == 0 {
+        return Err(NdarxError::ValueError(
+            "expected positive difference order".into(),
+        ));
     }
-    // Fallback
-    let size = var.size();
-    let mut result = Vec::with_capacity(size);
-    for i in 0..size {
-        let v = read_element_f64(&var, i)?;
-        result.push(v.sqrt());
+    match a.dtype() {
+        DType::Float64 => diff_typed::<f64>(a, axis, n),
+        DType::Float32 => diff_typed::<f32>(a, axis, n),
+        _ => Err(NdarxError::ValueError("expected floating input".into())),
     }
-    NdArray::from_f64_vec(&result, var.shape(), DType::Float64)
+}
+
+fn diff_typed<T: TypedCumulativeElement + std::ops::Sub<Output = T>>(
+    a: &NdArray,
+    axis: usize,
+    n: usize,
+) -> NdarxResult<NdArray> {
+    let mut shape = a.shape().to_vec();
+    let len = shape[axis];
+    shape[axis] = len.saturating_sub(n);
+    if shape[axis] == 0 || a.size() == 0 {
+        return build_c_contiguous_array(&shape, a.dtype(), Vec::new());
+    }
+    let inner = checked_shape_size(&shape[axis + 1..], "diff")?;
+    let width = len * inner;
+    let outer = a.size() / width;
+    let item = std::mem::size_of::<T>();
+    let bytes = checked_nbytes(a.shape(), item, "diff")? - outer * inner * item;
+    let mut out = pool::try_take_buffer(bytes).map_err(|e| allocation_error("diff", bytes, e))?;
+    // Adjacent axis slices overlap. Borrow the owner once, even for a
+    // negative stride, and write the differences directly in logical order.
+    if with_contiguous_typed_slice::<T, _>(a, |values| {
+        for block in values.chunks_exact(width) {
+            for (&x, &y) in block.iter().zip(&block[inner..]) {
+                out.extend_from_slice(bytemuck::bytes_of(&(y - x)));
+            }
+        }
+    })
+    .is_none()
+    {
+        let source = a.read_buffer();
+        for block in 0..outer {
+            for i in 0..width - inner {
+                let offset = logical_offset(a, block * width + i);
+                let next = offset.wrapping_add_signed(a.strides_bytes()[axis]);
+                let x = read_typed_cumulative_element::<T>(&source, offset, "diff")?;
+                let y = read_typed_cumulative_element::<T>(&source, next, "diff")?;
+                out.extend_from_slice(bytemuck::bytes_of(&(y - x)));
+            }
+        }
+    }
+    // Compact each later pass forwards. The write cursor never overtakes
+    // the current pair. Round after each subtraction in the source dtype.
+    let step = inner * item;
+    for order in 1..n {
+        let span = (len - order) * step;
+        let mut dest = 0;
+        for block in 0..outer {
+            let start = block * span;
+            for i in (start..start + span - step).step_by(item) {
+                let x = bytemuck::pod_read_unaligned::<T>(&out[i..i + item]);
+                let y = bytemuck::pod_read_unaligned::<T>(&out[i + step..i + step + item]);
+                out[dest..dest + item].copy_from_slice(bytemuck::bytes_of(&(y - x)));
+                dest += item;
+            }
+        }
+        out.truncate(dest);
+    }
+    build_c_contiguous_array(&shape, a.dtype(), out)
 }
 
 /// Cumulative sum along an axis (or flattened if axis is None).
+/// Negative zero is the additive identity that preserves a leading -0.0.
 pub fn cumsum(a: &NdArray, axis: Option<usize>) -> NdarxResult<NdArray> {
     match axis {
         None => cumsum_flat(a),
@@ -924,8 +1440,12 @@ fn cumsum_flat(a: &NdArray) -> NdarxResult<NdArray> {
     }
 
     match a.dtype() {
-        DType::Float64 => return cumulative_strided_typed(a, None, 0.0f64, |x, y| x + y, "cumsum"),
-        DType::Float32 => return cumulative_strided_typed(a, None, 0.0f32, |x, y| x + y, "cumsum"),
+        DType::Float64 => {
+            return cumulative_strided_typed(a, None, -0.0f64, |x, y| x + y, "cumsum")
+        }
+        DType::Float32 => {
+            return cumulative_strided_typed(a, None, -0.0f32, |x, y| x + y, "cumsum")
+        }
         DType::Int32 => {
             return cumulative_strided_typed(a, None, 0i32, i32::wrapping_add, "cumsum")
         }
@@ -990,10 +1510,10 @@ fn cumsum_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
 
     match a.dtype() {
         DType::Float64 => {
-            return cumulative_strided_typed(a, Some(axis), 0.0f64, |x, y| x + y, "cumsum")
+            return cumulative_strided_typed(a, Some(axis), -0.0f64, |x, y| x + y, "cumsum")
         }
         DType::Float32 => {
-            return cumulative_strided_typed(a, Some(axis), 0.0f32, |x, y| x + y, "cumsum")
+            return cumulative_strided_typed(a, Some(axis), -0.0f32, |x, y| x + y, "cumsum")
         }
         DType::Int32 => {
             return cumulative_strided_typed(a, Some(axis), 0i32, i32::wrapping_add, "cumsum")
@@ -1086,6 +1606,150 @@ fn cumprod_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
     NdArray::from_f64_vec(&out_data, &shape, a.dtype())
 }
 
+// Interpolate from the nearer endpoint. Opposite signs can overflow
+// the difference even when the answer is finite.
+fn interpolate(lo: f64, hi: f64, t: f64) -> f64 {
+    if t == 0.0 || lo == hi {
+        return lo;
+    }
+    let diff = hi - lo;
+    if !diff.is_finite() {
+        lo * (1.0 - t) + hi * t
+    } else if t == 0.5 && lo.abs().max(hi.abs()) <= f64::MAX / 2.0 {
+        (lo + hi) / 2.0
+    } else if t < 0.5 {
+        lo + diff * t
+    } else {
+        hi - diff * (1.0 - t)
+    }
+}
+
+fn order_stat(values: &mut [f64], q: f64, sorted: bool) -> f64 {
+    let pos = (values.len() - 1) as f64 * (q / 100.0);
+    let index = pos.floor() as usize;
+    let t = pos - index as f64;
+    if sorted {
+        return interpolate(values[index], values[pos.ceil() as usize], t);
+    }
+    let (_, lo, right) = values.select_nth_unstable_by(index, f64::total_cmp);
+    if t == 0.0 {
+        return *lo;
+    }
+    let hi = right.iter().copied().fold(f64::INFINITY, f64::min);
+    interpolate(*lo, hi, t)
+}
+
+fn select_levels(values: &mut [f64], levels: &[f64], output: &mut [f64], stride: usize) {
+    if values.iter().any(|x| x.is_nan()) {
+        return;
+    }
+    let sorted = levels.len() > 4;
+    if sorted {
+        values.sort_unstable_by(f64::total_cmp);
+    }
+    for (i, &q) in levels.iter().enumerate() {
+        output[i * stride] = order_stat(values, q, sorted);
+    }
+}
+
+/// The adapter owns this snapshot. Reuse it directly as selection scratch.
+pub fn percentile_vector(
+    mut values: Vec<f64>,
+    levels: &[f64],
+    keep: bool,
+    list: bool,
+) -> NdarxResult<NdArray> {
+    if values.is_empty()
+        || (!list && levels.len() != 1)
+        || levels.iter().any(|q| !(0.0..=100.0).contains(q))
+    {
+        return Err(NdarxError::ValueError(
+            "percentile requires nonempty data and levels in [0, 100]".into(),
+        ));
+    }
+    let mut shape = Vec::new();
+    if list {
+        shape.push(levels.len());
+    }
+    if keep {
+        shape.push(1);
+    }
+    let mut output = try_vec_with_capacity(levels.len(), "percentile output")?;
+    output.resize(levels.len(), f64::NAN);
+    select_levels(&mut values, levels, &mut output, 1);
+    NdArray::from_f64_vec_owned(output, &shape, DType::Float64)
+}
+
+/// Reduce a contiguous Float64 array over one axis or all elements.
+/// A list of percentile levels contributes a leading output dimension.
+pub fn percentile(
+    a: &NdArray,
+    levels: &[f64],
+    axis: Option<usize>,
+    keep: bool,
+    list: bool,
+) -> NdarxResult<NdArray> {
+    if a.dtype() != DType::Float64
+        || !a.is_c_contiguous()
+        || (!list && levels.len() != 1)
+        || levels.iter().any(|q| !(0.0..=100.0).contains(q))
+    {
+        return Err(NdarxError::ValueError(
+            "percentile requires contiguous Float64 data and levels in [0, 100]".into(),
+        ));
+    }
+    let mut shape = a.shape().to_vec();
+    let width = if let Some(ax) = axis {
+        if ax >= shape.len() {
+            return Err(NdarxError::ValueError("invalid percentile axis".into()));
+        }
+        if keep {
+            std::mem::replace(&mut shape[ax], 1)
+        } else {
+            shape.remove(ax)
+        }
+    } else {
+        shape.clear();
+        a.size()
+    };
+    if width == 0 {
+        return Err(NdarxError::ValueError(
+            "cannot reduce an empty percentile domain".into(),
+        ));
+    }
+    if list {
+        shape.insert(0, levels.len());
+    }
+    let count = checked_shape_size(&shape, "percentile output")?;
+    if count == 0 {
+        return NdArray::try_zeros(&shape, DType::Float64);
+    }
+    let stride = match axis {
+        Some(ax) => checked_shape_size(&a.shape()[ax + 1..], "percentile stride")?,
+        None => 1,
+    };
+    let groups = count / levels.len();
+    let mut output = try_vec_with_capacity(count, "percentile output")?;
+    output.resize(count, f64::NAN);
+    let mut scratch = try_vec_with_capacity(width, "percentile scratch")?;
+    let mut reduce = |src: &[f64]| {
+        for group in 0..groups {
+            let base = group / stride * stride * width + group % stride;
+            scratch.clear();
+            if stride == 1 {
+                scratch.extend_from_slice(&src[base..base + width]);
+            } else {
+                scratch.extend((0..width).map(|i| src[base + i * stride]));
+            }
+            select_levels(&mut scratch, levels, &mut output[group..], groups);
+        }
+    };
+    if with_contiguous_typed_slice::<f64, _>(a, &mut reduce).is_none() {
+        reduce(&a.to_f64_vec()?);
+    }
+    NdArray::from_f64_vec_owned(output, &shape, DType::Float64)
+}
+
 /// Compute median of all elements.
 pub fn median_all(a: &NdArray) -> NdarxResult<f64> {
     let size = a.size();
@@ -1118,13 +1782,7 @@ pub fn median_all(a: &NdArray) -> NdarxResult<f64> {
     if values.iter().any(|value| value.is_nan()) {
         return Ok(f64::NAN);
     }
-    values.sort_unstable_by(|a, b| a.total_cmp(b));
-
-    if size % 2 == 1 {
-        Ok(values[size / 2])
-    } else {
-        Ok((values[size / 2 - 1] + values[size / 2]) / 2.0)
-    }
+    Ok(order_stat(&mut values, 50.0, false))
 }
 
 // ---------------------------------------------------------------------------
@@ -1157,6 +1815,87 @@ mod tests {
     use super::*;
     use crate::flags::ArrayFlags;
     use std::sync::Arc;
+
+    #[test]
+    fn tiled_variances_match_individual_lines_in_offset_slabs() -> NdarxResult<()> {
+        use crate::accumulation::BLOCK;
+        for (rows, cols) in [
+            (BLOCK, 2),
+            (BLOCK + 7, 2),
+            (2 * BLOCK + 129, 8),
+            (BLOCK + 1, 8),
+            (2 * BLOCK, 3),
+            (2 * BLOCK + 131, 11),
+        ] {
+            let data: Vec<_> = (0..3 * rows * cols)
+                .map(|i| {
+                    let r = i / cols % rows;
+                    let slab = i / (rows * cols);
+                    match i % cols {
+                        0 => 1e16 + ((r + slab) % 2) as f64 * 2.,
+                        1 => [-1e16, 3., 1e16, -0.][(r + slab) % 4],
+                        2 if r == rows - 1 => -1e12,
+                        2 => 1e12 + (r % 7) as f64,
+                        3 if r == BLOCK => f64::NAN,
+                        4 if r == 1 => f64::INFINITY,
+                        5 => -0.,
+                        6 => ((r + slab) % 7) as f64 * 1e-160,
+                        _ => ((i * 13) % 211) as f64 / 11. - 10.,
+                    }
+                })
+                .collect();
+            let owner = NdArray::from_f64_vec(&data, &[3, rows, cols], DType::Float64)?;
+            let view = owner.slice_axis(0, Some(1), None, 1)?;
+            assert!(view.is_c_contiguous() && view.offset() > 0);
+            for ddof in [0, 1, rows - 1, rows] {
+                let var = var_axis(&view, 1, ddof, true)?;
+                let std = std_axis(&view, 1, ddof, false)?;
+                assert_eq!(var.shape(), &[2, 1, cols]);
+                assert_eq!(std.shape(), &[2, cols]);
+                for slab in 0..2 {
+                    for j in 0..cols {
+                        let base = (slab + 1) * rows * cols + j;
+                        let expected = variance_f64(rows, ddof, |r| data[base + r * cols]);
+                        // Column 6 has a quantized subnormal variance. Compute
+                        // its spread independently in integer units of 1e-160.
+                        let standard = if j == 6 && ddof < rows {
+                            let (mut sum, mut squares) = (0., 0.);
+                            for r in 0..rows {
+                                let unit = ((r + slab + 1) % 7) as f64;
+                                sum += unit;
+                                squares += unit * unit;
+                            }
+                            let reference =
+                                ((squares - sum * sum / rows as f64) / (rows - ddof) as f64).sqrt()
+                                    * 1e-160;
+                            assert!((std.item(&[slab, j])? / reference - 1.).abs() < 2e-15);
+                            std_all(
+                                &NdArray::from_f64_vec(
+                                    &(0..rows).map(|r| data[base + r * cols]).collect::<Vec<_>>(),
+                                    &[rows],
+                                    DType::Float64,
+                                )?,
+                                ddof,
+                            )?
+                        } else {
+                            expected.sqrt()
+                        };
+                        for (actual, target) in [
+                            (var.item(&[slab, 0, j])?, expected),
+                            (std.item(&[slab, j])?, standard),
+                        ] {
+                            assert!(
+                                actual.to_bits() == target.to_bits()
+                                    || actual.is_nan() && target.is_nan(),
+                                "{rows} × {cols}, slab {slab}, column {j}, ddof {ddof}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn test_var_all() {
@@ -1336,6 +2075,16 @@ mod tests {
     fn test_median_odd() {
         let a = NdArray::from_f64_vec(&[3.0, 1.0, 2.0], &[3], DType::Float64).unwrap();
         assert!((median_all(&a).unwrap() - 2.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn percentile_extremes_and_input_ownership() {
+        let a = NdArray::from_f64_vec(&[f64::MAX, -f64::MAX], &[2], DType::Float64).unwrap();
+        let q = percentile(&a, &[50., 100., 0.], None, false, true).unwrap();
+        assert_eq!(q.to_f64_vec().unwrap(), [0., f64::MAX, -f64::MAX]);
+        assert_eq!(a.to_f64_vec().unwrap(), [f64::MAX, -f64::MAX]);
+        let b = NdArray::from_f64_vec(&[f64::MAX, f64::MAX], &[2], DType::Float64).unwrap();
+        assert_eq!(median_all(&b).unwrap(), f64::MAX);
     }
 
     #[test]

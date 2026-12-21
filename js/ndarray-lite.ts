@@ -1453,7 +1453,11 @@ export class NdArrayLite implements INdArray {
   }
 
   stdAll(ddof?: number): number {
-    return Math.sqrt(this.varAll(ddof));
+    const variance = this.varAll(ddof);
+    if (this.size > (ddof ?? 0) && (!Number.isFinite(variance) || variance < 2 ** -1022)) {
+      return this.toNative().stdAll(ddof);
+    }
+    return Math.sqrt(variance);
   }
 
   stdAxis(axis: number, ddof?: number, keepdims?: boolean): INdArray {

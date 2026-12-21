@@ -71,6 +71,9 @@ benchmarks/baseline.json
 benchmarks/baseline.phase0.json
 benchmarks/reports/
 
+# Local npm package smoke cache
+/.ndarx-npm-smoke-cache/
+
 # Environment
 .env
 .env.local

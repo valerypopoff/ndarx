@@ -1,6 +1,7 @@
 import { Readable, PassThrough } from 'stream';
 import { runInNewContext } from 'node:vm';
 import { describe, it, expect, vi } from 'vitest';
+import { NdArrayLite } from '../../js/ndarray-lite.js';
 
 import {
   Arena,
@@ -170,6 +171,26 @@ describe('P3-D: TypedArray and Buffer interop', () => {
     expect(Array.from(ta)).toEqual([10, 20, 30]);
   });
 
+  it('keeps JS-lite storage private when exporting a contiguous array', () => {
+    const data = Float64Array.of(1, 2, 3);
+    const lite = new NdArrayLite(data, [3]);
+    const output = toTypedArray(lite);
+    expect(output).toEqual(data);
+    output[0] = 99;
+    expect(lite.item([0])).toBe(1);
+  });
+
+  it.each([Float32Array, Float64Array])('exports an independent typed copy of a transposed %s view', (Typed) => {
+    const view = fromTypedArray(new Typed([1, -0, 3, 4, 5, 6]), [2, 3]).T;
+    Object.defineProperty(view, 'toF64Array', { value() { throw new Error('boxed conversion'); } });
+    const output = toTypedArray(view);
+    expect(output).toBeInstanceOf(Typed);
+    expect(Array.from(output)).toEqual([1, 4, -0, 5, 3, 6]);
+    output[0] = 99;
+    structuredClone(output, { transfer: [output.buffer] });
+    expect(Array.from(toTypedArray(view))).toEqual([1, 4, -0, 5, 3, 6]);
+  });
+
   it('fromTypedArray validates shape exactly (including scalar shape)', () => {
     const data = new Float64Array([1, 2]);
     expect(() => fromTypedArray(data, [])).toThrow(/requires 1 elements/i);
@@ -180,6 +201,30 @@ describe('P3-D: TypedArray and Buffer interop', () => {
     const a = fromTypedArray(data, [3], 'int32');
     expect(a.dtype).toBe('int32');
     expect(a.toF64Array()).toEqual([1, 2, 3]);
+  });
+
+  it('imports the exact Float32 span without trusting shadow properties or retaining shared storage', () => {
+    const storage = new SharedArrayBuffer(6 * Float32Array.BYTES_PER_ELEMENT);
+    const data = new Float32Array(storage, 4, 4);
+    data.set([-0, 2 ** -149, 1.25, -Infinity]);
+    Object.defineProperties(data, {
+      byteOffset: { get() { throw new Error('shadow offset'); } },
+      buffer: { get() { throw new Error('shadow buffer'); } },
+      length: { get() { throw new Error('shadow length'); } },
+    });
+    const inferred = fromTypedArray(data, [2, 2]);
+    const explicit = fromTypedArray(data, [4], 'float32');
+    const binary = fromBuffer(Buffer.from(storage, 4, 16), 'float32', [4]);
+    data.fill(99);
+    for (const result of [inferred, explicit, binary]) {
+      expect(result.dtype).toBe('float32');
+      expect(Array.from(result.toF64Array())).toEqual([-0, 2 ** -149, 1.25, -Infinity]);
+    }
+    const detached = new Float32Array(1);
+    structuredClone(detached, { transfer: [detached.buffer] });
+    expect(() => fromTypedArray(detached, [0], 'float32')).toThrow();
+    const narrowed = fromTypedArray(Float64Array.of(1.1), [1], 'float32');
+    expect(narrowed.item([0])).toBe(Math.fround(1.1));
   });
 
   it('toBuffer/fromBuffer roundtrip in binary mode', () => {

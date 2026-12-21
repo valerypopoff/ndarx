@@ -71,9 +71,21 @@ const large64 = np.fromFloat64Array(new Float64Array(100000).fill(1e16), [1, 100
 assert.equal(np.variance(large64), 0);
 assert.equal(np.toTypedArray(np.std(large64, { axis: 1 }))[0], 0);
 const varying64 = np.fromFloat64Array(Float64Array.from({ length: 100000 }, (_, i) => 1e12 + i % 7), [100000]);
-assert.ok(Math.abs(np.variance(varying64) - 3.99995000269413) < 1e-12);
+// 14,285 cycles of offsets 0..6 and a final 0..4. Use exact offset
+// counts, independent of the rounded absolute mean returned to JS.
+const offsetMean = (14285 * 21 + 10) / 100000;
+const offsetVariance = (14285 * 91 + 30) / 100000 - offsetMean ** 2;
+assert.ok(Math.abs(np.variance(varying64) - offsetVariance) < 1e-12);
 const large32 = np.fromFloat32Array(new Float32Array(10000).fill(1e8), [10000]);
 assert.equal(np.variance(large32), 0);
+for (const [Type, from, rows, base, step] of [
+  [Float64Array, np.fromFloat64Array, 100000, 1e16, 2],
+  [Float32Array, np.fromFloat32Array, 10000, 1e8, 8],
+]) {
+  const readings = Type.from({ length: rows * 2 }, (_, i) => i % 4 === 3 ? base + step : base);
+  const columns = from(readings, [rows, 2]);
+  assert.deepEqual(np.tolist(np.std(columns, { axis: 0 })), [0, step / 2]);
+}
 const cancellation = np.fromFloat64Array(Float64Array.from({ length: 256 }, (_, i) =>
   [1e16, 1, -1e16, 2, 3, 4, 5, 6][i % 8]), [256]);
 assert.equal(np.sum(cancellation), 640);
@@ -110,7 +122,39 @@ const bytes = np.toBuffer(interop);
 const roundtrip = np.frombuffer(bytes, { dtype: 'float64' }).reshape([2, 2]);
 assert.deepEqual(np.tolist(roundtrip), [[1.5, 2.5], [3.5, 4.5]]);
 
+// Exercise the supported functions before loading the prototype extensions.
+{
+  const data = new Float64Array(4);
+  assert.deepEqual(np.filterFiniteFloat64(Float64Array.of(-0, NaN, 2)), Float64Array.of(-0, 2));
+  np.interleaveFloat64Into(Float64Array.of(1, 3), Float64Array.of(2, 4), 2, data);
+  assert.deepEqual([...data], [1, 2, 3, 4]);
+  const energy = np.projectionMeanSquareFloat64(data, 2, Float64Array.of(1, 2));
+  assert.deepEqual([...energy], [9]);
+  const vector = np.withFloat64Scope(s => s.keep(s.from(data, [4])));
+  const out = new Float64Array(4);
+  assert.equal(np.copyToFloat64Array(vector, out), out);
+  assert.deepEqual(out, data);
+  assert.equal(np.addIntoFloat64Array(vector, vector, out), out);
+  assert.deepEqual([...out], [2, 4, 6, 8]);
+  assert.equal(np.filterFloat64Frame(data, np.ones([3]), true, out), out);
+  assert.deepEqual(out, data);
+}
 const experimental = require('ndarx/experimental');
+const missingReadings = np.array([[1, NaN], [3, 5]]);
+assert.equal(np.countNonzero(np.isnan(missingReadings)), 1);
+assert.deepEqual(np.nanvar(missingReadings, { axis: 0 }).tolist(), [1, 0]);
+assert.equal(np.nanstd(np.array([NaN, 1, 3])), 1);
+const finiteMask = np.isfinite(np.array([1, NaN, Infinity]));
+assert.equal(np.any(finiteMask), true);
+assert.equal(np.all(finiteMask), false);
+assert.equal(np.countNonzero(finiteMask), 1);
+const selected32 = np.withFloat32Scope(s => {
+  const a = s.from(Float32Array.of(1, 2, 3, NaN), [2, 2]);
+  const keep = s.isfinite(s.slice(a, ':,1'));
+  assert.equal(s.countNonzero(keep), 1);
+  return s.read(s.booleanMask(a, keep, [1, 0]));
+});
+assert.deepEqual(selected32, Float32Array.of(2, 1));
 const f32Input = new Float32Array([1.25, 2.5, 3.75, 5]);
 const f32 = np.fromFloat32Array(f32Input, [2, 2]);
 f32Input.fill(99);

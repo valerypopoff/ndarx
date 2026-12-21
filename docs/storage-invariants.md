@@ -79,13 +79,12 @@ The physical allocation is either `Storage::Bytes(Vec<u8>)` or
 `Storage::F64(Vec<f64>)`. A single layer of `Storage::Shared(Arc<Storage>)`
 can retain either owner across independent large native copies.
 Guards expose both variants as bytes while the enum
-retains the allocation's real owner and layout. GEMM and other audited
-`float64` kernels can therefore move a completed `Vec<f64>` into final ndarray
+retains the allocation's real owner and layout. GEMM, Fourier transforms, covariance
+and correlation can therefore move a completed `Vec<f64>` into final ndarray
 storage without copying its completed values into the byte pool. The current
 typed work buffer remains initialized before it is exposed as `&mut [f64]`.
-When the last
-array/view handle drops, `Storage::F64` drops as `Vec<f64>`; it is never returned
-to the byte pool.
+When the last array or view drops, `Storage::F64` drops as `Vec<f64>`.
+The byte pool never receives this allocation.
 
 Other typed scratch buffers are likewise allocated and dropped with their
 original element type. A typed result may become final no-copy storage only
@@ -234,9 +233,102 @@ or typed final storage.
 
 ## JavaScript typed-array boundary
 
-Native arrays own their bytes. `fromFloat64Array` and `fromInt32Array` copy JavaScript typed-array
-contents into Rust-owned storage; later mutations on either side are independent. The native
-`toF64View` compatibility hook returns `null`, and callers must use `toF64Array` when they need an
+Native arrays own their bytes. `fromFloat64Array`, `fromFloat32Array` and `fromInt32Array` copy
+typed-array contents into Rust-owned storage. `fromUint8Array` checks the expanded allocation
+size and widens only the selected bytes into owned floating-point storage. Wasm first copies
+the bytes into linear memory when widening. Later mutations on either side are independent.
+`toUint8ClampedArray` fills a fresh JavaScript buffer directly on native.
+Wasm stages one byte per element and copies into a new JavaScript array.
+Both paths traverse strided views in logical order without a float temporary.
+
+On Wasm the supported facade can keep a private byte snapshot for rank-2
+Float64 imports of at least 131,072 elements. For an untouched input and
+compatible C-contiguous Float64 weights up to 64 KiB, `matmul` validates
+the output size and snapshots the weights. A direct clamped export,
+optionally through one explicit reshape, widens, multiplies and clamps
+in Rust. Rust drops both floating matrices before returning the bytes.
+This is ordinary ownership with no manual release. The source snapshot
+survives caller mutation, transfer and changes through experimental aliases.
+
+Reading the floating result, requesting a second export or accessing the
+raw handle materializes the normal backend array. This can repeat the
+first multiplication once. Each pending reshape resolves through the
+same parent so writes remain visible to sibling views. After successful
+materialization the facade drops its pending state. A failed conversion
+leaves its inputs usable. Other operations, unsupported layouts and older
+adapters use the existing eager kernels.
+
+### Large Wasm Float64 vectors
+
+For rank-one `fromFloat64Array` inputs of at least 65,536 elements,
+the optional Wasm `scalarVector` path takes an isolated host snapshot.
+Right-hand numeric add, subtract, multiply and divide record up to eight
+operations. Branches share only immutable input. A ninth step evaluates
+the first eight into a fresh snapshot. Centered affine chains (`--*++`)
+round each operation separately in one traversal. For fresh Windows
+exports the JS loop fills a private unpooled buffer completely before
+returning it. Other fresh exports use the existing Wasm vector kernel.
+
+`copyToFloat64Array` validates the destination before computing. It can
+copy unmodified snapshots directly, write centered affine results in JS,
+or pass a plain view of the requested span to `scalarVectorInto`. Older
+modules can copy from a temporary. The destination is never captured in
+the expression. Repeated reads can repeat deferred arithmetic.
+
+On macOS with the Wasm `scalarVectorInto` capability, the snapshot and
+typed export use fixed-length views on separate resizable ArrayBuffers.
+Each buffer starts at its maximum byte length. This lets V8 release pages
+when the backing store dies. The exported buffer can be shrunk or detached
+by its owner without affecting another export or the stored snapshot.
+Wasm copies directly to the new destination after finishing the arithmetic.
+
+`toTypedArray` returns independent bytes on every call. Repeated exports
+can repeat arithmetic. Other operations, views and raw interop materialize
+the normal backend owner once and discard the pending state. Subsequent
+writes affect aliases of that owner and leave earlier branches unchanged.
+This can add a copy for vectors used directly in general operations.
+Include the first result read when profiling. The adapter never explicitly
+frees a handle exposed to a caller.
+
+### Wasm row join exports
+
+On Windows x64 with Node 22, the first large row join export can use the
+[same bounded backing strategy](development.md#joining-batches-and-reading-results)
+via the private `toF64TypedArrayInto` method. Its destination is a new
+fixed-length Float64Array. Rust checks its length before writing. A
+uniquely owned contiguous source can copy directly. An aliased source
+requires a snapshot before the host copy. Consumers may transfer the
+result or shrink its backing without changing the joined array or any
+other export. Never infer ownership from `buffer.resizable`.
+
+### Large Wasm Float64 matrices
+
+For rank-2 `fromFloat64Array` imports with at least 131,072 elements,
+the Wasm adapter takes ownership of the typed allocation copied by
+wasm-bindgen. The private `DenseSource` lends it to axis-0 mean, variance
+and standard deviation. Immutable matrices up to 1,024 columns cache
+only the small reduction vectors, keyed by operation, ddof and keepdims.
+Each caller receives an independent result.
+
+The first independent copy or supported row transform moves the input
+to a private JavaScript snapshot. Rust checks exclusive ownership and
+copies the full typed slice without a storage lock. It clears the source
+only after the snapshot succeeds. Subtraction and division each capture
+one row of at most 8,192 values. Derived matrices start without cached
+statistics. A copy can share immutable inputs but resolves independently.
+Transpose views resolve through their parent. Access through an experimental
+alias resolves the ordinary owner before any write.
+
+For `x.T.copy()` multiplied by that same pending `x`, Rust applies the
+row operations to a private transfer, preserving both rounding steps,
+and borrows its transpose for multiplication. The large matrix dies at
+return. Unrelated operands, layout changes and other operations resolve
+ordinary handles. Reading several different results can repeat work.
+No public handle is freed by the facade.
+
+### Compatibility views
+
+The native `toF64View` compatibility hook returns `null`. Use `toF64Array` for an
 owned JavaScript copy. Typed-array brand, length, and backing-buffer checks use intrinsic getters
 instead of caller-overridable iteration. `SharedArrayBuffer`-backed inputs are snapshotted into an
 ordinary typed array before crossing N-API or wasm-bindgen, including the Lite promotion path. The
@@ -332,9 +424,14 @@ helper that can lock that array again. The current rules are:
   integers wrap at 32 or 64 bits, independent of whether the input is
   contiguous, transposed, or reversed;
 - binary `out=` with storage distinct from both sources locks all read/write
-  guards in storage-ID order. If a source shares the destination allocation,
-  snapshot only that source (once when both source roles are the same
-  allocation) before taking the destination write guard;
+  guards in storage-ID order. For equal-shape contiguous Float64 multiplication,
+  when the left operand is the exact output object and the right operand
+  has separate storage, the write guard also supplies each old left value.
+  All other shared-output cases snapshot the shared source before writing,
+  once when both roles share storage.
+- real inverse FFT reads both contiguous components in storage-ID order
+  with one guard for aliases. It copies only for unaligned access, endpoint
+  correction or extreme scaling. No caller bins are modified.
 - experimental cumulative `out=` locks distinct contiguous input/output
   storage in storage-ID order. It returns `false` without modification for
   aliases, non-contiguous or read-only outputs, shape/dtype mismatch, or a

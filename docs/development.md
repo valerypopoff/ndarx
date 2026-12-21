@@ -1,591 +1,168 @@
 # Development and CI
 
-This document is the canonical setup and verification guide for contributors.
-Product scope lives in [PRODUCT.md](../PRODUCT.md). **Current execution order
-(2026-12-13) lives only in [plan.md](../plan.md)**, with implementation detail in
-[the competitive product plan](competitive-improvement-plan.md).
-For bounded implementation context, use the
-[task guides](implementation/README.md): prerequisites, source symbols, exact
-checks and failure rules for one packet at a time. They distinguish existing
-commands from proposed interfaces and design-gated work.
+Run commands from the repository root. Start with [setup](#clean-setup),
+then [build](#building) the backends your change affects. Use the
+[local checks](#required-local-checks) before review.
 
-The [numerical repair](implementation/07-numerical-correctness.md) covers
-large-input grouping, independent application checks and worker admission.
-Use its [focused commands](implementation/07-numerical-correctness.md#focused-implementation-gate)
-when changing those paths. Renew integrated acceptance at the
-[reviewed source freeze](../plan.md#one-qualification-pass).
-
-The accepted native control has ordinary installed-consumer and worker-soak
-evidence; [the preview record](developer-preview.md#native-owner-lifetime-diagnosis)
-retains its hashes, diagnoses and failures. Native export scratch is removed;
-Float64 composition now covers bounded symmetric broadcasting, dense transpose
-matmul, view reductions, sample statistics and rank-3 reshape. Wasm lifetime has
-an explicit design hold; axis borrowing stays deferred. No new speed claim, candidate freeze,
-field experience or hosted rehearsal follows from local product work.
-
-The [solo application protocol](implementation/08-application-acceptance.md)
-owns P4.3–4.5 and A5. Repeat the [installed application matrix](testing.md#installed-application-matrix)
-for telemetry, batch and financial statistics. Preserve the
-[blind evaluations](testing.md#blind-integration-evaluations) and use the
-[A5 verifier and promotion runbook](application-evidence.md). The local Windows kit
-is useful for rehearsal. Only the retained A4 bundle can qualify for A5.
-Use focused checks during edits and the full current inventory at source freeze.
-
-Any behavior change must update its owning contract, generated fixtures/reference,
-native/Wasm tests and developer documentation together. Reuse the validation
-commands here and the CI-owned inventory; do not create another release or
-benchmark framework. Timing work must remain isolated from builds and test runs.
-
-### Native backing-memory ownership
-
-On Windows, `src/module_lifetime.rs` pins the native module on the first
-array-producing N-API conversion. Process-global Rayon/faer threads can outlive
-a worker-only Node environment; unloading their code/TLS callbacks can crash
-even after a successful numerical report. `GetModuleHandleExW` uses the
-documented FROM_ADDRESS+PIN flags from a normal invocation, never DllMain.
-The module/code and global pools therefore remain loaded until process exit;
-per-environment ndarray finalization/accounting and thread-local storage are
-not retained by this pin. In-process hot-unload/replacement of an addon binary
-is not supported. No public API or new dependency is introduced.
-
-On GNU/Linux the last worker can unload the addon even if it only
-imports the package or rejects input before allocating an array. The
-first array conversion would be too late to protect that exit path.
-`build.rs` sets the [GNU linker NODELETE flag](https://sourceware.org/binutils/docs/ld/Options.html#index-nodelete)
-on the [native cdylib](https://doc.rust-lang.org/cargo/reference/build-scripts.html#rustc-link-arg-cdylib)
-when the Cargo target is Linux GNU. The loader keeps the addon mapping and
-its global state for the life of the process. Each environment still owns
-its arrays and must release them normally. Restart the process to replace
-the binary. This flag does not apply to musl, macOS, Windows or Wasm.
-
-The [worker teardown regression](testing.md#native-worker-teardown) checks
-both process exit and the retained mapping. Importing ndarx in the parent
-would hide the worker-only failure.
-
-`src/external_memory.rs` owns N-API pressure accounting. Array-producing binding
-functions return `ArrayOutput`, which converts to the existing JavaScript
-`NdArray` class and registers the backing allocation with V8. Keep their explicit
-`ts_return_type` annotations: the return-only Rust helper is not a JavaScript
-class or a public TypeScript type. Do not return an unaccounted `NdArray` directly.
-
-Charge actual `storage_capacity_bytes()`, not logical `nbytes`: a small or empty
-view can retain a large backing, and a vector may have spare capacity. The
-thread-local registry keys by environment and storage identity, counts views
-once, and releases the charge in the last wrapper's N-API finalizer. Never hold
-its borrow across `adjust_external_memory` (which can trigger collection), call
-N-API from core/Rayon destructors, or move a charged wrapper between threads.
-Keep the small-backing fast path independent of the high-pressure reporting
-step. When changing either, repeat the [serial marking controls](testing.md#native-memory-controls)
-and the installed CSV worker. A change can help one and delay collection in the other.
-Typed-array exports are independent JS-owned copies and have their own runtime
-accounting. Each thread-local byte pool/arena has a 79.96875 MiB total
-retained-capacity ceiling, with a separate 32 MiB surplus allowance inside it.
-These bounds exclude live arrays and other pools; they are not a process-RSS cap.
-This follows [Node-API's external-memory pressure contract](https://github.com/nodejs/node-addon-api/blob/main/doc/memory_management.md),
-not an immediate-free guarantee. Node/V8's reported `external` statistic is not
-an exact observation of these N-API pressure adjustments; use owner-level tests
-and ordinary-run RSS behavior together. Accounting alone fixed the small loop;
-the facade repair below was also needed for native telemetry acceptance.
-Wasm's linear memory and generated finalization registry remain open.
-
-Native `toF64TypedArray` now allocates the JS-owned ArrayBuffer before calling
-`NdArray::copy_f64_into`. The core fill holds one scoped storage guard, copies
-contiguous Float64 bytes directly and decodes other layouts/dtypes in logical
-C order with stack-bounded index metadata. It makes no input-sized Rust staging
-vector and no N-API calls under the guard. `toF64Array` and Int32's final public
-conversion remain unchanged. Allocation tests in `preallocated_allocations.rs`
-measure only the fill: the JS-owned destination still allocates.
-
-### Dense transpose matmul
-
-Rank-2 Float64 matmul accepts dense C/F layouts. The core borrows checked,
-aligned physical spans under storage-ID-ordered locks (one lock for aliases),
-passing column/row layout to faer, portable GEMM or optional OpenBLAS transpose
-flags. The C/C case retains the previous dispatch and row splitting; portable
-F input uses its original full leading dimensions instead of the C-only row
-split. Unaligned/non-dense core inputs retain safe decode/copy fallback; the
-supported facade rejects non-dense rank-2 inputs. Vector/equal-batch rank-3
-layout rules and `dot` remain unchanged. Backend GEMM packing is permitted;
-allocation tests distinguish it from full-sized input staging. No new speed
-claim or axis-reduction borrowing follows from this path.
-
-### Float64 composition and repeated jobs
-
-The facade uses one trailing-axis broadcast rule for all five arithmetic and
-six comparison operations through rank 3, preserving older higher-rank equal
-shapes. Comparison layout limits are unchanged. All nine axis reductions and
-variance/std accept `keepdims`; all-axis forms still return numbers and reject
-`keepdims`. Statistics accept only ddof 0/1. Reductions accept actual strided
-views, not fixture-materialized copies. Global Float64 variance uses the same
-two-pass calculation for C/F dense data; other strided data gets one fallible
-normalization buffer. Axis reduction ownership remains unchanged. Rank-3
-C-contiguous reshape remains a shared view with checked shape arithmetic.
-
-`examples/batch-preprocessing/` is a separate persistent-worker application,
-not an asynchronous ndarray API. Its contract bounds each matrix and total
-input payload to 64 MiB, with one active and one pending request. Submission
-copies caller input; only controller-owned copies and result buffers transfer.
-The controller owns timeout/abort settlement and generation failure; the worker
-owns synchronous normalization/projection. Summary mode exports four vectors,
-not a full matrix. Read its README for termination limitations. Both package
-smokes and the local-consumer helper copy the complete example closure and run
-its tests against the installed package. `npm run test:preview-consumer` runs
-all three application suites and matrix regressions. The separate `soak.mjs` runs the fixed uninterrupted
-100-job schedule without changing the original CSV/native-soak gates.
-
-### Materializing a supported view
-
-For Float32 and Float64, `copy()` preserves shape and `flatten()` returns
-rank one. Each has storage independent of the input. Both traverse in C order
-even when traversing negative or zero strides. `ascontiguousarray` preserves
-identity for C-contiguous inputs, including contiguous offset views. It uses
-the same copy path otherwise. Direct reshape and tolist keep their C guards.
-
-```js
-const even = np.arange(10).getItem('::2')
-const column = np.ascontiguousarray(even).reshape([5, 1])
-```
-
-Keep the dtype, arity and receiver checks in `js/stable-api.ts`. The native
-and Wasm adapters call `NdArray::try_copy` and `try_flatten`. The core
-checks the shape and 1 GiB byte ceiling, reserves fallibly, skips reads for
-empty views, and copies contiguous byte ranges or walks logical strides.
-The independent contiguous result uses checked metadata. Compare with the
-[NumPy fixtures and layout tests](testing.md#view-and-tooling-regressions).
-
-### Float32 owned interchange and dtype contract
-
-The [frozen Float32 contract](competitive-improvement-plan.md#frozen-float32-slice-contract--2026-10-26)
-selects NumPy2.2.6 default Float32 result/accumulator semantics for the
-numerical pipeline. Owned `fromFloat32Array`, T/reshape/slice/broadcast/copy/list
-and `toTypedArray` Float32 roles are implemented separately from arithmetic,
-reductions/statistics and true Float32 GEMM. P5.2 now implements those numerical
-roles. The December large-input repair supplements the earlier H corpus. P5.3 adds opt-in Float32 computation to the CSV and batch examples.
-Both default to Float64. Neither changes the package root or the loader.
-
-`crates/core/src/accumulation.rs` owns the shared f32/f64 summation order.
-Global and fast-axis sums use eight lanes inside 128-element pairwise blocks,
-then add 8192-element partial sums in order. Native parallel Float64 sum, mean
-and nansum use bounded stack batches of 64 partials. Rayon scheduling cannot
-reorder their final fold. The 65,536 tuning chunk remains relevant to index
-and extrema operations. Keep NaNs as zero placeholders for nansum/nanmean
-and divide by the valid count for nanmean. Preserve first-index arg ties.
-
-Both passes of variance use the same grouping as the mean. A single-axis
-reduction saves the original fast-axis choice across the owning C-order copy.
-`float32.rs` keeps f32 byte reads and two-pass variance in f32. JS scalar
-results round in that precision before conversion to numbers. Keep integer
-accumulation separate. Sequential column reductions can agree with NumPy
-while reporting nonzero scale on constant input. Each application
-compares represented values, translates columns before reduction and checks
-finite positive scales. Keep the CSV and batch references independent of
-ndarx. The batch controller reserves admission synchronously while it reads
-options, validates the request, clones it and publishes a job. A nested
-submission rejects before inspecting its payload. Charge the intrinsic view
-length and check its real backing buffer before copying. Use Node's
-`addAbortListener` so another listener cannot suppress cancellation. Check
-the monotonic deadline when dispatching, accepting replies and promoting
-queued work. Timers alone can lose a race on a busy event loop. A queued
-expiry releases only that slot. Active expiry ends the generation.
-
-The three public typed imports share `typedArrayFactory` in `js/loader.ts`.
-Validate the genuine view, attachment and element count, then give the
-adapter a fixed view over the exact byte range. This keeps shadowed instance
-properties out of wasm-bindgen. Snapshot shared input before entering Rust.
-Callers still need to synchronize concurrent writers. A detached view is
-`NDARX_E_TYPE` even at length zero. Shape mismatches are `NDARX_E_VALUE`.
-
-The inner grouping was checked against the pinned
-[NumPy 2.2.6 reduction source](https://github.com/numpy/numpy/blob/v2.2.6/numpy/_core/src/umath/loops_utils.h.src).
-
-### Application precision and backend checks
-
-- The CSV CLI forwards `--dtype float32` to `analyzeCsv`. `readTelemetry`
-  counts LF bytes before allocating the matrix and decodes one row at a time.
-  Avoid full-file string splitting because it leaves a large temporary JS heap
-  during native allocation. The parser rounds before checking variation and
-  uses a separate `maxInputRounding`
-  metric. The compensated binary64 reference operates on represented
-  observations. The Float32 pipeline uses a Float32Array shift, owned
-  import, `samples.T.copy()` for mean and std on axis 1, and broadcasts
-  those vectors over the original orientation. The final correlation keeps
-  the accepted `standardized.T.copy()`. Only reported means restore offsets.
-- Batch requests use `dtype` and two matching typed arrays. The fifth
-  argument to `generateRequest` selects precision. `arrayType` and `sizes`
-  in `contract.mjs` determine byte counts before allocation. Snapshot once,
-  transfer controller-owned copies and check worker dtype, backend, distinct
-  exact-size output buffers and finite values before settlement. Float32
-  summaries reduce contiguous score rows after transposing. Full mode
-  skips the score copy. Keep Float64 on its original axis and tolerances.
-- The executing worker enforces the [local preview limits](runtime-support.md#node-targeted-wasm).
-  A host-side import or expected tier alone supplies no proof of selection.
-  Preserve invalid-job recovery, no replay, one queued job and timing from
-  admission. Use `prepare-local.mjs` for fresh installs. The example files
-  belong to the consumer and are hashed separately from the package.
-- The [application tests](testing.md#application-precision-controls) and
-  [P5.3 record](developer-preview.md#float32-application-workloads-2026-12-12)
-  separate input rounding, error against represented observations, ordinary
-  memory and transfer size. Preserve intermediate f32 dtypes. Changing
-  reduction layout or precision requires a fresh proof.
-
-### Float32 arithmetic and adapter boundaries
-
-Float32 scalar/array and generic strided arithmetic now compute in f32, not
-through f64 arithmetic followed by a cast. The five unary kernels retain f32
-results. Same-floating-dtype root guards reject mixing; Float32 index reductions,
-comparisons, joins and dot remain excluded. Dense rank-2 Float32 matmul uses
-SGEMM on the configured backend with ordered shared-storage guards. Aligned
-inputs borrow physical spans; unaligned byte spans stage only f32. Output uses
-an owned f32-to-byte copy, not a reinterpreted allocation with an invalid layout.
-No complete-workflow half-memory or speed claim follows from element width.
-
-The loader validates intrinsic TypedArray type/length/attachment, then passes a
-clean view (not caller-shadowed metadata) to both adapters. Shared memory is
-snapshotted in JS before adapter access, with no multi-element atomicity promise.
-Native ingress copies raw bytes; export allocates/roots the JS destination first
-and fills via `copy_f32_into` under one read guard with fixed stack traversal.
-It preserves logical C order without f64 staging. Wasm ingress uses generated
-Float32 marshalling plus an owned byte copy; export uses one Rust Float32 staging
-vector and copies to JS-owned output. Neither aliases growable linear memory.
-`toF32TypedArray` stays a private raw method, absent from the supported facade.
-
-`tests/spec/float32-interop.test.ts` exercises both public adapters, transfer,
-hostile metadata, detached/empty input and all 12 direct NumPy interchange/view
-cases. `tests/spec/float32-kernels.test.ts` executes 257 promoted numerical
-cases through the shared supported-root runner, including all 110 frozen
-expectations, 88 bounded PCG64 seed71009 cases and cancellation/pairwise/layout
-controls. The 336-case randomized alpha corpus and its substreams stay unchanged.
-The generator retains the separate 110-case `float32-kernel-reference.json`
-source oracle; that file alone is not counted as runtime evidence.
-The separate `reduction-recipes.json` holds 17 compact size and layout
-cases with NumPy values and centered `math.fsum` references. Tests reconstruct
-typed inputs in `tests/spec/reductions.test.ts`. These supplement the main
-corpus without changing the promoted Float32 count.
-The generator computes all four JSON outputs before replacing any, then writes
-each atomically. CI freshness includes that reference. Keep the main direct
-corpus, randomized corpus and planned reference counts distinct.
-
-The existing `tests/support/native-export-soak.mjs` accepts `float32-c` and
-`float32-reverse` as additive variants. They retain the original 100 alternating
-100K/1M-element batches, per-value receiver checks, transfer acknowledgements,
-natural worker exit and ordinary <1-GiB RSS/<128-MiB warm-growth limits.
-`float32-smoke` and `float32-smoke-reverse` check only the tiny protocol, not full
-acceptance. Default Float64 variants and their report format stay unchanged.
-Run large controls in isolation after builds/installs/tests, using the exact
-installed package root and both supported Node executables. Do not infer a
-Float32 application-memory win from these export-only checks.
-
-### Local control and export checks
-
-`node examples/preview-consumer/prepare-local.mjs --pack --destination <fresh-directory>`
-retains the current root/current-platform tarballs, prepares a normal consumer,
-checks CJS/ESM, installed Float64 workflow/Float32 interop smoke and strict declarations, and writes `local-consumer.json`
-with runtime, archive/native hashes and a conservative source inventory. It is
-local engineering evidence, not a complete A3/A4 bundle. Builds must be run and
-recorded separately; an inventory cannot retrospectively establish build inputs.
-`--root-archive <path> [--native-archive <path>]` installs explicit archives
-instead; omit native for a separate fallback consumer. It defaults to cached
-`--offline` installs; opt into registry access with `--online` only when needed.
-Use `--benchmark-layout` only for a separate disposable diagnostic consumer: it
-colocates and hash-checks the installed native binary for existing benchmark
-selectors, while normal-install acceptance retains its original package layout.
-Existing destinations are never overwritten. Invoke with each exact supported
-Node executable; the helper's npm/test/type subprocesses use that same executable.
-
-For P4.1 use a fresh detached worktree, a dedicated Cargo target and no
-inherited host tuning. Follow the [ordered matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix).
-Pass `--expected-revision <full-lowercase-SHA>` on the one pack and every
-reinstallation. This checks the physical clean checkout, compiled JavaScript
-closures and installed binding, then repeats the source and runtime inventory
-checks. The receipt covers Git-visible inputs (including `build-support`,
-examples and docs), actual loaded modules and the selected Wasm binary.
-Inspect ignored files, ancestor and user Cargo configuration and compiler
-environment separately. Every strict install, including a paired pack, probes
-all three Wasm flavors in a disposable copy against the requested revision.
-Engineering builds can still use a null `verifiedRevision`.
-
-Keep destinations outside the source tree, with no parent ndarx installation.
-The pack writes `archives/local-preview.json` with relative SHA-256 entries
-for the two tarballs and 14 `consumerFiles` under `archives/examples`.
-Keep that directory as a unit. [Verify the files](getting-started.md#local-windows-engineering-preview)
-using a trusted manifest. On a strict normal paired install the two suites
-also run with forced Wasm. Edit `scripts/packed-consumer.mjs` to change the
-shared example inventory. Local preparation and both package smokes reject
-empty or skipped suites. Never include the helper,
-node_modules, benchmark copy or ordinary-soak harness in that delivery.
-Use [application controls](testing.md#application-precision-controls) on a
-separate normal installation. Compare archive and consumer hashes across
-every receipt before combining evidence.
-
-The separate ordinary export/transfer control is:
-
-```powershell
-node tests/support/native-export-soak.mjs <installed-package-root> c
-node tests/support/native-export-soak.mjs <installed-package-root> reverse
-```
-
-Each case runs 100 alternating 100K/1M exports in one worker, verifies every
-received value, releases it before acknowledgement, then samples after one
-declared event-loop turn. It binds installed JS/native identities and retains
-the five-minute/<1-GiB/<128-MiB warm-growth limits. `smoke`/`smoke-reverse` are
-three tiny protocol checks, explicitly not full acceptance. No forced GC is
-allowed. The original native soak and CSV workload remain unchanged.
-
-For offline Wasm builds with an already installed matching `wasm-bindgen` on
-PATH, append `-- --no-install` to each `build:wasm` script. This forwards
-`wasm-pack --mode no-install`, which also skips downloadable wasm-opt; record
-that difference and do not treat its artifacts as an identical optimized build.
-The builder loads each staged glue/binary pair and checks its revision against
-the flavors that will remain installed before replacing files. Compilation,
-missing output, load and revision failures preserve the previous set. File
-replacement itself is sequential. Do not run concurrent builds or consumers
-during a rebuild. `node --test scripts/build-wasm.test.mjs` covers tool failure,
-mixed revisions and CLI rejection. Build scalar before SIMD/relaxed-SIMD,
-then rebuild TypeScript.
-
-Packed native/Wasm smokes use the selected Node executable to run npm's CLI
-directly. Package verification and the archive fixture use the same resolver
-so Windows paths containing spaces remain single arguments. The smoke scripts
-bound each subprocess to five minutes and hide helper windows. Offline local checks can set `npm_config_offline=true` and
-`npm_config_cache=<repo>/target/npm-cache`; defaults retain ordinary npm behavior.
-
-The `benchmark-diagnostics` feature additionally compiles the private raw-binding
-`__ndarxNativeMemorySnapshot` function. It reports per-environment live wrapper,
-unique backing and capacity counts plus cumulative registrations, releases and
-finalizations. Views charge one backing; releases also include conversion
-rollbacks. Zero-capacity wrappers are outside this ledger. The counters contain
-only numbers/storage identities, hold no array references, and are absent from
-ordinary builds and the supported facade. The snapshot constructs a numeric Rust
-value under a short immutable borrow; N-API conversion happens after that borrow
-ends. Calling N-API while mutably borrowing the registry can trigger reentrant
-finalization. See the
-[owner-lifetime diagnostic packet](developer-preview.md#native-owner-lifetime-diagnosis)
-for observations and the axis-borrowing decision.
-
-### Supported-facade lifetime
-
-`js/stable-api.ts` keeps cached immutable metadata in each facade's private
-ownership record, alongside its backend array. Do not restore a third global
-raw-array metadata WeakMap: the composed large-buffer diagnostic retained old
-batches under normal incremental GC with that cache. The two identity/brand
-maps remain private; no raw backend properties or public manual-free API are
-added. Trusted experimental arrays that have no supported facade read fresh
-metadata. Preserve frozen shape/stride identity, receiver branding, view
-ownership and experimental interoperability when changing this boundary.
-The unchanged installed CSV native matrix passed on Node 22/24 (three fresh
-processes each), but the corresponding Wasm matrix did not. See the exact
-archive identities and limits in the developer-preview packet.
-
-The [candidate-preparation record](alpha-candidate-preparation.md) records the completed
-A1.4 repair and source dispositions plus A3's ordered validation matrix, including the
-distinction between local package smokes and hosted root-plus-seven archive evidence. It
-references this guide and CI as command authority and does not introduce a second runner.
+| If you need to… | Start here |
+| --- | --- |
+| Choose work or check its status | [Execution queue](../plan.md#execution-queue) and [task guides](implementation/README.md) |
+| Find the code responsible for a behavior | [Architecture and ownership](architecture.md#ownership-map) |
+| Change the supported API | [Product contract](../PRODUCT.md), [API reference](api-reference.md) and [compatibility policy](compatibility.md) |
+| Verify memory, safety or recovery | [Testing](testing.md), [storage invariants](storage-invariants.md) and [worker checks](worker-validation.md) |
+| Run performance comparisons | [Benchmarking](benchmarking.md) and [worker timing](worker-validation.md#summary-worker-latency) |
+| Check a package or a historical candidate | [Package checks](#package-checks) and [release progress](#release-progress) |
 
 ## Supported development toolchain
 
-- Rust `1.95.0`, selected by the committed `rust-toolchain.toml`.
-- Node.js `22.x` or `24.x`. These are the only current target majors. CI tests both on Linux, Windows, and macOS, and retained-package Wasm smokes also run on both majors. Root and platform manifests use the disjoint `>=22 <23 || >=24 <25` range to mark untested Node 23/25 lines unsupported. npm warns on an engine mismatch by default and rejects it when `engine-strict` is enabled. The runtime `@types/node` dependency stays on the Node 22 declaration line because public declarations must compile against the oldest supported major.
-- npm with the committed `package-lock.json`.
-- Python is optional for ordinary TypeScript/Rust work. It is required for NumPy reference-fixture regeneration and for cross-library comparisons. Fixture work installs the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. The historical canonical comparison uses `benchmarks/requirements-comparison.txt` (NumPy 2.2.6 and threadpoolctl 3.6.0). The separate current-alpha scorecard uses `benchmarks/comparison-cases-current.json` and `benchmarks/requirements-comparison-current.txt` (NumPy 2.5.3 and threadpoolctl 3.6.0); `comparison-report.mjs` selects the requirements from the manifest and its validator receives that exact pinned version. Never use a current-alpha report as fixture evidence or substitute the historical requirements for it. Hosted fixture freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`.
-
-The cross-validation generator computes all four outputs before replacing any
-target, then flushes same-directory temporary files with fixed LF newlines and
-atomically replaces `fixtures.json`, `randomized-alpha-fixtures.json`,
-`float32-kernel-reference.json` and `reduction-recipes.json` only after each complete document has been written
-and synced. This is per-file atomicity, not a four-file transaction. The direct
-1,317-case output remains the named evidence corpus. The deterministic 336-case
-output uses manifest-owned PCG64 seed substreams and does not require Python
-during ordinary tests. The separate 110-case Float32 reference retains the frozen
-expectation source; promoted runtime cases live in the main corpus. The gold generator builds a complete sibling
-staging directory and replaces `tests/gold/fixtures` only after successful
-generation. Removed fixture definitions therefore cannot leave stale committed
-data. If a process is interrupted during the Windows directory swap, the next
-invocation recovers the orphaned backup before generating again, preserving the
-prior corpus.
-
-The same NumPy version can select different power and matrix kernels on
-different hosts. For the small Float32 fixtures, `float32_binary` evaluates
-the usual NumPy operation and checks it against a reproducible result before
-writing either corpus. Power rounds both operands to Float32, evaluates with
-guard digits, then rounds the result to Float32. The observed NumPy power must
-agree within one Float32 step. Matrix products use separate Float32 products
-and additions in increasing inner-index order. Both paths check shape, dtype,
-special values, exact zero signs and the existing numerical budget. This
-choice only affects fixture generation. Keep the [cross-host checks](testing.md#float32-fixture-reproducibility)
-and the exact Git diff gate.
-
-The support floor follows the [official Node.js release status](https://nodejs.org/en/about/previous-releases): Node 22 and 24 are LTS, while the former Node 18 and 20 lines are end-of-life. Do not restore an EOL runtime merely because N-API remains binary-compatible.
-
-### Isolated comparison profiles
-
-The historical comparison and current-alpha scorecard require incompatible exact NumPy pins
-(`2.2.6` and `2.5.3`). Keep them in separate virtual environments; do not update the
-fixture or historical-comparison interpreter in place. For the current-alpha profile on
-Windows, create it from the supported CPython line and select it explicitly:
-
-```powershell
-py -3.12 -m venv .venv\comparison-current
-$python = '.venv\comparison-current\Scripts\python.exe'
-& $python -m pip install -r benchmarks/requirements-comparison-current.txt
-node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --python-bin $python --threads 1 --preflight
-```
-
-The equivalent platform-specific virtual-environment path is valid elsewhere. A successful
-read-only preflight checks the exact NumPy/threadpoolctl/BLAS profile, but it is not permission
-to time a contended host or a checkout in place of a retained package.
-The [current-scorecard instructions](benchmarking.md#current-alpha-scorecard) document
-the completed A1.4 evaluator repair and the retained-package timing commands. The
-historical Q1/Q2 experiments, optional current scorecard, mandatory A4 alpha observations
-and protected beta floors are different evidence gates.
-
-Run identity-generating validation entrypoints sequentially in one checkout.
-`scripts/run-vitest.mjs` refreshes `js/build-identity.ts` before each suite; simultaneous
-launches can contend on its atomic replacement on Windows. Parallel read-only checks are
-fine when they do not consume artifacts another process is regenerating. Use isolated
-checkouts for concurrent full build/test jobs, and never overlap either with measurements.
-
-The root test stack pins Vitest and both coverage providers together at `4.1.12`, with Vite pinned at `6.4.6`, so the test runner and coverage plugins resolve reproducibly. `vitest.config.ts` strips a hashbang only while Vite transforms a repository-owned `.mjs` Node CLI outside `node_modules`: Vite otherwise hoists imports ahead of the hashbang and produces invalid test code. Keep the hashbang in the actual CLI source, keep the transform scoped to repository modules rather than dependencies, and preserve its behavior-level regression test. Update those coupled packages deliberately and verify both supported Node majors.
-
-Release Linux build and runtime images are pinned by digest in `.github/workflows/release.yml` and `.github/workflows/publish-candidate.yml`. Treat their refresh like a toolchain dependency update: inspect the candidate, review architecture/compiler/libc changes, update every matching digest in both rehearsal and promotion matrices, and rerun the full release contract validation.
-
-Run Rust commands from the repository root so rustup sees `rust-toolchain.toml`. Do not override the pinned toolchain in routine development or CI. `Cargo.lock` is committed because the native addon and Wasm bundle are shipped applications; builds and checks use `--locked` so dependency resolution cannot drift silently.
+- Node.js 22.x, 24.x or 26.x and npm. Build release artifacts with Node 24. Use the committed `package-lock.json`.
+  See the [runtime matrix](runtime-support.md) for supported targets.
+- Rust via rustup and the platform's native build tools. The
+  [toolchain file](../rust-toolchain.toml) pins Rust 1.95.0, Clippy and
+  rustfmt. Use `--locked` with the committed Cargo locks.
+- Wasm builds require `wasm-pack`. RustSec checks require `cargo-audit`.
+  The install commands below match [CI](../.github/workflows/ci.yml).
+- Python is optional except for [fixture regeneration](#compatibility-matrix)
+  and Python comparisons. Use separate environments for the different NumPy pins.
 
 ## Clean setup
 
-```bash
+```sh
 npm ci
 rustc --version
 cargo --version
+npm run build:debug
+npm run test:ci -- tests/spec/alpha-public-api.test.ts
 ```
 
-Both Rust version commands should report `1.95.0`. If rustup has not installed the pinned toolchain yet, running either command from the repository root installs the minimal toolchain and its `clippy` and `rustfmt` components.
+The debug build compiles the native addon and TypeScript. The focused
+test checks the root API. For an end-to-end example follow
+[Getting started](getting-started.md). Install the additional tools
+once when running the full checks.
 
-The root lockfile retains metadata for all seven not-yet-published optional
-native packages, even though a source-checkout `npm ci` may omit their actual
-install. npm 11 rejects the lockfile as out of sync when those entries are
-absent. `npm run package:check-platforms` checks both the root declarations and
-each platform entry; verify a clean install with npm 11 when changing package
-metadata. Keep `fuzz/Cargo.lock` synchronized with the core crate before the
-locked nightly fuzz jobs (`cargo fetch --locked --manifest-path fuzz/Cargo.toml`).
-The supply-chain generator validates these lock entries but inventories the
-optional platform packages once from the root release manifest, not again as
-metadata-only npm dependencies with no license field.
-
-Hosted candidate rehearsals also exercise empty-array view indexing and the
-public API contract on Node 22 and 24. A valid index into a nonempty axis of a
-zero-element array must retain an in-buffer anchor for the empty result;
-`slice_axis`, `index_axis`, general basic indexing, and the last-axis fast path
-share this invariant, including nonempty slices of transposed empty parents.
-Node 24's synthetic CommonJS `module.exports` namespace marker is
-checked for identity with the CommonJS object, then excluded from ndarx's
-supported export snapshot. If the CI compatibility-matrix freshness job fails
-after adding tests, run `npm run compat:matrix` and commit both generated files;
-inventory-only generation preserves historical benchmark tables.
-Run `npm run compat:check` before candidate freeze. It performs the same
-read-only freshness comparison as CI, ignoring the volatile generation date
-and Markdown line-ending representation; semantic content must still match.
-`compat:drift` is a separate contract check and cannot replace it.
-The active local product exercise is the
-[standalone developer-preview packet](developer-preview.md); it uses packaged
-archives in a fresh consumer and does not replace clean-SHA or hosted gates.
-Run `npm run test:preview-consumer` for the example's parser, independent-oracle,
-trace and bounded-worker tests. There are twenty tests; one installed-package
-integration is explicitly skipped in the checkout and must pass in each fresh
-consumer. These fast controls also run in the existing Linux/Node 24 CI job;
-they do not substitute for its numerical stress job. The README gives normal,
-forced-GC and opt-in `--trace-memory` commands. Run `npm run memory:soak:native`
-manually after native/TypeScript builds on Node 22 and 24, with no exposed GC:
-one worker, 100 varying-size batches, all 80 analytic outputs each batch, 1 GiB
-RSS/five-minute stops and less than 128 MiB equal-shape batch-20-to-100 growth.
-The default suite runs only its short control smoke, not the full soak.
-The raw adapter capability snapshot identifies the well-known `Symbol.dispose`
-by symbol identity, not its runtime-dependent description (`nodejs.dispose` on
-Node 22 and `Symbol.dispose` on Node 24); other symbols still use their
-descriptions and require explicit classification.
-The symbol-name regression exercises the same canonicalization function used
-by the raw snapshot subprocess without loading Wasm in native-only JS jobs;
-the dedicated Wasm facade job builds Wasm and runs the full adapter contract.
-The bounded-array fuzzer treats a repeated slice that exceeds the cross-backend
-byte-stride limit as a required `ValueError`, even for an empty view. A valid
-axis and nonzero step alone do not override this portability guard.
-An empty view may have a valid end-of-buffer anchor while its row stride would
-lead beyond that buffer if a nonexistent element were addressed. The core
-strided-to-C copy must return without reading row starts when `size() == 0`;
-the regression constructs a `[3, 0]` view anchored at the buffer end and
-requires `to_c_contiguous()` to produce an owned empty result without a panic.
-The native `test:ci` command runs the exhaustive million-element layout
-fixture in a separate one-worker Vitest process from the other tests. This
-preserves full coverage while avoiding a Windows Node 24 worker-channel close
-observed after the long fixture in a crowded hosted process. A direct
-`scripts/run-vitest.mjs <test>` call still runs only the requested selection.
-The Git-environment isolation test has its own 20-second timeout because it
-starts two temporary repositories and many Git subprocesses; other tests keep
-Vitest's default timeout. A timeout elsewhere is not silently waived.
+```sh
+cargo install wasm-pack --locked --version 0.13.1
+cargo install cargo-audit --locked --version 0.22.2
+```
 
 ## Building
 
-For a native debug build equivalent to the JS test jobs:
+| Target | Commands, in order |
+| --- | --- |
+| TypeScript only | `npm run build:ts` |
+| Debug native plus TypeScript | `npm run build:debug` |
+| Release native plus TypeScript | `npm run build` |
+| Release native, scalar Wasm and TypeScript | `npm run build:all` |
+| Both adapters for local checks | `npm run build:rs:debug`, `npm run build:wasm`, `npm run build:ts` |
 
-```bash
-npm run build:rs:debug
-npm run build:ts
-```
+Run scalar checks before adding optional Wasm flavors. A successful scalar
+build replaces the generated set. For all flavors, build scalar, then
+`npm run build:wasm:simd`, then `npm run build:wasm:relaxed-simd`,
+then rebuild TypeScript. With a matching local `wasm-bindgen`, append
+`-- --no-install` to each Wasm build for offline work. This also skips
+downloadable wasm-opt and changes the optimization conditions.
 
-`npm run build:ts` removes `dist/` before invoking TypeScript. It then writes an ignored
-`js/build-identity.ts` input from a clean full Git revision (or `null`), compiles, and writes
-`dist/release-metadata/build-identity.json`. The sidecar records deterministic static closures
-for the stable, experimental, and combined comparison entrypoints. This prevents stale test,
-benchmark, declaration, source-map, or provenance output from leaking into later builds and
-package inspection. Bare `tsc` is not a supported build entrypoint because it can bypass that
-generation boundary.
+Use the package scripts. `build:ts` clears `dist/`, generates the source
+identity, compiles and writes `dist/release-metadata/build-identity.json`.
+Bare `tsc` bypasses that process. The native scripts regenerate the loader.
+Keep generated loaders, declarations, native binaries, `dist/` and
+`wasm-dist/` out of commits.
 
-For a native release build:
+Builds and tests that write identity files must run sequentially in a
+checkout. A verifiable build requires the physical Git root, a full HEAD
+revision, clean tracked and untracked status and no hidden index entries
+(`assume-unchanged` or `skip-worktree`). A dirty development build can
+have a null identity. Rebuild after any source or documentation change
+before collecting revision-bound evidence. Keep timing runs isolated.
 
-```bash
-npm run build:rs
-npm run build:ts
-```
+## Check the TypeScript recipes
 
-The Node-targeted Wasm fallback has a separate build:
+Before installing dependencies, try `npm run recipes -- --find fft`.
+Discovery reads the local catalog without loading ndarx or TypeScript.
+After building, use `npm run recipes` to compile and run the
+[task index](../README.md#choose-a-typescript-recipe) examples. For a
+single example use `npm run recipes -- align`. The [recipe project](../examples/recipes/tsconfig.json)
+uses strict Node16 resolution against the built package declarations.
+It deliberately omits the repository source aliases. Output goes to
+`target/recipes`, outside the package. The native and Wasm example jobs
+in CI set `NDARX_EXPECT_TIER` to catch unexpected fallback.
 
-```bash
-npm run build:wasm
-npm run build:ts
-```
+Keep each file self-contained, with deterministic input, an assertion
+on the result and an import from `ndarx`. Add its name to
+[`run.cjs`](../examples/recipes/run.cjs) with the task, APIs and search
+terms a caller might know. Update the README task index, then run
+`npm run docs:api` and `npm run docs:api:test` to refresh and check the
+[reference links](api-reference.md#find-a-working-example).
+Run both [native and forced Wasm](getting-started.md#exercise-the-nodejs-wasm-fallback)
+before changing the guidance. Use the workflow benchmarks for performance
+claims. Recipe fixtures are intentionally small.
 
-To run the raw adapter boundary check locally, build both artifacts before
-running the shared TypeScript and contract checks:
+The [cross-platform recipe run](https://github.com/valerypopoff/ndarx/actions/runs/50834804545)
+checked the seven recipes from `b644379` on Ubuntu 24.04 x64 (Node 22.23.5
+and 24.22.3) and macOS 15 arm64 (Node 22.24.0 and 24.24.0). Each runner
+built a debug native addon and also ran the same portable Wasm build.
+All 56 recipe executions passed with identical printed results. This
+checks the examples and backend selection. It does not measure speed.
 
-```bash
-npm run build:rs:debug
-npm run build:wasm
-npm run build:ts
-npm run adapter:check
-```
+### Blind onboarding checks
 
-The scalar Wasm build first removes every generated scalar/SIMD flavor and package-control file, builds into a temporary directory, verifies the expected files, and then installs only the completed scalar artifacts. It recreates the intentionally empty `wasm-dist/.npmignore` so wasm-pack's generated `.gitignore` cannot hide the selected `wasm-dist/` files from the root npm package. SIMD and relaxed-SIMD commands replace only their own flavor through the same temporary-directory boundary. Each flavor exports the internal `__ndarxBuildIdentity` diagnostic and the builder rejects a mixed full-SHA/null or mismatched-SHA flavor set. The Wasm package manifest enables Binaryen validation for every instruction family that these three Rust targets may emit; those validator flags do not add SIMD instructions to the scalar module. This prevents a failed or scalar-only build from packaging stale optional flavors, makes clean-checkout packing independent of ignored local files, and prevents optional flavor builds from failing only at the optimizer step.
+Seven independent AI sessions started at the README in an already built
+checkout. Each had access to public docs, examples, declarations and the
+CLI. Task prompts gave inputs and expected behavior without naming APIs.
+The first three sessions and three fresh repeats completed the same tasks.
 
-`dist/`, `wasm-dist/`, generated napi loader files, and native `.node` binaries are build artifacts and remain ignored. Do not commit them. `Cargo.lock` is the deliberate exception: review and commit lockfile changes whenever dependency resolution changes. The native and Wasm identity build scripts explicitly watch source-controlled worktree paths, including `.claude` and `.gitattributes`, plus focused Git `HEAD`/index/ref state instead of recursively watching the repository root: that preserves dirty-worktree and checkout detection while excluding `target/`, generated distributions, and dependency directories that would make every build invalidate itself on its own output.
-The core build-identity test checks that every tracked top-level entry is covered by
-the watch list, so a newly tracked root file or directory cannot silently omit it.
-Both the Rust and JavaScript identity generators ignore inherited `GIT_*` overrides and
-require Git's physical top-level directory to equal the source root. An exported tree,
-nested subdirectory, failed Git probe, or dirty checkout emits no source identity; do not
-substitute a nearby clean repository's SHA. Git's repository-ownership checks still apply:
-if Git refuses the checkout, resolve ownership or trusted-directory configuration through
-normal operator setup rather than forcing an identity into build output.
+| Task | What needed clarification |
+| --- | --- |
+| Repair two interleaved batches, count faults and retain the first RMS | Signed infinity counts are per sample. Saturated frames count once per row. |
+| Select fallback readings, demand and IDs twice with fewer valid rows | Every selector requires a finite result. Consume returned prefixes before reuse. The fallback tooltip belonged on `readFiniteColumns`. |
+| Fit a line, reject a constant predictor and flag large offsets | Search for `intercept`, pack the design once and read two coefficients for raw prediction batches. |
 
-The native build scripts regenerate `index.js` from the same seven-platform contract that owns optional dependency names and `npm/*/package.json` manifests. Linux release containers compile the `cdylib` with pinned Cargo directly, so their cross-toolchain images' bundled Node versions are not used. Consumer and registry release evidence runs on Node 22 and 24; artifact assembly and the protected publisher use Node 24. Do not run `napi prepublish`: in the pinned CLI it publishes platform packages as a side effect. Release assembly and publication are separate, explicit commands documented in [`releasing.md`](releasing.md).
+A seventh session ranked three-column alerts twice and verified independent
+results. All sessions completed their tasks. The repeated tasks checked
+whether the examples could be adapted after editing. They cannot establish
+faster onboarding, human usability or clean-install readiness.
+
+## Installed application coverage
+
+The [standalone starter](getting-started.md#run-outside-the-checkout) creates a
+private, editable project from one recipe. After `npm run build:debug`, run
+`npm run test:app` for native. For Wasm, build the fallback and set
+`NDARX_FORCE_WASM=1` before the same test. It checks destination collisions,
+copies only the project inputs and local archives to another directory,
+reinstalls offline with the populated npm cache and checks local resolution,
+backend selection and execution. This is a development check. Release archive
+validation and the retained preview workflow remain separate.
+
+Windows x64 checkout trials reproduced a root-only install that passed
+strict TypeScript compilation and failed at runtime after a native-only
+build. The starter passed creation, relocation and restart checks on Node
+22.22.3 and 24.15.0 with native ranking and Wasm-only sensor cleaning.
+The latter build had no native addon. The root lockfile now pins the
+coverage toolchain's transitive `semver` to 7.8.6.
+
+The native and Wasm smoke checks and `npm run test:app` share
+`scripts/packed-consumer.mjs`. Each install exercises 33 CSV, 68 batch,
+67 array workflow and 5 financial tests. The array suite includes the
+camera and regression controls from `tests/support`, plus ranking, meter
+costs, channel spread, depth selection, fallback readings and fault repair.
+Update the explicit file list when adding an application. The preview test
+compares it with every application module on disk. The historical 6f8c108
+replay keeps its original three suites and exact counts.
+
+The starter also compiles all seven recipes in the relocated ESM project.
+On npm 11.19.1 a newly generated lock could omit unavailable platform
+packages and then fail `npm ci` even with optional installs disabled.
+The starter records missing optional entries under ndarx and preserves
+the installed archive paths and integrity hashes. Test with a new folder
+and a populated cache. See [standalone installation](getting-started.md#run-outside-the-checkout).
 
 ## Required local checks
 
-For a release freeze follow the [ordered A3 matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix)
-and [campaign review](qualification-campaign.md). A workflow change that
-alters runner counts or time limits requires a fresh cost estimate and
-the release workflow policy tests. Recheck generated compatibility counts
-after adding tests.
-
-Run these before submitting a change:
+During development, run focused tests with `npm run test:ci -- <file>`
+or `npm run test:ci -- --force-wasm <file>`. For a full review build
+both adapters as above, then run these commands in order. Inspect failures
+before proceeding. Update the owning documentation alongside code, tests,
+contracts and generated evidence.
 
 ```bash
 cargo fmt --all -- --check
@@ -615,48 +192,55 @@ npm run test:ci
 npm run compat:drift
 npm audit --audit-level=high
 npm audit --omit=dev --audit-level=high
-cargo audit
+cargo audit --deny warnings --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0173
 ```
 
-The API-reference freshness check treats CRLF and LF as equivalent, so a normal
-Windows checkout cannot fail solely because Git converted the generated file's
-line endings. Its regression test still rejects semantic reference drift.
-Workflow-policy tests likewise normalize checkout line endings before applying
-literal negative-control mutations; mutation fixtures must exercise their intended
-workflow change on Windows as well as LF-only checkouts.
-The Phase-A Vitest snapshot and all four NumPy 2.2.6 cross-validation fixture JSON files
-are explicitly checked out with LF through `.gitattributes`. Vitest and the fixture generator
-may rewrite unchanged files during a full suite or freshness check; without this policy, a
-Windows `core.autocrlf` checkout can become semantically unchanged but operationally dirty, and
-the provenance guard must correctly withhold a later build identity. Keep the policy and its
-Git-attribute regression test when adding a rewritten snapshot or fixture output.
-Native/Rust and JavaScript build identity require the physical repository root, a full
-HEAD revision, a clean tracked/untracked status, and a Git index without
-`assume-unchanged` or `skip-worktree` entries. Git status alone does not reveal
-edits hidden by those index flags. Checkout-facing benchmark diagnostics and the
-regression gate use the same fail-closed JavaScript probe, which strips inherited
-`GIT_*` overrides. A scoped `--save` regression capture may ignore only
-untracked baseline JSON outputs; changes to tracked baseline files still make
-the checkout dirty. The legacy `perf:report` command labels its full
-revision from that same checkout probe and records dirty state explicitly; its
-historical report is still diagnostic, not protected release evidence.
-The regression-gate launcher's separate tracked-baseline lookup also strips
-ambient Git repository/index overrides. Release SBOM timestamps resolve a
-revision from the physical checkout and query that exact commit under the same
-sanitized Git environment. `release:pack` checks the live checkout against the
-compiled identity before replacing retained archives; a stale but internally
-consistent `dist/` cannot bless later source or documentation edits. After
-generating legal metadata, it snapshots the complete dry-run root package
-inventory and each contracted platform payload before replacing staging;
-the packed bytes must match those snapshots exactly.
+### Checks by change
 
-The documentation-link check excludes generated/dependency directories and the exact
-repository-relative `benchmarks/reports/local/` historical snapshot tree. Ordinary docs,
-other report documentation, and unrelated directories named `local` remain checked;
-links from checked documents into the excluded tree still require valid targets.
+For [table preparation](getting-started.md#prepare-a-table), run
+`npm run test:ci -- tests/spec/float-preparation.test.ts tests/crossval/alpha-crossval.test.ts tests/crossval/alpha-randomized-crossval.test.ts`
+and repeat with `--force-wasm`. Rebuild both adapters after changing
+the shared comparison and clipping kernels. Use the [preparation
+benchmark](benchmarking.md#float64-preparation) to check speed and memory.
 
-For a provenance-affecting build or benchmark change, also run the focused identity and report
-checks in native and forced-Wasm modes, then build every shipped Wasm flavor:
+For the optional [NumPy file adapter](../examples/numpy-files.mjs),
+install the pinned comparison peers with `npm ci --prefix benchmarks/p0 --ignore-scripts`
+and use Python with the fixture NumPy version. Run
+`node --test benchmarks/p0/numpy-files.test.mjs` normally and with
+`NDARX_FORCE_WASM=1`. Python creates C-order files and verifies the
+transposed results. The tests also cover offset buffers, invalid layouts,
+unsupported dtypes and truncated files. Keep the codec out of the package
+dependencies and the supported entry point.
+
+For byte conversions, run `npm run test:ci -- tests/spec/uint8-import.test.ts tests/spec/uint8-export.test.ts`
+and repeat with `--force-wasm` after the file names. Use the
+[camera control](testing.md#signal-image-and-regression-controls) to verify
+both payload sizes and exact RGB output against fresh packages. For
+Wasm byte projections, include `tests/spec/wasm-byte-projection.test.ts`
+and run the [repeated Float64 control](testing.md#repeated-wasm-byte-projections).
+
+For large Float64 ownership changes, run `tests/spec/dense-lifetime.test.ts`
+on both backends. Then run the [installed Wasm lifetime checks](testing.md#installed-wasm-lifetime)
+without exposed GC. Include the first use of each result in timings.
+For [scalar vector operations](storage-invariants.md#large-wasm-float64-vectors),
+also run both [full-size application schedules](testing.md#full-size-signal-and-regression-soaks).
+
+| Change | Additional checks |
+| --- | --- |
+| Core, public API or adapters | `npm run test:ci:wasm:all` after the scalar build. Follow [contract tests](testing.md#supported-alpha-contract-gates) and [evidence update order](validation-dependency-map.md#required-update-sequence). |
+| Storage, indexing or unsafe code | [Storage and view tests](testing.md#focused-storage-and-view-contract), Miri, AddressSanitizer and [bounded fuzzing](testing.md#bounded-cargo-fuzz-targets) |
+| Array lifetime | [Native memory controls](testing.md#native-memory-controls), [teardown](testing.md#native-worker-teardown) and `npm run memory:soak:native` on each supported Node major without exposed GC |
+| Numerical behavior | [Numerical checks](implementation/07-numerical-correctness.md#focused-implementation-gate) and [application precision](testing.md#application-precision-controls) |
+| Examples | `npm run test:preview-consumer`, [batch checks](worker-validation.md) and [installed applications](testing.md#installed-application-matrix) |
+| Signal, image and regression | [Standalone recipes](../examples/array-apps/README.md) and [installed copy checks](testing.md#signal-image-and-regression-controls) |
+| Wasm build tooling | `node --test scripts/build-wasm.test.mjs`, scalar suite, each shipped flavor and [package checks](#package-checks) |
+| Benchmarks | [Dependency setup](benchmarking.md#dependency-setup), `npm run bench:comparisons:test` and `npm run bench:diagnostic:test`. Always run Vitest benchmarks in one-shot mode with `vitest bench --run`. |
+| Documentation | For prose alone run `npm run docs:claims`, `node scripts/check-doc-links.mjs` and `git diff --check`. Also check the generated API for contract changes and refresh the [compatibility inventory](#compatibility-matrix) when tests change. |
+
+### Build identity and provenance
+
+For a build or benchmark change affecting provenance, run the identity
+and report checks on both backends. Then build every shipped Wasm flavor.
 
 ```bash
 npm run test:ci -- tests/spec/build-identity.test.ts tests/spec/wasm-build-identity.test.ts tests/spec/retained-benchmark-provenance.test.ts tests/spec/benchmark-comparison-schema.test.ts
@@ -666,525 +250,16 @@ npm run bench:comparisons:test
 npm run build:wasm
 npm run build:wasm:simd
 npm run build:wasm:relaxed-simd
+npm run build:ts
 ```
-
-`api:check` compares CommonJS, ESM, generated declarations, every supported
-array method/property, forbidden members, and the supported source graph with
-`docs/public-api-contract.json`. Its fresh-process isolation probe snapshots the
-direct raw binding before loading the root in both import orders, so eager
-loader/prototype mutations cannot hide behind a post-loader baseline. The root-first
-probe also verifies that experimental-only modules, including the long-tail dtype
-promotion policy, are not initialized by the supported entry point.
-It also compiles the stable and experimental consumer cases against generated
-`dist` declarations, so source-only path aliases cannot hide a stale package
-type barrel. `typecheck:public` runs the same positive and negative cases
-against source modules.
-`typecheck:harness` compiles the shared stable-alpha fixture runner and its
-root-only consumers so the process snapshot cannot rely on Vitest transpilation
-to hide a type error. `runtime:check` parses and validates the exact declared
-Node/platform matrix rows and the owned runtime-assertion steps; missing, duplicate, extra, or
-comment-spoofed coverage fails. Run the API
-checks after `build:ts`; they inspect the generated package declarations and
-runtime modules.
-
-`adapter:check` must run after both the native addon and Node-targeted Wasm artifacts are built.
-It loads each raw binding in a fresh process and validates the reviewed
-[`docs/adapter-capabilities.json`](adapter-capabilities.json) classification. A raw export or
-prototype member cannot appear without an explicit category, and a `required` capability must
-exist on both adapters. Raw capability presence is not public support: only the supported facade
-and its contract manifest promote a method or operation.
-
-The experimental long tail now has a lower-level seam in [`js/p2-internal.ts`](../js/p2-internal.ts).
-That module owns raw-array type guards, active-backend promotion, flat-data access, array
-construction, checked shape/axis/index helpers, and the shared experimental dtype-casting
-predicate. It may depend on the loader and other core
-utilities, including [`js/nested-array.ts`](../js/nested-array.ts) for checked nested-number
-normalization, but it must not import a domain module. [`js/p2-core.ts`](../js/p2-core.ts) remains the
-deep-import compatibility owner and consumes this seam until individual `p2-*` veneers become
-real domain owners. Name backend-neutral promotion helpers `toActiveBackend` so forced Wasm is
-never described as native. The shared `product` helper delegates to the checked shape-product
-guard, so oversized experimental iteration shapes fail before an imprecise loop bound or staging
-allocation can be created. `cStrides` applies the same dimension and safe-product checks before
-flat-index arithmetic can lose precision, and checks metadata rank before allocating its stride
-vector. Keep fallback-only helpers such as `transposeWithAxes` in this seam; do not re-export them
-from a domain namespace merely because a domain operation uses them.
-
-The first domain extraction is complete for set operations: [`js/p2-setops.ts`](../js/p2-setops.ts)
-now owns membership and one-dimensional set routines. Keep `p2-core.ts` as the compatibility
-re-export for existing deep imports, and add future implementation changes to the domain module so
-the compatibility barrel does not become a second owner.
-
-The indexing extraction is also complete for [`js/p2-indexing.ts`](../js/p2-indexing.ts). That
-module owns axis transforms, broadcasting, copy/fill indexing, coordinate conversion, and
-index-selection helpers; `p2-core.ts` re-exports them for deep-import compatibility and may consume
-them from its remaining domains, but does not implement them. Keep implementation changes in the
-domain module and preserve the native/Wasm focused indexing and entrypoint-isolation checks when
-changing it.
-
-The first construction/grid slice is complete for [`js/p2-array.ts`](../js/p2-array.ts). It owns
-conversion/layout helpers, `atleast_*`, `logspace`/`geomspace`, `indices`/`ix_`/`ogrid`/`mgrid`,
-and `vander`; `p2-core.ts` is only their compatibility re-export. Keep changes to these
-implementations in `p2-array.ts`, preserve its no-`p2-core` dependency boundary, and run the
-direct-domain plus barrel-identity checks in both native and forced-Wasm test processes. The
-experimental `p2Array` namespace is assembled by `p2-array-compat.ts`, which preserves the
-deferred helper names while the domain extraction proceeds incrementally.
-
-The elementwise/logical/comparison/bitwise ufunc slice is complete for
-[`js/p2-ufunc.ts`](../js/p2-ufunc.ts). Keep its private broadcast-map helpers in
-`p2-ufunc-internal.ts`; do not move them into `p2-core.ts` or expose them through the experimental
-namespace. `p2-core.ts` is only a compatibility re-export for the moved functions and the shared
-`ComplexArray` type. Preserve the no-`p2-core` dependency boundary and run the direct ufunc,
-barrel-identity, native, and forced-Wasm checks when changing this domain. The remaining sorting
-and miscellaneous helpers stay deferred until their behavior is characterized as coherent
-slices. Preserve NumPy's special-number rules for signed NaN sources in `copysign` and
-`signbit`, and resolve signed-zero ties in all four extrema helpers consistently. The public `round`
-helper intentionally keeps its JavaScript-compatible half-toward-positive-infinity behavior;
-`rint` is the ties-to-even helper. The existing ndarx `spacing` contract intentionally returns a
-positive distance for finite inputs. Keep `nextafter` and sign-bit inspection on their shared
-module-local IEEE-754 buffer so elementwise calls do not allocate an `ArrayBuffer` per value. Keep
-zero-valued `mod`/`remainder` results signed like their divisor, including exact multiples, and
-keep `modf` fractional and integral zeroes signed like their input.
-
-The statistics extraction is complete for [`js/p2-stats.ts`](../js/p2-stats.ts). Keep unique,
-quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting, and sorting
-(`sortComplex` plus flattened experimental `partition`/`argpartition`/`lexsort`) changes in that
-owner; `p2-core.ts` is only their compatibility re-export. The
-private `minMaxNumbers` helper belongs to `p2-stats-internal.ts` and must not leak through
-`p2Stats`. Preserve the no-`p2-core` boundary, direct-domain/function-identity checks, and native
-and forced-Wasm statistics suites when changing this domain. Validate quantiles before optional
-native dispatch, preserve an empty quantile list as a leading zero-length result axis, propagate
-ordinary quantile NaNs consistently, and keep histogramdd range and
-staging-size validation ahead of temporary edge/count allocations. Preserve NumPy's special-number
-identity rules in `unique` (signed zeros are one value) and reject descending explicit histogram
-edges before constructing output arrays; reject non-finite histogram ranges before edge generation.
-Keep `digitize`'s NaN placement at the outside of a monotonic bin sequence. For NaN reductions,
-distinguish an omitted axis (full reduction) from an explicitly empty axis list (element-wise
-identity reduction), and distinguish a
-rank-zero scalar from an output that retains a zero-length axis. Avoid speculative first-quantile
-work when a multi-quantile result is requested. Validate experimental `partition` and
-`argpartition` `kth` values as safe integers before selecting their pivot, and keep them plus
-`lexsort` and `sortComplex` on the same total-order special-number comparator as `unique`.
-
-The FFT extraction is complete for [`js/p2-fft.ts`](../js/p2-fft.ts). Keep FFT, real/Hermitian,
-frequency, shift, and N-dimensional changes in that owner; `p2-core.ts` is only the compatibility
-re-export. Preserve its no-`p2-core` dependency boundary, keep optional native/JS fallback
-selection local to the domain, and run the direct FFT, barrel-identity, native, forced-Wasm, and
-Phase H/J parity checks when changing it. Keep FFT axis lists unique and validate every requested
-`irfftn` length before staging output; do not silently discard resize dimensions. I/O and the
-remaining miscellaneous helpers stay deferred. The one-dimensional `irfft` and N-dimensional `irfftn`
-fallbacks must use the same truncate/pad rule when an explicit output length differs from the
-supplied half-spectrum. Dispatch a resized `irfft` spectrum directly to that fallback; the native
-kernel is reserved for an already matching half-spectrum rather than being used for control flow.
-
-The linear-algebra extraction is complete for [`js/p2-linalg.ts`](../js/p2-linalg.ts). Keep LU/eigen,
-contraction, matrix/tensor, norm, `einsum`, and diagonal changes in that owner; `p2-core.ts` is only
-the deep-import compatibility re-export. Preserve the no-`p2-core` dependency boundary, keep
-dtype-result and casting helpers local to the domain, and keep the deterministic eigenvalue fallback
-in the private [`js/p2-linalg-internal.ts`](../js/p2-linalg-internal.ts) seam. Run direct-domain,
-barrel-identity, native, forced-Wasm, and linalg/einsum parity checks when changing it. The
-polynomial-root helper may consume that private fallback, but the linalg domain must not import the
-compatibility barrel or expose the fallback as a public experimental export.
-
-The I/O extraction is complete for [`js/p2-io.ts`](../js/p2-io.ts). Keep persistence, text,
-regex, iterator/function/string construction, archive, and intentional `memmap` behavior in that
-owner; `p2-core.ts` is only the deep-import compatibility re-export. Preserve the private ndarx
-JSON/gzip format contract, checked staging/shape guards, and no-`p2-core` dependency boundary.
-Archive writers use null-prototype payload records, and loaders define own enumerable result
-properties, so filenames such as `__proto__` cannot be dropped or interpreted through
-`Object.prototype` while the historical ordinary-record result shape is preserved. Retain that
-behavior when changing the archive format. The single-array and archive readers also reject null,
-primitive, and array envelopes before reading fields or iterating entries.
-Validate each persisted entry's format, rank/dimensions, and one-GiB JavaScript staging bound before
-decoding its values or constructing an active-backend array; do not rely on a backend-specific
-allocation failure for malformed private-format files.
-Run direct-domain, barrel-identity, native, forced-Wasm, and file-roundtrip checks when changing
-it. This is an experimental analogue, not NumPy `.npy`/`.npz` interoperability; the remaining
-miscellaneous helpers are still deferred.
-
-The random-generation extraction is complete for [`js/p2-random.ts`](../js/p2-random.ts). Keep
-seeded state, distribution fallbacks, optional native random kernels, and axis-aware sampling in
-that owner; `p2-core.ts` is only the deep-import compatibility re-export. Preserve the
-no-`p2-core` dependency boundary and run the direct random, barrel-identity, native, and
-forced-Wasm checks when changing this domain. The module-level and per-instance APIs share
-probability validation and weighted-selection helpers while retaining separate random-state
-sources. Remaining miscellaneous helpers stay deferred.
-
-The first miscellaneous extraction is complete for [`js/p2-misc.ts`](../js/p2-misc.ts). Keep
-flat iteration, `nditer`/`ndindex`/`ndenumerate`/`nested_iters`, broadcast iterators and shape
-validation, `i0`, buffer-size controls, and `show_runtime` in that owner; `p2-core.ts` is only
-the deep-import compatibility re-export. The `p2Misc` namespace is assembled by
-[`p2-misc-compat.ts`](../js/p2-misc-compat.ts), which re-exports the statistics-owned partition
-helpers, the stacking-owner composition helpers, and deferred datetime, polynomial, window,
-error-state, and testing helpers without making the owner depend
-on the broad barrel. Keep the shared `i0Scalar` approximation in the private
-`p2-misc-internal.ts` seam; do not expose it through `p2Misc`. Preserve the no-`p2-core` boundary,
-direct-domain/function-identity checks, and native/forced-Wasm iteration and runtime coverage when
-changing this slice.
-
-The experimental composition owner is [`js/p2-stack.ts`](../js/p2-stack.ts). Keep `block`,
-`dstack`, `columnStack`, `rowStack`, `vsplit`, `hsplit`, `dsplit`, and `unstack` there and leave
-`p2-core.ts` as their deep-import compatibility re-export. The owner may use only the low-level
-array/axis conversion seam, loader concatenate/stack/split primitives, and indexing's `squeeze`
-fallback; it must not import `p2-core.ts` or `p2-misc-compat.ts`. Preserve the existing recursive
-`block` depth-to-axis rule, scalar/1-D/2-D stack normalization, rank guards, numeric versus
-explicit-index splitting, and `indexAxis`/`take` plus `squeeze` unstack fallback. The adapter must
-re-export the owner directly, retain the exact 76-member `p2Misc` namespace, and neither introduce
-`p2Stack` nor pull supported `concatenate`/`stack` into this experimental owner. Run direct-domain,
-barrel-identity, generated ESM/CommonJS package, native, and forced-Wasm checks whenever this
-surface changes. Keep numeric-section and explicit-index split dispatch in the private shared
-helper so each public split path promotes the input exactly once.
-
-The Lite optimization boundary now uses the exported `isNdArrayLite` guard in the array fast
-paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard relies on
-module-private `WeakSet` identity rather than the retained legacy marker, so arbitrary objects
-cannot enter the Lite path merely by copying that property. Internal fast-factory initialization
-uses an `unknown`-narrowed record instead of `any`, preserving the marker for compatibility while
-removing dead pooled-output state. The loader's wrapped raw exports now use an explicit local
-capability interface with optional accelerator members, rather than an `as any` destructure. This
-interface intentionally targets the experimental `INdArray` contract instead of generated native
-declarations, whose backend-specific `NdArray` classes are not identical. Remaining per-export
-raw extraction casts and broader `p2-*` dynamic-boundary cleanup are separate tasks. Calls from
-the public adapter pass through one `promoteBindingArg` boundary helper, so the raw unary and
-binary contracts do not repeat unchecked promotion assertions. Every optional or diagnostic
-operation projected through that interface is marked optional; an absent direct experimental
-operation becomes one descriptive runtime error rather than an eventual attempt to invoke
-`undefined`. Diagnostic-only capabilities retain `undefined` when absent so callers can
-feature-detect them without converting the absence into a false capability. Optional exports that
-need distinct fallback or ownership behavior continue to use their specialized per-export paths
-until the remaining dynamic-boundary cleanup is complete.
-
-Optional Arrow integration follows the same fail-closed rule: `js/interop.ts` reads opaque
-callbacks through captured intrinsic `Reflect.apply`/`Function.prototype.bind` references, so a
-third-party callback cannot replace the receiver-preserving bind operation with an own property.
-Malformed getters remain unavailable capabilities rather than load-time failures.
-
-The broad backend-facing array contract is explicitly experimental. [`js/ndarray.ts`](../js/ndarray.ts)
-defines `ExperimentalNdArray` and its `RawNdArray` alias; `INdArray` remains only as a documented
-experimental compatibility alias. [`js/experimental.ts`](../js/experimental.ts) exports all three
-names, while the supported root continues to expose its separate `SupportedNdArray` facade.
-
-The promoted optional accelerator wave keeps binary `addInto`, `subtractInto`, `multiplyInto`,
-and `divideInto`, plus unary `negativeInto`, `absInto`, `sqrtInto`, `expInto`, and `logInto`,
-available in both raw adapters. Their thin Wasm bindings delegate to the same core
-`binary_ufunc_into` or `unary_ufunc_into` owner as native; [`js/loader.ts`](../js/loader.ts) still
-retains capability checks and snapshot-safe fallbacks for older or partial artifacts. The
-experimental API therefore gains no new semantic branch when an adapter is missing a writer.
-The shared core uses guarded native SIMD for `exp`/`log` only inside the range implemented
-correctly by `wide`, and scalar f64 math for edge values. Wasm selects `libm` scalar
-implementations because wasm32 floating-point transcendental intrinsics can trap. The native
-guard is evaluated per four-element chunk, so one edge value does not demote neighboring safe
-chunks or require a redundant whole-slice pre-scan.
-
-The allocating `(M,N) op (N,)` Float32/Float64 fast path in
-`crates/core/src/ufunc.rs::try_binary_broadcast_row` now uses the existing
-ordered input-read owner and writes directly into the pooled byte output with
-the shared binary helpers. Shared backing is borrowed once; nonzero offsets
-remain bounded logical spans. Do not restore full input snapshots or a second
-typed-output-to-byte copy. The output length becomes initialized only after
-every row is written. Regression tests check all five operations, alias/offset
-and width-seven tail cases, IEEE values, no input mutation and zero snapshots
-on both default and portable core builds. Other layouts/dtypes keep their
-existing fallback; no pool-size or dispatch-threshold policy changed.
-
-`unary_ufunc_into` likewise takes ordered read/write guards for distinct input and output
-allocations; it snapshots only same-allocation views, where the allocation-wide lock and `out=`
-alias semantics require an immutable input copy.
-
-`reduce.rs::reduce` retains its first-axis C-order input copy. A prototype borrowed
-aligned contiguous inputs and passed numerical checks, but the combined mean/std
-copy reduction failed the unchanged long-lived native soak. It is not accepted.
-Preserve normalization when revisiting this owner: dropping it for unaligned or
-non-contiguous inputs can change floating-point association. Empty axis tuples
-and reduction outputs remain independent of their source.
-
-`stats.rs::with_contiguous_typed_slice` confines a typed slice to a callback while
-holding the source guard and validating dtype, layout, logical offset and byte
-span. Variance/std read that slice without an input-sized scratch vector. Their
-two-pass arithmetic uses the grouping above with the existing ddof rules.
-Strided Float64 axis statistics retain a read guard across both passes.
-General strided Float64 global statistics can normalize through one owned buffer.
-Median
-explicitly copies into its sortable vector; never sort borrowed source storage.
-The existing allocation-test executable checks this without timing: warmed,
-uncontended scalar statistics make no heap requests on the tested aligned types,
-and the eight-column variance/std cases make only small output/metadata-sized requests.
-This is not a no-allocation promise for every shape, layout or concurrent call.
-The follow-on in-place arithmetic wave now exposes `addInPlace`, `subtractInPlace`,
-`multiplyInPlace`, `divideInPlace`, and their four scalar counterparts on both adapters. The Wasm
-methods are thin delegations to the shared `binary_ufunc_inplace` and
-`binary_ufunc_scalar_inplace` core owners, so broadcasting, dtype-change rejection, writeability,
-and alias/snapshot behavior remain adapter-independent. The focused ufunc suite exercises every
-method under native and forced-Wasm loading, including direct raw and facade `out=` coverage for
-all five unary writers. The remaining optional raw methods stay deferred until a workload
-justifies promoting them.
-The JS-only `NdArrayLite` write shortcuts are deliberately narrower: they handle only same-shape,
-contiguous arrays with disjoint backing storage, including distinct typed views over one buffer.
-Shape mismatches and overlapping views fall through to the validated core path (or snapshot their
-source first) so broadcast errors and mutation semantics stay consistent. Lite in-place array
-operations use the same trailing-dimension broadcast check as the public contract and snapshot
-overlapping source views before mutation. All Lite mutation paths also reject stride-zero
-`broadcastTo()` destinations before modifying shared storage.
-
-The 50 `parity-tested` compatibility records must cite
-`tests/crossval/alpha-crossval.test.ts`. That runner imports only the supported
-root and executes every selected fixture under native and forced-Wasm paths;
-the validator rejects broad `experimental` cross-validation as root evidence.
-The same manifest maps all 50 APIs exactly once into the bounded randomized
-corpus. Run `npm run test:crossval:randomized` and
-`npm run test:crossval:randomized:wasm` after changing a supported operation,
-fixture generation, comparison policy, or family budget. Use
-`node scripts/check-alpha-backend-parity.mjs --case <id>` for one fresh-process
-reproduction; a family seed or tolerance is evidence policy and must not be
-changed merely to hide a failure. `npm run typecheck:harness` also checks both
-manifest-validator specifications against the validator's `.d.mts` contract.
-The contract rejects reused family seeds, ranks above three, malformed expected
-results, widened tolerances, unused direct-evidence groups, and randomized
-group/operation combinations not present on the API's selected direct IDs.
-Both alpha suites validate their manifest-resolved fixture selection during
-module collection, before defining per-fixture execution tests; the direct
-suite additionally rejects a manifest path outside the repository.
-
-The default Rust feature set includes `parallel`. CI also compiles the scalar
-core without default features and the optional pure-Rust `faer-backend`.
-Full Float64 contiguous reductions in `crates/core/src/reduce.rs` require both
-their operation-specific size threshold and more than one actual Rayon worker
-before entering the parallel path. A one-worker pool stays in the existing
-contiguous kernel (including runtime AVX2 dispatch for sum/mean); ineligible
-small, dtype, or layout cases do not query or initialize the Rayon pool.
-Keep worker-count changes separate from threshold or chunk-kernel tuning when
-measuring a candidate. Core regression tests use explicit one-/two-worker local
-pools and also run their semantic cases without default features; they cover
-threshold boundaries, chunk-edge nonfinite values, extrema ties, signed zero,
-and offset/noncontiguous views. This dispatch rule is not a performance claim:
-retaining a candidate still requires matched package measurements and
-[verified application results](implementation/08-application-acceptance.md).
-
-The [active execution plan](../plan.md) owns the current product order; the
-[performance protocol](competitive-improvement-plan.md#performance-answer-and-optimization-rules)
-owns the bounded before/after packet. Reuse verified diagnostic
-packages while their source/build contract is unchanged; clean retained-artifact identity
-is a separate release requirement. Run exact selected families plus explicit preservation
-cases during a candidate decision, and reserve complete benchmark inventories for the
-documented milestones. A public sum probe must call `sum(array)`: the stable facade's
-internal `sumAll` method is not a supported array-instance API.
-
-For a localized source-only reduction profile, build and test
-`crates/core/examples/sum_dispatch.rs` with
-`cargo test --locked -p ndarx-core --example sum_dispatch` and its
-`--no-default-features` variant. The release executable accepts repeatable
-`--operation` and `--size` selectors, `--workers 1|2`, bounded `--rounds`, and
-`--target-ms`; defaults cover only sum's 100K threshold neighbors. Fixtures are
-sequential (at most 80 MB of Float64 payload), with exact ones/mixed-sign oracles
-before and after timing. JSON retains calibration and raw round counts/times,
-actual worker count, feature/debug-assertion profile, and execution context.
-The parallel build executes inside an explicit local Rayon worker, not across
-the JavaScript/FFI-to-global-pool seam. Keep each worker/build profile separate;
-no-parallel builds support only one worker. Calibrated rounds cap both calls and
-processed elements, so a requested target duration is not guaranteed to be
-reached. This executable cannot establish package or protected acceptance.
-
-Matrix multiplication reports the backend it actually calls: `openblas` when
-that feature is built, otherwise `faer` when `faer-matmul` is built, and
-`matrixmultiply` without either feature. The native addon enables only
-`faer-matmul` by default; its decomposition backend remains `nalgebra`.
-The optional `faer-backend` feature includes `faer-matmul` and additionally
-selects faer for supported decompositions. Standalone `ndarx-core` and Wasm
-retain their portable defaults. `--no-default-features --features parallel`
-on the root package selects the former portable native matmul path for
-comparison. OpenBLAS and faer own their internal threading; only the portable
-path may use an outer Rayon row split. The legacy `mkl` selector preserves the existing
-nalgebra fallback for solve and inverse. It never supplied an MKL kernel.
-The unused `ndarray-linalg` and Intel binary downloader were removed.
-`configured_decomposition_backend` now reports nalgebra for those builds
-and for OpenBLAS GEMM builds. OpenBLAS links through `openblas-src` in
-system mode with `cblas-sys`. Provision the system library before testing
-that optional feature. It remains outside the release-package contract.
-
-The native faer dependency graph includes `same-file@1.0.6`, whose upstream
-`Unlicense/MIT` declaration is recorded as `Unlicense OR MIT` in the SBOM;
-ndarx selects its bundled MIT license text for the notice inventory. Keep
-the supply-chain test green when changing the native default or feature graph.
-
-To run a specific JavaScript test file:
-
-```bash
-npm run test:ci -- tests/spec/creation.test.ts
-```
-
-Benchmark environment metadata describes the collector. Each collector calls
-`rustc --version --verbose` once through PATH with a 5-second deadline and
-64 KiB output limit. `benchmarks/environment.mjs` sets `RUSTUP_AUTO_INSTALL=0`
-only in the probe environment. This keeps rustup from fetching a missing
-toolchain in the coordinator and each isolated benchmark case. Install the
-pinned toolchain separately when compiler metadata is needed. A missing
-compiler or a confirmed ordinary failure records `unavailable`. Cancellation
-or unconfirmed child cleanup stops the caller.
-Compiler flag/feature strings are explicitly `collector-process-v1` scoped, with
-raw unset/empty declarations retained separately. Cargo configuration and actual
-artifact compiler options require artifact-bound build evidence. Existing comparison
-owners reject mixed old/new scope through their compared string fields: preserve
-historical reports and recapture both sides instead of relabeling them.
-
-Benchmarks must be non-interactive in automation. Prefer the existing
-`npm run bench` or focused benchmark scripts. When invoking Vitest directly,
-always use `vitest bench --run ...`; plain `vitest bench ...` starts watch mode.
-
-The localized Vitest wrapper always excludes benchmark-report source snapshots and
-preserves raw failed observations with their file/name selectors and backend/thread
-policy. Retrying an output path preserves the exact previous marker in an exclusive
-attempt-history file before recovery changes it. Only validated, successfully wrapped reports trigger raw cleanup. The wrapper's
-Node tests exercise child failures, malformed/empty reports and publication ordering;
-installed-Vitest discovery tests cover the actual resolved file set. These checks do
-not perform numerical timings. See [`benchmarking.md`](benchmarking.md) for invocation
-and evidence-lifecycle details.
-
-`benchmarks/reduction-parallel.bench.ts` calls `registerReductionBenchmarks`
-in `benchmarks/register-reductions.ts` to register its twelve cases without
-allocating data. Each selected case creates and checks only its own fixture in
-Tinybench's untimed setup. A file-owned kind/size cache preserves sharing across warmup,
-measurement and operations: the full inventory still uses the original five fixtures,
-not a separate large allocation per phase or operation. Teardown checks the scalar result
-and clears the task binding even on validation failure; shared fixtures remain owned by
-the file until worker cleanup. This is not immediate RSS release. The 100M case still
-needs 800 MB when selected. Lazy preparation differs from the old eagerly allocated
-inventory, so old/new inventory timings need a new matched baseline.
-`tests/spec/reduction-benchmark-lifecycle.test.ts` captures the actual registration and
-executes the installed Tinybench lifecycle with allocation spies and a deterministic
-clock; it tests selection, untimed allocation, exact oracles and failure cleanup without
-allocating large arrays or asserting machine speed.
-
-Legacy comparison libraries are not part of the root install. Before running cross-library benchmarks, install their separate lockfile with `npm run bench:install`. This isolated tree intentionally keeps unmaintained competitors such as numjs out of normal builds, tests, audits, and consumer packages. See [`benchmarking.md`](benchmarking.md) for its known audit risk and the current report-only performance policy.
-
-After a release native/TypeScript build, verify and run the manifest-driven
-comparison harness with:
-
-```bash
-npm run bench:install:python
-npm run bench:comparisons:test
-npm run bench:diagnostic:test
-npm run bench:workflow:test
-npm run bench:comparisons:quick
-npm run bench:comparisons
-npm run bench:parallel
-```
-
-For threshold investigations, generate a deterministic custom manifest and
-measure it with a distinct report path:
-
-```bash
-npm run bench:diagnostic:slices -- --case matmul/float64/allocate/256
-node --expose-gc benchmarks/comparison-report.mjs \
-  --manifest benchmarks/reports/diagnostic-slices.json \
-  --output benchmarks/reports/matmul-256-neighbors.json
-```
-
-The generator keeps all selected canonical base cases, adds sorted numeric
-neighbors until the optional cap, and writes a provenance/layout sidecar. Its
-positive/negative-stride entries now point to the separate runnable local layout
-catalog, not extra comparison-manifest cases. The result is a custom report-only
-manifest; it must not be copied into the canonical case file without review.
-The initial multi-baseline checkout regression workflow is manual and requires the
-dedicated `self-hosted, ndarx-benchmark` runner described in
-[`benchmarking.md`](benchmarking.md). Use
-`scripts/run-regression-gate.mjs` only through that workflow so its explicit
-baseline list and MAD policy remain visible. It is not yet an accepted protected
-gate: separate retained native/memory/per-flavor collectors and offline required-
-backend composition now implement repeated-observation and coverage contracts.
-R5.1-B in [`../plan.md`](../plan.md) still requires authorized baseline/host review,
-controlled full-workload evidence, trusted collection and actual gate activation.
-
-For local layout or allocation-lifetime diagnosis, use the bounded native runners
-instead of widening the stable Vitest inventory in `benchmarks/linalg.bench.ts`:
-
-```bash
-npm run bench:layout -- --list --operation matmul
-npm run bench:views -- --list
-npm run bench:layout:test
-npm run bench:layout:fixtures
-npm run bench:layout:catalog
-npm run bench:layout -- --case matmul-64x64-by-64x64-reverse2 --rounds 6 --iterations 2
-npm run bench:views -- --case "zeros [1M]" --rounds 2 --iterations 4
-```
-
-`layout-cases.mjs` owns the 90 matched logical-value fixtures and support/alias
-declarations. Keep genuine stride/transpose views, full backing/sentinel checks
-and independent live output storage intact. The Node harness tests use synthetic
-clocks; the compiled-native fixture suite checks the full catalog without timings
-and skips forced Wasm. `layout_matmul.rs` mirrors the versioned catalog, and
-`check-layout-catalog.mjs` checks the exact full JSON inventory via compile/list
-only. Core example tests run with both feature configurations. The Node tests are
-also in `bench:diagnostic:test`; compiled fixtures belong to the product test suite.
-
-`layout-diagnostics.mjs` selects only requested fixtures/layers, shares per-case
-call counts, balances layer order and retains raw rounds plus recomputed summaries.
-Unsupported stable layouts/batches stay explicit; copy's experimental/raw alias
-is one measured row. The creation/view runner retains all original labels/caps,
-lazy setup and fixed-work raw batch accounting. Both use four awaited GC/event-loop
-turns, latest-result retention and a 512 MiB observed RSS-growth guard. Payload caps
-(layout 1..64 MiB, default 32; creation/views 32 MiB and at most 4096 calls/batch)
-are not hard memory/peak guarantees. Keep correctness and cleanup outside timing.
-
-`local-diagnostic-runtime.mjs` owns fixed-one-thread environment setup, fresh native
-package loading, bounded source snapshots before/after load and before/after work,
-and exclusive fresh-output publication/failure markers. It requires the selected
-package's colocated binary. Its full installed `dist` inventory and explicit runner
-files are conservative source diagnostics, not loaded-only execution coverage,
-trusted archive identity or a complete module closure. Failed/replaced outputs are
-not reusable or silently overwritten. Core stdout does not use that publisher or
-source snapshot: its immediate-destruction timing and JS finalizer timing must not
-be treated as equivalent lifetime contracts. See [`benchmarking.md`](benchmarking.md#local-layout-and-creationview-diagnostics)
-for exact CLI bounds and core limitations. None of these new rows extend the
-canonical comparison manifest or establish protected performance acceptance.
-
-The historical canonical full report requires exactly NumPy 2.2.6, defaults all
-numeric thread pools to one thread, requires exposed Node garbage collection,
-and records its bounded-output lifecycle policy. Use `--threads inherited` only
-for a second, separately named report; it preserves and fingerprints the
-inherited thread environment. Never combine the two policies or infer one
-global speed percentage from the per-case ratios. The supported and experimental
-ndarx rows remain distinct evidence surfaces. Subsets and custom manifests must
-use a distinct output path; the two `current-comparison` paths are reserved for
-the complete historical manifest.
-
-The eight-case `comparison-cases-current.json` scorecard is intentionally a
-different custom-manifest policy: stable root only, fixed one thread, and NumPy
-2.5.3. With A1.4's independent-install composition repair now passing, on a reserved quiet
-host collect exactly three fresh **retained-package**
-reports with that manifest, then evaluate their immutable completed outputs with
-`npm run bench:alpha:floor -- --report <r1> --report <r2> --report <r3> --output <fresh-verdict.json>`.
-The evaluator recomputes all statistics from raw rounds, requires every
-per-report and aggregate stable row to reach 80% of NumPy, limits MAD to 5%, and
-also rejects a 10% aggregate spread that a three-point MAD could conceal. It
-accepts no dirty checkout, subset, skipped NumPy, incomplete retained-release
-archive provenance, missing comparable condition fields, mixed artifact, mixed
-host, mixed thread policy, or generic custom manifest. Its pass remains bounded
-local scorecard evidence; it is not a protected baseline, controlled-host
-attestation, release acceptance, or a global claim about ndarx speed.
-
-The scorecard also treats `showRuntime()` as a semantic diagnostic contract,
-not merely four present objects: a native observation has null Wasm/fallback
-fields and the package named by its target, while a Wasm observation records a
-specific flavor and fallback category with no native platform package. The
-completed scorecard and local before/after comparators validate all inputs
-before publishing their short verdicts, then create the requested fresh output
-with same-directory exclusive publication. They never archive or replace a
-pre-existing verdict; an existing unfinished-attempt marker is rejected too.
-
-The current comparison lifecycle is v2: four awaited GC/event-loop turns before
-each warmup, geometric calibration probe and timed batch permit native finalizers
-to run outside timing. `comparison-lifecycle.mjs` owns that sequence and a sampled
-512 MiB RSS-growth guard. Candidate and protected consumers reject historical v1
-evidence; local comparisons cannot mix the two policies. After a lifecycle change,
-capture a fresh baseline from the unchanged product binary before rebuilding the
-candidate. Preserve failed attempts under their original names.
-`bench:comparisons:test` covers lifecycle ordering and the shared schema-4
-`memory-schema.mjs` contract as well as comparison/Python/atomic-output behavior.
-The memory producer and candidate collector share exact workload, policy,
-runtime mirrors, RSS arithmetic and unchanged alpha health limits.
 
 ## Compatibility matrix
 
-The default matrix command updates the broad name-and-analogue inventory while preserving the committed historical benchmark snapshot. It does not import a backend or require legacy benchmark packages:
+The [Tier-1 manifest](tier1-compatibility.json) records supported behavior.
+The generated matrix inventories a broader surface. After changing tests
+or inventory inputs, refresh both generated files, review the diff and
+check freshness separately from drift. The default command preserves
+the historical benchmark tables.
 
 ```bash
 npm run compat:matrix
@@ -1192,10 +267,10 @@ npm run compat:check
 npm run compat:drift
 ```
 
-Generated benchmark environment labels derive the ndarx version from the root lockfile; do not hard-code a release version in the generator.
-
-When compatibility evidence changes, regenerate both reviewed NumPy fixture
-families in the exact environment:
+For changes to NumPy evidence, use a dedicated fixture environment.
+[CI](../.github/workflows/ci.yml) uses CPython 3.12.10 and the
+[hash-locked wheel](../requirements-fixtures-ci.txt). Review every changed
+fixture and preserve the [Float32 reproducibility checks](testing.md#float32-fixture-reproducibility).
 
 ```bash
 python -m pip install -r requirements-fixtures.txt
@@ -1204,565 +279,1507 @@ npm run fixtures:generate
 git diff -- tests/crossval/fixtures.json tests/crossval/randomized-alpha-fixtures.json tests/crossval/float32-kernel-reference.json tests/crossval/reduction-recipes.json tests/gold/fixtures
 ```
 
-Review every byte change. Main CI repeats this with CPython 3.12.10 and the
-hash-locked Linux NumPy wheel, then requires a clean diff.
+### Isolated comparison profiles
 
-The evidence-backed Tier-1 manifest is validated separately. To deliberately replace the historical benchmark tables, install the isolated competitors, build a release backend, and run the long `npm run compat:matrix:bench` command under the controlled procedure in [`benchmarking.md`](benchmarking.md). Main CI does not execute that long benchmark path or depend on ignored local artifacts.
+The fixtures and historical comparison use NumPy 2.2.6. The
+[current scorecard](benchmarking.md#current-alpha-scorecard) uses 2.5.3.
+Select its interpreter explicitly. On Windows, use PowerShell.
+
+```powershell
+py -3.12 -m venv .venv\comparison-current
+$python = '.venv\comparison-current\Scripts\python.exe'
+& $python -m pip install -r benchmarks/requirements-comparison-current.txt
+node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --python-bin $python --threads 1 --preflight
+```
 
 ## Dependency updates
 
-Do not edit `Cargo.lock` or `package-lock.json` by hand. Make the smallest intentional manifest change, regenerate the relevant lockfile, then inspect its diff and rerun the audit and test commands above. `npm run package:check-platforms` also verifies that `package-lock.json` repeats the root's exact seven optional platform-package versions, not only the package manifests. The shared helpers in `scripts/package-contract.mjs` derive that map for lockfile, archive, registry and rehearsal checks, and structurally compare it where a manifest is inspected; do not duplicate it or make object-key order part of the contract.
+Regenerate locks with the package manager. Review the full diff and repeat
+the affected tests and audits. Verify all seven optional platform entries
+with `npm run package:check-platforms` and a clean npm 11 install, even
+when npm omits unavailable packages. Check the fuzz lock separately with
+`cargo fetch --locked --manifest-path fuzz/Cargo.toml`.
 
-For an npm advisory refresh without manifest changes, inspect
-`npm audit fix --dry-run` before using `npm audit fix --package-lock-only --ignore-scripts`.
-Confirm that only the expected semver-permitted lock entries changed, run
-`npm run package:check-platforms` and rerun production and development audits.
-That remediation command can still exit nonzero for a lower-severity advisory.
-Retain its output and verify the actual severity gate. Avoid forcing major
-upgrades. The [December repair](developer-preview.md#views-and-dependency-repair-2026-12-13)
-passed both npm gates. Preserve the coverage-provider version match and check
-both supported Node majors after toolchain changes.
-
-For a targeted Rust transitive update prompted by an advisory, use a precise update where possible:
-
-```bash
-cargo update -p <crate> --precise <version>
-cargo audit
-cargo test --locked -p ndarx-core
-```
-
-Inspect the entire workspace lock, including build and development crates.
-The December repair removed the unused MKL downloader and updated OpenSSL,
-webpki-root-certs and rustix on the remaining system OpenBLAS and test paths.
-Inspect cross-target edges using `cargo tree --locked --workspace --all-features --target all`.
-The reviewed exceptions remain `paste` (RUSTSEC-2024-0436, nalgebra/faer)
-and `proc-macro-error2` (RUSTSEC-2026-0173, formerly the optional MKL
-build path). The latter is absent from the repaired lock. Revisit both IDs
-on upgrades. CI and scheduled audits now enforce the same warning policy
-as the local command and retain the RustSec reporting action.
-
-The CI and scheduled RustSec jobs preinstall cargo-audit 0.22.2 with its own
-lockfile. Without `cargo install --locked`, a newly resolved transitive can
-require a newer rustc than the repository's pinned 1.95.0 before the audit
-even starts. The action then reuses that installed command and retains its
-check/issue reporting behavior.
-
-```bash
-cargo audit --deny warnings \
-  --ignore RUSTSEC-2024-0436 \
-  --ignore RUSTSEC-2026-0173
-```
+- Preview npm repairs with `npm audit fix --dry-run`. Check the actual
+  severity after a lock-only repair. Avoid forcing major upgrades.
+- Use `cargo update -p <crate> --precise <version>` for targeted Rust
+  repairs. Check cross-target dependencies with
+  `cargo tree --locked --workspace --all-features --target all`. Review
+  both audited exceptions on upgrades, including the absent MKL path.
+- Keep Vitest and its coverage providers aligned. Verify Vite transforms
+  of CLI hashbangs on all three Node majors.
 
 ## Dependency and toolchain refresh cadence
 
-Dependabot checks the root npm/Cargo locks, the isolated fuzz Cargo lock, the
-isolated comparison-benchmark npm lock, and SHA-pinned GitHub Actions every
-Monday using [`.github/dependabot.yml`](../.github/dependabot.yml), and
-[`dependency-audit.yml`](../.github/workflows/dependency-audit.yml) refreshes
-npm and RustSec evidence weekly even when no dependency PR is open. Treat
-those PRs as ordinary code changes: review upstream notes and regenerated lock
-diffs, then run the affected native, Wasm, package, safety, and documentation
-gates before merging. Security alerts are not deferred to the weekly batch.
-
-The maintainer owns a monthly manual review of pins that Dependabot cannot
-fully own: `rust-toolchain.toml`, the safety workflow's Miri nightly and
-`cargo-fuzz` version, npm used by release jobs, Verdaccio's image digest, Linux
-runtime image digests, Python/NumPy fixture pins, and action runtime
-deprecations. Before every release, repeat that review against the immutable
-candidate. Once per quarter and at beta freeze, review the Node LTS/EOL schedule
-and the measured application OS/libc deployment inventory; changing a runtime floor
-requires matching retained-artifact evidence and synchronized product docs.
+[Dependabot](../.github/dependabot.yml) and the [weekly audit](../.github/workflows/dependency-audit.yml)
+cover the dependency locks and pinned actions. Address security alerts as
+they arrive. Review toolchains, nightly safety tools, Python and NumPy,
+npm, image digests and action runtimes monthly and before a release.
+Review Node support and deployment targets quarterly and at beta freeze.
+Synchronize release images across rehearsal and promotion workflows.
 
 ## CI coverage
 
-The main workflow enforces:
-
-- Rust formatting and warning-free Clippy on the pinned toolchain.
-- Rust core tests using the committed lockfile, default/no-default diagnostic-example tests, and exact core/JavaScript layout catalog parity without numerical timings.
-- Default, scalar-only, and optional faer feature compilation.
-- Native JS tests on Linux, Windows, and macOS with both Node 22 and 24.
-- Exact supported-root CommonJS/ESM/declaration snapshots, public type cases, and runtime-matrix validation on every native JS row.
-- A fresh Node-targeted Wasm build followed by the complete public-facade suite, documented example, package-layout verification, and clean packed-consumer smoke under forced-Wasm selection.
-- A from-scratch native and TypeScript build before compatibility generation.
-- Benchmark schema, deterministic diagnostic-slice, local layout/creation runner, and controlled-gate launcher contract tests on the primary Node 24 Linux job.
-- Byte-for-byte direct and randomized NumPy fixture reproducibility under exact NumPy 2.2.6, plus full generated JSON and Markdown inventory freshness (apart from inventory timestamps), Tier-1 evidence validation, and compatibility drift checks. The Tier-1 validator rejects non-exported API roots, duplicate selected fixture IDs, fixture-operation gaps, incomplete randomized API/family coverage, schema/seed/budget/order drift, oversized records, and Wasm evidence commands that do not actually force Wasm.
-- Generated API-reference freshness, explicit current-document claim integrity, local documentation-link validation, and execution of the documented preprocessing example.
-- Root production/development npm dependency and RustSec audits.
-
-The release workflow reuses `safety.yml` with `fuzz_campaign: extended` during its
-non-publishing rehearsal. That candidate-only mode runs each reviewed fuzz target for 900
-seconds; pull requests and ordinary pushes retain the 30-second smoke, and the scheduled safety
-workflow remains the recurring extended campaign. Record the release SHA and the extended job's
-artifact/result together in [`alpha-release-checklist.md`](alpha-release-checklist.md).
-
-Comparative performance is not currently a main-CI release gate. Weekly pinned,
-one-shot native/Wasm observations are report-only. The release rehearsal now
-also collects one candidate-bound alpha observation bundle from its retained
-archives: full canonical comparisons at fixed and inherited thread policies,
-four fixed native/Wasm pairs, and the native alpha memory contract. That bundle
-validates each serialized report before moving to the next retained-package
-workload, is source/archive/closure-validated before schema-2 candidate evidence
-is sealed, and is revalidated at every promotion boundary. Alpha still does not require beta
-timing floors.
-`release:observe` accepts each of its six `--key value` options exactly once; even
-same-value duplicates fail before archive access. The parser and all six options'
-same/conflicting duplicate cases are covered by `tests/spec/candidate-observations.test.ts`.
-The candidate-record `create` and `verify` commands apply the same singleton rule
-to all their owned options. Keep exhaustive parser cases in-process, with a bounded
-real-CLI routing check for each command, so input hardening does not add dozens of
-child-process launches to every correctness run.
-Use `npm run bench:local -- --operation <family> --canaries` during performance
-development, `--mode full` for stronger local observations, and
-`npm run bench:local:compare -- --before <report> --after <report>` for a strict
-offline percentage/variability comparison. The source ownership map in
-`benchmarks/local-comparison.mjs` is deliberately conservative; extend it when a
-new kernel owner can be mapped accurately. Keep full-case canonical defaults and
-balanced implementation order intact. The focused runner, Python discovery and
-local comparison policy are covered by the benchmark Node test scripts.
-Follow the [current performance plan](competitive-improvement-plan.md#performance-answer-and-optimization-rules)
-for bounded decisions: inspect selection/budget without timing, use explicit families/cases
-for the inner loop, evaluate each full-policy stage before spending the next stage, and
-collect full scorecards at milestones. `--changed` can legitimately select the whole
-inventory for shared owners; it does not promise a localized runtime. Quick mode is health
-evidence only. The local comparator exits on ndarx rows, so inspect competitor warnings
-separately before any reference ratio or attribution; a green exit is not a NumPy claim.
-Documentation-only changes need documentation checks, not rebuilt numerical artifacts.
-Selected cases load only their required competitor libraries. The real retained
-producer fixture explicitly rejects unused ndarray/ndarray-ops imports, so the
-normal correctness suite does not require the separate benchmark installation.
-Changed-path selection retains both sides of renames. The local selector rejects inherited
-object-property names as CLI flags and sanitizes all case-insensitive `GIT_*` variables only
-for its Git subprocesses. This keeps `--changed` and `--since` anchored to the selected
-repository without mutating the caller environment; repeatable selectors and literal
-`--python-arg` values retain their existing behavior.
-
-`protected-baseline-schema.mjs`
-and its tests own the pure native-only, original-byte multi-observation contract;
-they do not authenticate review or replace trusted collection/gate activation.
-Keep its explicit scope and `acceptanceEstablished: false` until the owning trusted
-boundary is implemented. `evaluate-protected-evidence.mjs` adds bounded original-byte
-filesystem reads, exact inventory/containment checks and fresh atomic offline verdicts,
-but does not authorize review, authenticate archives or run a protected collector.
-Its real CLI/failure-path tests are included in `bench:diagnostic:test`.
-`protected-evidence-common.mjs` owns only shared reference/build/digest/envelope
-mechanics. `protected-memory-schema.mjs` adds a separate native-memory scope and
-the same offline boundary dispatches explicitly by scope; do not fold optional
-memory fields into the native-comparison contract or infer a combined pass.
-The memory scope requires nine fresh-process declarations in three chronological
-groups, stable group/across-group RSS, explicit absolute budgets and the fixed
-110% aggregate ceiling. It preserves zero/negative growth as diagnostics and checks
-every raw RSS value against its budget. `memory-schema.mjs` still owns the unchanged
-alpha health protocol. `memory-provenance.mjs` captures the native descriptor before
-warmup/GC; protected verification recomputes the stable closure from the emitted
-loaded-JavaScript descriptors and rejects legacy reports missing identities.
-Path checks preserve the producer's Windows absolute-path ordering and reject embedded
-NULs; inherited thread declarations preserve strings exactly, including empty and `unset`.
-Fixtures declare synthetic budgets/hosts, never production acceptance. The memory
-collector source integration is implemented; controlled execution and approved budgets remain OPEN.
-`protected-required-scopes.mjs` reevaluates original native comparison and memory inputs
-and binds shared candidate identities/conditions. The offline CLI's explicit
-`--required-native-scopes` mode requires four envelope paths; a single-scope pass never
-implicitly satisfies the combined gate. Preserve separate closure identities and baseline
-reviews while checking common native byte sizes and overlapping JavaScript descriptors.
-`scripts/collect-protected-native-evidence.mjs` connects the existing retained runner
-to native envelopes with three sequential full comparisons. `bench:protected:collect`
-requires the exact clean candidate checkout that owns the loaded collector implementation,
-retained candidate/archive/alpha-observation identities and an existing baseline envelope;
-all inputs are revalidated before sealing. Keep the real cross-checkout CLI rejection test
-so running another checkout's script cannot bypass the source identity requirement.
-`run-bounded-command.mjs` supplies parent-observed process receipts, and the retained
-runner returns them only after consumer cleanup. It captures the physical temporary
-root's BigInt device/inode identity and rechecks it across awaited installation,
-producer and inspection phases and immediately before removal. A replaced directory
-or link is preserved with `consumerCleanupComplete: false`, without masking a primary
-failure. Keep both install and producer output
-bounded for collection, preserve the primary error when cleanup also fails, and reject
-missing receipts at the collector boundary. Its dedicated Node tests are wired into
-`bench:diagnostic:test`; their fixture execution is not performance-acceptance evidence.
-`collect-protected-evidence.mjs` now owns the shared lifecycle; native, memory and Wasm
-wrappers select fixed profiles in `protected-collection-profiles.mjs`. Memory selects nine
-memory observations, preflights baseline RSS budgets/stability, and supports separately
-reviewed fixed/inherited thread intent. Keep alpha's fixed-memory observation validator
-unchanged: protected inherited runs use the shared memory schema and stronger identity owner.
-`protected-measurement-lease.mjs` owns the cooperating-runner lock separately from
-scope collection. Its opaque in-process lease/borrow capabilities cannot be recreated
-from metadata; only one scope may borrow a lease, and a child cannot release its
-parent's lease. Replaced owner/directory state and uncertain cleanup are preserved.
-Standalone collectors acquire/release their own lease as before. Successful collection
-also returns an identity-bound `retractSummary()` closure for parent-attempt rollback;
-it never removes original reports, process receipts or candidate envelopes.
-
-`run-protected-gate.mjs` owns the bounded sequential required-backend attempt and
-`bench:protected:attempt`. It preflights the exact pinned baseline set/candidate before
-collection, rereads original evidence for the shared required-backend evaluator, and
-revalidates completed scopes, inputs and summary bytes before sealing. Exact scope
-directories, a whole-attempt deadline/output budget and one shared lease prevent
-independent per-scope passes from masquerading as a completed attempt. It rechecks
-deadline/cancellation and lease ownership after every awaited candidate or checkout
-verifier, so an expired attempt cannot begin a later expensive preflight. Its functional
-tests use explicitly synthetic measurements with real filesystem/schema evaluation;
-they perform no numerical benchmark. The source command cannot authenticate workflow
-or reviewer declarations and must keep all acceptance/authority flags false.
-The retained runner awaits its injected `afterProducer` hook before removing a consumer.
-Native comparison and memory collection share its bounded installed native/JS/provenance
-inspector, selecting comparison and stable closures respectively. It binds the native
-descriptor and release root/platform references to the original archive snapshot; collection
-then binds the exact child and original report to the returned cleanup receipt. Missing,
-duplicate or failed hooks cannot qualify. `loadReleaseArchives` exposes
-`platformNativeArtifacts` from selectively hashed members of the same verified archive
-snapshot; metadata-only digest selection must not retain decompressed buffers across RSS sampling.
-`evidence-file-identity.mjs` supplies exact BigInt device/inode/size/nanosecond comparisons
-for bounded reads, collector ownership and offline publication. Do not convert these
-identities to numbers. Collection profiles normalize owned environment-key casing on
-Windows, reject conflicting aliases and effective `NODE_OPTIONS`, and remove forced-Wasm
-overrides before launching any profile. Unrelated environment keys remain untouched.
-`physical-temporary-directory.mjs` resolves only the trusted OS temporary parent before
-creating retained consumers and the default shared measurement lock. This supports OS
-temp aliases (for example macOS `/var`) without allowing symbolic links or junctions in
-caller-supplied evidence/lock paths. Cleanup still owns only the newly created leaf.
-The integration test additionally uses real archive/candidate/alpha validators and
-offline npm installation into fresh consumers. Its full-profile measurement/native
-payload is synthetic and labeled; a tiny actual comparison-producer report must instead
-reach schema validation and fail the protected profile gate. Shared alpha fixtures bind
-schema-4 native/JS/Wasm descriptors and all parent/worker mirrors to their actual packaged
-fixture bytes; synthetic timings never authenticate observed execution. An additional test covers
-teardown: inspect the lock entry with `lstat`, not `existsSync`, so dangling replacement
-links or inspection failures preserve the fixture root and cleanup evidence. Full
-canonical compiled-native candidate collection is still required.
-The native collector is not workflow authentication or physical-host/review authority.
-Keep `acceptanceEstablished: false`, preserve failed attempts and unconfirmed-cleanup
-locks, and use the separate receipt/marker contract documented in
-[`benchmarking.md`](benchmarking.md).
-
-`benchmarks/wasm-schema.mjs` owns schema-4 raw worker/report validation. The producer,
-alpha observation validator and protected per-flavor evaluator share this owner rather
-than maintaining incompatible report shapes. Alpha's auto/default/fixed-one-thread
-profile is immutable; explicit flavors have a separate retained validation profile.
-Worker `package-root` provenance is subordinate to the retained parent's archive record,
-not a claim that each worker independently authenticated archives. Reject old schema-3
-reports; never rewrite preserved observations to supply missing identities or receipts.
-`wasm-provenance.mjs` captures and verifies bounded native/JS/Wasm descriptors. Keep
-per-worker physical checks before the next worker and preserve complete lazy-loaded JS
-inventories. Explicit flavor isolation uses physical OS temporary parents and identity-bound
-cleanup; its source and isolated byte inventories must agree before publication.
-`protected-wasm-schema.mjs` owns three-report/four-pair native and selected-Wasm decisions,
-with independent 90% throughput floors and 5% within/across-report MAD. Raw decimal
-measurements determine threshold decisions; rounded summaries and slowdown ratios cannot
-override them. Require the same Node engine/ABI across every report and both sides while
-allowing candidate package/build identities to change. Single-scope dispatch covers one flavor only.
-`scripts/protected-wasm-collection-profile.mjs` supplies the fixed reviewed-flavor policy to
-the shared collector; the CLI wrapper is `collect-protected-wasm-evidence.mjs`. Resolve the
-profile under the existing host lock, emit JSON only and inspect the still-installed source
-before cleanup. Bind the complete selected copied inventory to `rootRuntimeArtifacts` and
-`platformNativeArtifacts` from the same archive parse, including root loader/package/sidecar
-bytes. Never reopen the disposed isolated copy or accept coherently changed source/report
-hashes without archive binding. Preserve nested worker-to-parent receipt intervals.
-`protected-required-backends.mjs` composes original scopes under a digest-bound, explicit
-nonempty flavor policy; it does not widen `--required-native-scopes`. It requires absolute
-comparison consumer identities and shared candidate build/runtime bytes while preserving
-separate closures and baseline reviews. The offline boundary revalidates policy bytes too.
-Its exported `validateRequiredBackendConditions` and `validateRequiredBackendObservations`
-reuse the existing composition checks for baseline-only preflight; the native condition
-projection lives in `validateRequiredNativeConditions`. Call these only on already
-scope-verified inputs. Original-byte validation and exact scope/flavor inventory stay with
-the caller, while final composition still separately enforces candidate build/artifact
-equality and checks both roles for reused observations. Do not manufacture a candidate by
-self-comparing a baseline just to validate prospective conditions.
-
-`scripts/protected-gate-inputs.mjs` owns the read-only `bench:protected:preflight` CLI and
-strict `ndarx-protected-baseline-set-v1` index. It requires an external index digest and
-repository, an exact dedicated inventory, bounded original bytes and healthy scope inputs.
-It checks the whole 256 MiB declared set budget before report reads. The shared offline
-reader verifies a supplied expected envelope digest/size before parsing or reading any
-references, closing replacement between header preflight and payload loading. Final byte
-and inventory revalidation cannot substitute for that early pin. After awaited work, call
-the returned `revalidate()` and use its fresh snapshot; returned objects are not authority
-or immutable capabilities. Independent per-scope baseline builds/reviews remain valid.
-`scripts/protected-gate-inputs.test.mjs` belongs to `bench:diagnostic:test` and exercises
-the real read-only CLI, tampering, inventories, aggregate budget and condition/observation
-failures. The index schema and trust limitations are in
-[`benchmarks/baselines/README.md`](../benchmarks/baselines/README.md). Do not add a review
-revision inside the index to attest the commit containing its own digest; trusted review
-identity must be supplied outside that self-reference. The coordinator-level owned measurement
-lease is implemented in `scripts/protected-measurement-lease.mjs`; authenticated workflow
-inputs and controlled-host approval remain separate OPEN work.
-
-Full-profile integration fixtures use virtual timing receipts and label them explicitly;
-actual reporting-child launch/PID/exit and installation/cleanup are separate observations.
-Approved baselines, authenticated workflows and controlled-host acceptance remain OPEN.
-
-`scripts/bounded-evidence-file.mjs` owns shared descriptor-bounded reads for offline
-protected evidence, candidate records, alpha reports/manifests and retained archives.
-It rejects empty/oversized inputs, nonregular files, linked directory ancestors and
-unfinished-attempt markers. Expected sizes are checked before opening/allocation;
-one descriptor reads at most the initial size plus one sentinel byte, with exact
-BigInt file identity/timestamp checks before and after reading. POSIX nonblocking
-open also prevents a replacement FIFO from hanging before descriptor validation.
-Keep its deterministic replacement/growth/truncation/marker and descriptor-cleanup tests in
-`bench:diagnostic:test`; candidate/archive integration tests live in `tests/spec`.
-Alpha reports retain the 32 MiB per-report and 128 MiB bundle limits, counted from
-actual bytes; candidate/observation manifests are capped at 1 MiB. Candidate, alpha
-and archive JSON is strict UTF-8, without replacing malformed bytes or accepting a BOM.
-`release-archives.mjs` hashes and inspects the same bounded compressed buffer and
-returns `manifestSha256` and `rootBuildIdentity` from the parsed, validated snapshots.
-Candidate collection/verification and retained benchmark provenance must consume
-those values, not reopen paths to label earlier validation with later bytes.
-See [`releasing.md`](releasing.md) for archive/metadata caps. These checks protect
-individual read snapshots, not filesystem authenticity or all later consumers:
-npm installation still opens archive paths, installed-artifact provenance has its
-own reads, and collection must revalidate inputs before sealing. Do not describe
-this as an immutable filesystem or trusted workflow/host proof. Test fixtures must
-canonicalize their freshly created temporary roots with `realpath` before use:
-macOS temporary paths can have a symlinked `/var` ancestor. Explicit link-rejection
-fixtures must still pass the linked path to the validator.
-
-The dependency-free Rust `add_lifetime` example separately tests core lifetime
-contracts. Its opt-in `--cold-sequence ... --batch N` branch observes one retained
-burst per ordered stage, without an Add warmup before the first, and records separate
-allocation and destruction windows. The default warmed contracts remain unchanged.
-It preserves repeated input identities,
-avoids throwaway pooled outputs and Add preflight, validates all results and inputs
-outside timing (including after release), and fails on zero-duration windows.
-Parsing stops after the 17th token before enforcing the 16-stage limit. Tests use
-weak storage owners and call counts to prove live-burst ownership, complete release
-and no hidden warmup, plus bad-value/alias/CLI/zero-duration failure cases.
-The `pool_transitions` example observes untimed,
-process-wide System allocation requests across ordered, repeated-size add stages,
-using a counting allocator confined to that executable. It preserves the first
-output transition without an add warmup and validates all held results before
-counting release separately. Counters are not pool-hit, live-byte or RSS metrics;
-input/holder/validation allocations sit outside the observation windows. CI tests
-these examples with default and no-default features and lints the examples.
-When comparing archived policy sources, keep both the source tree and Cargo target
-directory separate for each build. A shared target directory reused the before-policy
-counter executable for v2 because archived timestamps did not trigger recompilation;
-this was caught before numerical execution. Both selected artifacts must come from
-isolated builds, with original source/executable identities retained and invalid
-cache-reuse artifacts explicitly excluded. Do not mutate source snapshots after sealing.
-The separate `preallocated_layout` example varies six f64-aligned virtual-address
-residue triplets while all 18 byte-owned arrays remain live per size. It records
-setup capacity/offset/modulo-64/modulo-4096 and relative storage-lock order separately,
-without exposing full addresses or adding a product API. Sole-owner checked byte
-construction must preserve the captured data pointer; never reinterpret allocation
-ownership to force alignment. Full input/output and sentinel-padding checks run before
-and after samples. Sizes stay below the 250K parallel threshold; six-round Williams
-cycles balance layout position and within-round directed pairs. Fixed Rayon count is
-not CPU pinning, and virtual residues are not physical-page or hardware-cause evidence.
-`--layout-set offsets` selects six additional triplets with independently shifted
-inputs and output residues 16/24; the default `baseline` set is unchanged. Reports
-identify the set and runtime AVX2 availability, not merely the architecture. Compare
-only like-for-like sets built with the same diagnostic source. The public-core
-`preallocated_add_placements` regressions cover independent mod32 residues, empty/short/
-vector-tail sizes, special numbers, whole-storage guards, shared reads and overlapping
-output views. Capture alias-case inputs before mutation; do not poison aliased sources.
-Special-value, shared-read and aliased-output checks now repeat at lengths 9, 17 and
-33, spanning multiple vector blocks and tails without weakening whole-storage guards.
-The optional singleton `--prepare-size` reuses the same checked setup/three-warmup path,
-then drops all 18 arrays before measured setup without timing or report formatting.
-Test-only live/peak counts enforce that lifetime boundary. Reports distinguish the
-prelude, higher virtual residues, data-pointer order and exact string-encoded pairwise
-distances. Changing diagnostic metadata can itself change allocation history: rebuild
-matched executables and keep old reports unchanged instead of comparing unlike probes.
-The September 6 in-callee Add-only AVX2 output-peeling experiments were rejected:
-shifted-output gains did not compensate for repeated fast-aligned-layout regressions.
-The safe-wrapper-only follow-up is not accepted: shifted 1K gains repeat, but later
-observations include a stable 100K loss and a large size-order-sensitive shifted case.
-Pinning unchanged executables to the same logical CPU did not remove the size-order
-split; do not infer that CPU migration or storage-lock order explains it. Candidate
-addon/backend/memory acceptance checks remain outstanding.
-Its source, executable and reports are preserved locally; the production kernel is
-restored byte-for-byte for this diagnostic/test commit. Preserve both fixture sets
-and short-array canaries; a low MAD or improvement in one alignment class is not acceptance.
-The subsequent unconditional 16-element blocked Add loop is also rejected: 22 matched
-fixed-CPU reports show isolated shifted gains but repeated aligned losses, including
-one low-MAD 55.7% throughput loss. The shifted-output-only follow-up also failed its
-fresh fixed-CPU screen: aligned 1K losses repeat at 24.78–30.37%, despite retaining the
-original loop in source. Its executable/source/eight reports are preserved locally;
-the original production kernel is restored. Favorable isolated shifted cases do not
-justify proceeding to addon acceptance after this decisive failure.
-The required workspace lint and focused example/allocation/placement lint are green.
-Expanding Clippy to every test target remains separate cleanup work: existing unrelated
-test `expect`/`panic`, unnecessary-mutability and identity-operation warnings are not
-covered by that claim. Do not weaken the production lint policy to hide test-only debt.
-No-default features disable Rayon, not runtime AVX2, so they are not proof that the
-scalar fallback ran. Details and the next bounded experiment are under R5.1-B3 in
-[`plan.md`](../plan.md).
-`bench:add:layers`
-compares matched native JS layers with balanced contract order, bounded result counts,
-explicit GC policy and a soft RSS-growth guard. Its schema-2 contract uses canonical
-`arange`/`zeros` fixtures and direct `experimental.addInto`, sharing input/output objects
-with the raw adapter. Poison the entire supplied output before every preallocated
-correctness call, outside timing: shared fixtures must not hide a no-op or partial writer.
-Keep contiguity, full values, input immutability and non-aliasing covered.
-`--allocation preallocate` skips allocating-add fixtures, calls, calibration and samples;
-`--allocation allocate` skips preallocated work. The former rejects unused `--retention`.
-Report fixture/validation metadata must follow the selection; omitted preallocated API
-and validation fields are null, and absent stable fixtures are explicitly labelled.
-`--package-root` loads a preserved native package without replacing checkout artifacts;
-validate package/loader/native containment, fingerprint the root loader/manifest as well
-as the native artifact and compiled closure, and record package identity separately from
-the benchmark checkout. Help never loads the package or writes output. Historical
-schema-1 `{out}`/separate-fixture observations are not equivalent measurements.
-Its explicit `--sequence 100000,1000000,100000` mode retains stage order in one
-process; fresh fixtures and default calibration mean post-transition timing, not cold
-first-allocation latency. Preserve the zero-based `stageIndex` and do not merge
-repeated-size rows. Legacy `--size` runs keep their existing report shape.
-For fixed-cardinality comparisons, `--batch 1..256` requires allocating-only batch
-retention, checks every stage against the payload budget and skips calibration;
-`--target-ms` is rejected as unused. Correctness preflight/postchecks and balanced
-timed rounds remain, so this is still post-transition timing. Its distinct
-`native-add-layers-fixed-batch-v1` policy records the exact count and null target;
-automatic mode keeps its prior metadata. Parser/call-count/schedule/GC/RSS tests in
-`benchmarks/add-layers.test.mjs` own this opt-in seam. Sequence parsing is bounded
-at the first overflow token, rather than allocating an arbitrary comma-separated list.
-The optional `benchmark-diagnostics` Cargo feature compiles a native-only
-`__ndarxBenchmarkDataPlacement` probe for the local `--placement` Add report.
-It is absent from default product builds and from the supported facade. Build
-and exercise this variant separately; do not ship its archive or interpret
-feature-enabled timings as release performance. The probe reports relative
-virtual data-address geometry after timing, not the `bufferPtr` storage ID.
-Exact timed call counts do not expand the two-output-per-layer correctness preflight
-into full-burst JS/N-API validation; Rust's full-burst checks are a separate contract.
-`bench:local --package-root <directory>` measures an already-built package without
-swapping checkout artifacts; manifest and changed-file selection still belong to
-this checkout. Use `--dry-run` to inspect the absolute forwarded path without
-loading it. Existing producer validation and diagnostic-only labeling still apply.
-Pool changes must preserve the original 83,853,312-byte retained-capacity ceiling
-per global pool/arena and eight baseline entries per bucket. Explicit buckets
-retain at most 64 total entries; their above-eight surplus borrows only spare
-capacity and shares a separate 32 MiB cap. Medium capacities use 16 KiB quanta
-within the original coarse buckets.
-Baseline admissions and strict protected-slot upgrades can reclaim surplus.
-Mixed explicit takes must check capacity; swap-removing a protected entry promotes
-the last surplus entry, whose actual capacity must leave the surplus charge.
-Keep the exact-normalized LIFO fast path, otherwise use bounded best-fit.
-If smaller quanta saturate surplus, a larger return may replace one or two
-strictly smaller surplus buffers in its own bucket after protected upgrades are
-unavailable. Plan victims and check both final budgets before mutation; never
-evict another bucket, protected storage or equal/larger capacity in this fallback.
-Pool access is optional even during thread teardown: `try_take_buffer` and
-`return_buffer` must skip destroyed or currently borrowed thread-local caches. A take
-can allocate fresh storage; a return can try the global cache after an unavailable
-arena, then deallocate normally. Never panic in `NdArray::drop` merely because a cache
-was destroyed before an array-owning TLS key. The pool regressions exercise real TLS
-destructor ordering (with a caught failure to protect the test process), allocation from
-a late destructor and borrowed-cache ownership; ordinary retention policy is unchanged.
-Run the focused `pool::tests` under default/no-default features, both complete
-backend suites after rebuilding, and matched transition/canary/memory observations.
-`storage-invariants.md` owns capacity accounting and final-view/arena semantics;
-bounded cache capacity is not a total-process memory limit or performance acceptance.
-Review absolute sampled peak and post-GC RSS alongside the alpha growth limits:
-surplus warmed before the baseline can make growth look smaller while idle RSS rises.
-The current local candidate is correctness-checked, not performance-accepted; preserve
-its canary warning and memory trade-off when selecting a retention policy.
-Equal-shaped binary `out=` operations now borrow their shape/stride metadata;
-only genuinely different shapes build an owned broadcast result. Do not duplicate
-alias handling or bypass dtype, writeability, shape and integer pre-mutation checks
-to optimize this path. `crates/core/tests/preallocated_allocations.rs` wraps System
-only in its own test executable, with allocation-free thread-local recording. It
-guards zero heap requests for warmed, uncontended, aligned same-shape f64 add below
-the parallel threshold; this is not a universal no-allocation guarantee for views,
-aliased output, broadcasting, integer results, thread-pool setup or lock contention.
-The test also verifies the recorder sees real allocations/reallocations. Run it
-with default and no-default features; CI includes both and lints the diagnostic.
-Explicit `bench:wasm:report -- --wasm-flavor <name>` diagnostics isolate a byte-verified
-copy, check flavor before timing and loaded closure afterward, and clean up before
-publishing success. Default auto-selection alpha reports remain unchanged. See
-[`benchmarking.md`](benchmarking.md) for invocation and memory/timing limitations.
-`scripts/run-bounded-command.mjs` owns retained/local benchmark subprocess cleanup;
-await it before removing temporary consumers, and preserve consumers when its
-error reports `cleanupComplete: false`. The real timeout/cancellation tests run
-under `bench:diagnostic:test`; Windows sandbox execution may need permission for
-the helper to terminate its own process tree. On Linux the group leader's
-close event can precede the exit of a killed descendant. After termination,
-the runner checks the owned process group with signal 0. If the group is
-still present, it reads process states and group IDs from procfs and waits
-while a non-zombie member remains. This shares the existing ten-second
-cleanup deadline. A timeout or unexpected inspection error leaves cleanup
-unconfirmed. Preserve the temporary consumer in that case.
-
-The [cleanup tests](../scripts/run-bounded-command.test.mjs) check signal 0
-before reading Linux `/proc/<pid>/stat`. A process can be reaped before
-open (`ENOENT`) or during the read (`ESRCH`). Treat either as stopped at
-this probe and propagate unrelated errors. The regression tests use a live
-PID and inject only the stat read so both orderings run on every platform.
-Keep the real timeout, abort, SIGINT and SIGTERM child and grandchild checks.
-Run them together with `node --test scripts/run-bounded-command.test.mjs`.
-
-The shared report validator checks
-raw-round statistics, complete counterbalancing and actual NumPy environment data.
-Comparators reject non-finite derived percentages as well as malformed raw values.
-Retained ndarx measurement versions come from the installed package, not the checkout.
-Missing/invalid JavaScript identity sidecars still record the requested closure kind
-for diagnostic reporting; they remain ineligible and cannot pass release validation.
-
-The separate manual `.github/workflows/benchmark-gate.yml` has no hosted-runner
-fallback. Its checkout/schema-2 evaluator now rejects malformed/unstable individual
-measurements before timing and enforces a fixed loss threshold; retained-report
-and independent candidate repetition work remains. Finish R5.1-B before accepting controlled baselines
-or treating a successful exit as protection. The exact current limitations and
-future acceptance policy are in [`benchmarking.md`](benchmarking.md).
-
-An ignored local artifact is never evidence that CI or a consumer package can build. When diagnosing failures, reproduce from a clean checkout or remove ignored outputs first.
+[Main CI](../.github/workflows/ci.yml) runs native tests on Linux, Windows
+and macOS on all three Node majors. It also checks the Rust feature matrix,
+Wasm, packaged consumers, compatibility, generated documentation, fixtures,
+benchmark tooling and dependency audits. [Safety CI](../.github/workflows/safety.yml)
+owns sanitizer and fuzz schedules. See [test ownership](testing.md#ci-ownership)
+and the [validation map](validation-dependency-map.md) for individual checks.
+Performance observations are report-only. See [benchmark enforcement](benchmarking.md#current-enforcement-status).
 
 ## Package checks
 
-After changing package metadata, the native target set, the generated loader, or Wasm loading, run:
+Build the current native binary first. When changing platform metadata,
+run `npm run package:sync-platforms` and review the generated manifests.
+For loader, package and Wasm changes run the following checks.
 
-```bash
-npm run package:sync-platforms
+```sh
 npm run package:check-platforms
 npm run package:loader
 npm run build:wasm
 npm run build:ts
 npm run package:verify
 npm run test:package:wasm
-```
-
-`package:verify` inspects the `npm pack --dry-run` file list. It rejects root
-native binaries, TypeScript sources, test and benchmark output, missing scalar
-Wasm runtime files, and README-relative links whose targets are absent from the
-archive. Repository-only documentation links should therefore be absolute
-GitHub links. `test:package:wasm` creates a temporary tarball, installs it
-without optional native packages into an empty temporary consumer, and verifies
-that a native-loader failure falls through to the packaged Node.js Wasm
-implementation. Both packed-consumer smokes compile public declarations with
-strict checking and without `skipLibCheck`; because those declarations expose
-`Buffer`, streams, and `NodeJS` types, `@types/node` is a shipped dependency
-rather than a development-only assumption. Their experimental consumer also
-checks the canonical `ExperimentalNdArray`/`RawNdArray` names and the broad
-`NDArray` alias alongside the deprecated experimental `INdArray` spelling,
-while proving the supported-root `INdArray` has no raw storage member.
-
-The native and Wasm consumer smokes also resolve the
-`ndarx/experimental` runtime and declaration subpath. That check establishes
-the package export map only; it does not promote any experimental member into
-the supported contract.
-
-When a current-platform native binary is present, `test:package:native` packs both the root and matching platform package, installs both tarballs into an empty temporary consumer, and verifies that a numerical operation executes through the native tier and that the installed declaration graph resolves without checkout-local type packages.
-
-```bash
 npm run test:package:native
 ```
 
-Temporary tarball smokes are useful during development, but release evidence uses one retained archive set. After assembling all seven native packages, run:
+Both package smokes require every installed consumer suite to run with
+zero skips. Keep native block sizes and Linux cleanup assertions in the
+[batch tests](../examples/batch-preprocessing/client.test.mjs). On Wasm,
+check whole-matrix projection, overflow recovery and numerical agreement
+within the worker's cumulative budget. Failed numerical jobs also consume
+that budget. Check oversized requests separately for rejection.
 
-```bash
-npm run package:verify:release
-npm run release:pack -- release-packages
-npm run test:package:wasm -- --release-directory release-packages
-npm run test:package:native -- --release-directory release-packages
-npm run registry:rehearse -- --release-directory release-packages
+Use a fresh [standalone consumer](../examples/preview-consumer/README.md)
+to check local tarballs. Preserve the receipt, archives and hashes together.
+Keep any diagnostic copies separate. For full multi-platform assembly
+see [release verification](releasing.md#local-package-verification).
+Do not run `napi prepublish`. It can publish platform packages.
+
+## Implementation notes
+
+### Preprocessing at extreme scales
+
+The [shared helper](../examples/condition-columns.mjs) checks represented
+values before modifying a private snapshot. It divides by a power of two
+near the column maximum magnitude before subtracting anything, so even
+opposite finite extrema can be differenced. It estimates the center with
+a compensated JavaScript sum. ndarx reduces the remaining differences in
+the requested dtype. For Float32 keep the contiguous statistics copy.
+This adds two passes over the input compared with first-row translation.
+Include them in end-to-end comparisons. Public reduction grouping and
+NumPy fixtures are unchanged.
+
+Check each sparse column against `sqrt(n - 1)` for the outlier and
+`-1 / sqrt(n - 1)` elsewhere. For four consecutive equally spaced inputs
+use `[-3, -1, 1, 3] / sqrt(5)`. These checks avoid reproducing the worker's
+arithmetic. The separate CSV reference centers on the represented value
+closest to zero or on zero for mixed signs. Check original-unit statistics
+and correlations independently. One `1e16` reading and 99,990 zeros
+give a mean of `100009000810.0729` and population scale of
+`31624041587066.098` rounded to Float64. A single mean rounding step
+here exceeds the CSV absolute budget. The compensated reference can
+also differ from the correctly rounded statistic.
+
+When either absolute reference mean or scale reaches `2^29`, compute
+the Float64 report from exact signed integer sums S and squared sums Q
+before conditioning. Use a common binary exponent and round S/n and
+sqrt(nQ − S²)/n by exact midpoint comparisons with ties to even.
+Both the restored ndarx estimate and compensated estimate must differ
+from the rounded answer by less than `Number.EPSILON × (|answer| + 8 × scale)`.
+This guard applies only to estimates. The reported fields use the
+rounded result directly. Check `maximumRoundingCorrection` alongside
+`maximumError`. Never apply this allowance to correlations or use the
+corrected fields to standardize the array. The exact pass adds CPU
+cost to `oracleMs` and needs no second input matrix.
+
+Keep `condition-columns.mjs` beside the worker recipe and above the batch
+directory. The CSV checkout re-exports it from its own directory.
+`copyConsumerExamples` puts the implementation at the standalone consumer
+root so both installed applications use the same file.
+
+### Cost of column statistics
+
+Use two ordinary [offline consumers](../examples/preview-consumer/README.md)
+with matching installed JavaScript and application code, separate native
+binaries and their original archives and receipts. Keep the same Node
+executable. Use fresh destinations and run one diagnostic at a time.
+
+```powershell
+cargo test --locked -p ndarx-core --lib column_statistics_read_budget -- --nocapture
+node benchmarks/summary-worker-timing.mjs --statistics target/before/consumer target/after/consumer target/stats-profile
+node benchmarks/summary-worker-timing.mjs --applications target/before/consumer target/after/consumer target/app-profile target/product-20261026-input-1m.csv
 ```
 
-`release:pack` snapshots all eight package payloads before replacing staging, checks each real pack's inventory and archived file digests against those snapshots, rechecks the emitted closure and clean checkout, writes SHA-256 digests for the root plus seven platform `.tgz` files to `release-packages/manifest.json`, and leaves that ignored directory intact. Exact-archive smokes revalidate all digests, reopen the tarballs to verify their internal manifests and file inventories, require every platform archive's license/notices/SBOM bytes to match the root, and install directly from those retained paths; they never delete or repack them. Retained native and every selected Wasm-flavor smoke also compare the loaded binding build identity with the root archive sidecar. Every hosted native, Wasm, release-package, and candidate artifact includes its run ID and attempt in its name, so a rerun either consumes its own bytes or fails rather than silently selecting a prior attempt. The temporary-registry rehearsal requires Docker, publishes those retained bytes only under `next`, keeps mutation credentials separate from anonymous consumers, simulates every platform selector, and uses synthetic packages only for its baseline and forward-fix recovery states. Hosted rehearsal retains the same archive tree for 30 days in a `candidate-evidence-<run-id>-<run-attempt>` artifact with a `candidate-record.json` binding its source SHA, run/attempt, identities, JavaScript build sidecar, and prerequisites. Promotion checks the cited GitHub run's workflow, result, attempt, repository, and tag SHA before downloading and revalidating only that artifact. The publisher snapshots all eight validated tarballs into a private physical temporary directory before registry preflight, and re-hashes each private copy before the corresponding `npm publish`; it does not hand the mutable retained evidence path to npm after the registry-query gap. A retry skips an already-published archive only when npm's SHA-512 integrity exactly matches the retained bytes; it fails closed on any mismatch.
+The Rust test counts logical reads for a mean followed by the squared
+deviations for population variance. For C-order Float64 inputs with
+more than 8,192 readings per column and multiple inner columns, both
+operations use [the same center calculation](../crates/core/src/accumulation.rs).
+For two or eight inner columns, `sum_columns` reads adjacent values
+together for unshifted centers and squared deviations. Each complete
+8,192-row block has 64 leaves of 128 rows with eight independent sums
+per column. Keep the existing addition tree within each column and
+use `pair` for the last partial block. If any column needs a shifted
+center, keep the original center calculation for that tile. Other
+widths use the original tiled traversal. Variance keeps the origin and residual mean
+separate through subtraction. The axis-0 minimum and maximum loops for
+matrices with two, four or eight columns combine four consecutive rows
+at a time, then handle the tail in order. Always compare the later
+range against the earlier one. Keep the last equal extremum, including
+its zero sign, and propagate the last NaN payload.
 
-The hosted Linux native-build containers run as root over a runner-owned checkout. Their scripts explicitly trust only `/build`, verify the exact workflow SHA and require a clean worktree before compiling; without that Git ownership preflight, the addon can embed a null build identity even when the native build itself succeeds. Packed test jobs need not have the ignored, napi-generated root `index.d.ts`; the API-contract test checks that optional input only when present. Candidate observations install both isolated dependency profiles (`npm run bench:install` and `npm run bench:install:python`) before the report. A closed socket during the temporary registry's anonymous mutation probe gets one transport retry, but the rehearsal still requires an explicit 401/403 response and rechecks the tag state; a transport failure alone is never accepted as an auth rejection.
+The two Node modes retain each launch,
+warmup, measured call and process peak. The first covers resident reductions
+and the conditioned persistent worker. The second runs complete synchronous
+projections and the installed CSV analysis. Supply the same one-million-row
+[telemetry fixture](testing.md#application-precision-controls) to both builds.
+The CSV time covers the numerical iteration, including result checks.
+Parsing, loading, the reference, initial conditioning and settling are separate.
 
-When adding a tracked top-level directory, update PROVENANCE_INPUTS in build-support/build_identity.rs and run cargo test --locked -p ndarx-core --test build_identity. Native and Wasm builds share these Cargo watches, including tools for the release helpers.
+Check `accuracy.pass` on **both** builds before interpreting latency.
+Direct cases preserve historical errors and require the newer build to
+pass. An invalid worker or CSV result aborts the comparison. Preserve the
+three process medians and their six rounds per side, including outliers.
+The [December profile](benchmarking.md#cost-of-the-column-correction) shows
+how to interpret the control, different output hashes and noisy series.
 
-Every publishable manifest uses `prepublishOnly` to prevent accidental direct publication. Alpha.1 requires the [maintainer handoff](assisted-bootstrap.md) and subsequent alphas require the protected OIDC workflow. Both use the [release CLI](assisted-bootstrap.md#release-cli-and-dependency-review) and verify the retained SHA-256 inside the npm process. Keep its private dependency lock separate from the library and the signing tools. The workflow checks the exact tag, retained run and approved evidence before granting publication authority.
+For a performance-only change, also require the input and output hashes
+to match across builds in **every** launch. The [optimized column profile](benchmarking.md#column-means-after-optimization)
+compares with the corrected baseline. Use the per-iteration CSV stages
+to distinguish changes in `mean` from changes in `std`, matrix products
+and copying. Check both arrays with a common offset and centered arrays
+that reject translation early.
 
-Tagged recovery releases must also pass `npm run release:check-channel`. The shared policy accepts only `0.1.0-alpha.N` (starting at `alpha.1`) until the documented, version-specific stable gate is deliberately enabled.
+### Standard deviation at extreme scales
 
-See [`releasing.md`](releasing.md) for multi-platform artifact assembly, the prerelease-only policy, tag/version checks, non-publishing rehearsal, and authenticated promotion workflow.
+`std` can be finite even when `variance` rounds to zero or infinity.
+In `crates/core/src/stats.rs`, ordinary reductions keep their original
+precision and grouping. For zero, subnormal or nonfinite variance with a
+valid divisor, revisit just the affected line under a fresh read guard.
+Reject nonfinite observations with a NaN result. Return zero for finite
+constants. Otherwise divide by a power of two near the largest magnitude,
+compute translated deviations in Float64, and restore the scale after
+the square root. Round Float32 results once on return. A true sample
+spread outside the output range can still round to infinity.
+
+The axis path replaces each variance in its fresh result buffer.
+The scalar fallback uses constant space. Test with
+`tests/spec/extreme-std.test.ts` on both backends and
+`cargo test -p ndarx-core --test preallocated_allocations scaled_std`.
+Use analytical spreads for these cases. Squaring first can lose the
+reference value even in NumPy.
+
+Local Windows x64 check on Node 22.22.3 and 24.15.0, native and Wasm,
+with one logical processor and one Rayon thread. Compare six alternating
+process pairs per configuration. For each precision fill an 8192 × 8
+matrix with `(i % 137) / 9`, then measure global, column and row `std`
+separately with 12 warmups and 64 timed calls each. Median axis times
+were within 3% of the preceding build. Global medians ranged from 21%
+lower to 3% higher. Peak process RSS stayed within 0.3 MiB. Unpinned
+timings varied substantially between processes. These measurements
+cover ordinary inputs. Exceptional lines require extra reads.
+
+### Float64 view statistics
+
+`stats.rs::with_typed_contiguous_span` confines a typed slice to a callback while
+holding the source guard and validating dtype, layout, logical offset and byte
+span. Variance/std read that slice without an input-sized scratch vector.
+The common-offset check, center and squared deviations use the same
+guard and the existing ddof rules. Strided Float64 axis statistics and
+global Float64 statistics keep that guard for the variance calculation.
+Unaligned dense spans keep physical order. General
+views use logical C order, including negative and zero strides, with the
+same pairwise grouping as the former dense copy. No full input scratch
+buffer is needed. Broadcast views still take time proportional to their
+logical length. Median explicitly copies into its sortable vector.
+The allocation tests measure warmed, uncontended calls. Scalar statistics
+make no heap requests on the tested aligned types or on the reversed,
+stepped-transposed and broadcast Float64 cases. The eight-column axis
+variance/std cases allocate only small outputs and metadata.
+In the local reversed 8,192 × 8 Float64 variance case, the observed
+temporary allocation fell from 524,288 bytes to zero. This measures core
+heap requests on the test thread. It does not measure process RSS or JS
+allocations. Run `cargo test --locked -p ndarx-core --test preallocated_allocations`
+and `tests/spec/reductions.test.ts` on both backends. The public test checks
+reversed steps and broadcasting separately. `broadcastTo` still requires a
+contiguous input. A broadcast result can now be sliced with `getItem`.
+
+### Joining batches and reading results
+
+For many batches, call `concatenate` once with the list. A growing
+accumulator copies the previous rows on every append. For cropped
+columns use `getItem` directly. Equal-dtype matrices with consecutive
+elements within a row and a positive non-overlapping row stride can
+copy whole row segments on either axis. The core locks each distinct
+storage once, validates the last byte of every span and skips gaps.
+Dense inputs retain the bulk path. Reversed or interleaved columns and
+dtype promotion still use their general paths.
+
+Wasm list bindings consume their argument wrappers. The loader captures
+`joinInput` before wrapping and passes disposable handles to synchronous
+read-only joins. Dense inputs share storage for the call. So do supported
+row slices when no stack axis is inserted. Other layouts retain packing,
+and older adapters retain the copy fallback. The result always owns its
+storage. Never pass a caller's original Wasm wrapper to a consuming list.
+
+For Float64 readback Wasm copies directly from a uniquely owned,
+aligned, C-contiguous region into a fresh JS array. Check the offset
+and length even on byte-backed join outputs. With aliases, striding
+or conversion, stage a snapshot before copying into JS. Do not hold a
+storage lock across a host allocation. Native readback already fills
+the JS destination directly.
+
+On Windows x64 with Node 22 Wasm, the first `toTypedArray` of a rank-2
+axis-zero `concatenate` of multiple inputs uses a bounded resizable
+ArrayBuffer for results of at least 1 MiB. This reduced pauses during
+subsequent imports. The view has fixed length and its backing starts at
+maximum capacity. Later exports use ordinary buffers because repeated
+reads of a held matrix performed better that way. Older adapters fall
+back to `toF64TypedArray`. Run `tests/spec/batch-joins.test.ts` on both
+backends and the
+[multi-batch diagnostic](benchmarking.md#multi-batch-joins-and-readback).
+
+### Float64 workflows
+
+Import these supported alpha operations from `ndarx`. The legacy
+`ndarx/experimental` exports remain aliases. Importing the root alone
+does not install the experimental prototype extensions.
+
+| Need | Operation | Ownership |
+| --- | --- | --- |
+| Compose a synchronous batch | `withFloat64Scope(compute)` | Export with `read` or `keep` before leaving the scope |
+| Read an array in logical order | `copyToFloat64Array(array, output)` | Fills and returns the supplied view |
+| Add two contiguous vectors | `addIntoFloat64Array(a, b, output)` | Fills and returns a full-buffer vector |
+| Join two column blocks | `interleaveFloat64Into(left, right, rows, output)` | Fills and returns a disjoint view |
+| Extract finite readings from a raw packet | `filterFiniteFloat64(input)` | Independent exact-length Float64Array |
+| Filter a real frame | `filterFloat64Frame(samples, gain, oneSided?, destination?)` | Fresh by default, supplied view on reuse |
+| Summarize projected channels | `projectionMeanSquareFloat64(data, features, weights)` | Fresh vector of mean squared scores |
+
+For ordinary native sensor chains, import a Float64 matrix, subtract
+`mean(x, { axis: 0 })`, project with `matmul`, then reduce
+`multiply(scores, scores)` along axis zero. The import still owns its
+data immediately. For at least 256 rows, 1–16 columns and at most 65,536
+input elements, the adapter can square values during reduction. For
+3–16 input columns and 1–16 output columns, it can also center tiles
+during a C-order projection. Keep narrower contractions on the whole-matrix
+path and avoid tiny final tiles. On ARM64, Faer 0.19.4 switches from
+nano-gemm to gemm at rows × features × outputs = 32,768. For 3–16 inputs
+and 2–16 outputs at or above this threshold, `centered_product` uses
+fused multiply-add in feature order. This preserves the full product's
+rounding without materializing a larger centered tile. See the
+[platform checks](benchmarking.md#channel-and-filter-platform-checks).
+Recheck the dispatch threshold and exact intermediate tests in
+`tests/spec/public-workflows.test.ts` when upgrading Faer.
+
+The projection uses the supplied mean vector, even when computed
+from another matrix. Reading a retained
+intermediate or exposing a mutable alias materializes independent storage
+as needed. Other operations and older bindings can use ordinary kernels.
+Keep [the comparison](benchmarking.md#ordinary-sensor-composition) and
+the alias tests in `tests/spec/dense-lifetime.test.ts` together.
+
+Use `filterFiniteFloat64(packet)` for independent readings in a non-shared
+Float64Array up to 1 GiB. The shared JS implementation counts finite values
+and fills an exact-sized unpooled buffer in 96-value tiles. No backend
+import, full mask or persistent scratch buffer is needed. Only initialized
+values reach the caller. Keep the final count check and transfer tests
+when changing allocation. Fully finite inputs are copied, including
+subviews. Empty and all-invalid packets return independent empty arrays.
+Use a row mask or `readFiniteColumns` for aligned features and labels.
+See the [raw cleaning comparison](benchmarking.md#raw-packet-cleaning).
+
+For large deferred Wasm vectors, `copyToFloat64Array` can finish scalar
+operations directly into a caller-owned view. Use it for predictions that
+are consumed before the next batch. Use `toTypedArray` to retain independent
+predictions. See [prediction and frame readback](benchmarking.md#wasm-prediction-and-frame-readback).
+
+Destinations must be attached, non-shared Float64Array views of the exact
+output length. Consume them before reuse. Use independent destinations for
+concurrent consumers. Addition needs equal-length rank-one Float64 arrays
+and a destination spanning its whole buffer. Wasm releases the temporary
+sum after copying directly to the destination. Ordinary `add` and
+`toTypedArray` keep their existing ownership guarantees.
+
+The projection helper reads two nonempty non-shared row-major Float64Array
+spans as [rows, features] and [features, outputs]. It infers both outer
+dimensions, centers each input column, projects each row and returns one
+mean squared score per output. It never materializes the full score matrix.
+At 256 or more rows, native builds can use [fixed-width projection sums](workflow-comparison.md#native-projection-sums)
+for 16 features and 32 outputs, the reverse, or
+[64 features and 8 outputs](workflow-comparison.md#64-feature-sensor-projections).
+The loader checks 64-feature support separately so older addons can
+still accelerate the first two shapes. Wasm uses the JS implementation. Both paths retain the same summation order.
+See the [fused summary comparison](workflow-comparison.md#fused-sensor-summary)
+for rounding, scratch limits and the four-to-two fast path.
+
+### Reusing a Float64 destination
+
+`copyToFloat64Array(array, output)` in `ndarx` synchronously
+fills and returns the caller's exact-length Float64Array in logical C
+order. The destination may be an offset view. Use the intrinsic length,
+offset and backing store. Reject shared, detached and out-of-bounds
+views, even for an empty source. The operation never retains a destination
+or hands out a storage view. It can materialize deferred inputs.
+
+Native `copyF64Into` checks the aligned byte range before passing only
+that slice to the existing core kernel. Wasm uses a plain view with the
+captured `toF64TypedArrayInto` method. Strided or aliased Wasm inputs may
+require a temporary snapshot. Older adapters copy an owned export.
+See [the dashboard](../examples/array-apps/README.md#live-telemetry-dashboard)
+and [comparison](benchmarking.md#dashboard-frame-reuse). Keep the root
+`toTypedArray` ownership guarantee independent of destination reuse.
+
+For synchronized row-major Float64 streams going straight to a JS
+destination, use `interleaveFloat64Into(left, right, rows, output)`.
+Both nonempty streams must contain the same positive number of complete
+rows. Their widths can differ. The output must have their combined
+length and cannot overlap either input. Inputs may overlap each other.
+All three views must be attached and unshared. Validation precedes
+writing. The synchronous operation returns the supplied view.
+
+For fixed buffers, `js/interleave.ts` copies raw 64-bit words through
+BigUint64Array views of the validated ranges. The dashboard's three-plus-two
+split keeps its five assignments per row. Other single-row joins use
+two bulk copies. For other widths each side copies its first column
+unconditionally, then any remaining columns. Keep the nonempty input
+and complete-row checks ahead of this loop.
+
+With any resizable buffer, keep indexed access out of the fixed loops.
+Passing a resizable view to them also slowed subsequent fixed batches
+on Node 22 and 24. Below 64 output elements, copy two 32-bit words per
+element. For larger transfers, copy a single row or rows at least 128
+columns wide directly with two bulk copies per row. Otherwise stage up
+to 1,024 elements at a time in a lazy 16 KiB workspace per module
+instance. The first half holds complete input rows and the second holds
+their interleaved result. Keep this section synchronous and free of
+user callbacks. No caller views are cached across calls. All paths
+preserve signaling NaN bits. Both tiers execute the same JS.
+Use the matrix path when the data already lives in ndarx. Run
+`tests/spec/interleave.test.ts` and the [resizable controls](benchmarking.md#resizable-buffer-interleaving).
+
+### Row and column selection
+
+All six comparisons accept matching Float32 or Float64 arrays, or an
+array and a number in either order. A number becomes a private rank-zero
+operand of the array dtype, so `equal(x, 0.1)` compares Float32 values to
+`Math.fround(0.1)` when `x` is Float32.
+The comparison kernel reads strided views under ordered locks and allocates
+the mask without taking a snapshot of the parent table. Equal shapes
+and numeric thresholds work at any supported rank. Unequal array shapes
+use the existing rank-three broadcasting limit. The public `where` applies the
+same scalar rule to the two choices. With only numbers it returns Float64.
+Widen explicitly with `.astype('float64')` before mixing precisions or
+passing selected data to a Float64 solver. The [depth-camera example](../examples/array-apps/README.md#depth-camera)
+keeps both outputs in Float32.
+
+Float32 and Float64 `getItem` compose on strided views. Each slice keeps
+its parent's storage alive and uses logical coordinates. Use `.copy()`
+to release that dependency or feed a contiguous-only operation. Both
+Float32 and Float64 `take` forms gather from strided inputs into independent C-order
+storage, preserving negative indices, duplicates and requested order.
+See the [forecast preparation example](../examples/array-apps/README.md#forecast-preparation)
+and `tests/spec/strided-selection.test.ts`. The NumPy fixtures
+`getitem_nested` and `take_feature_window` exercise the public root.
+
+Use a contiguous Bool vector of length `rows` with Float32 or Float64
+`matrix.booleanMask(mask)` to keep whole rows, including on strided
+inputs. The output has shape `[kept, columns]`. Apply the same mask
+to a target vector to get `[kept]`. For reordered or repeated columns,
+`matrix.booleanMask(mask, indices)` implements NumPy `a[mask][:, indices]`
+in one output allocation. A same-shape 2-D mask on a contiguous matrix
+still gives a flat selection. Both paths produce independent outputs.
+For matching C-contiguous shapes, the element filter counts and gathers
+under the same ordered read locks, using each view's byte offset. It
+reserves space for the selected values and copies their original bytes.
+For standalone Float64 element selections of at least 256 KiB on Wasm with
+vector support, export the fresh result to a private Float64Array and
+release the Wasm handle immediately. At 512 KiB and above (256 KiB on
+Windows x64 Node 22), the private buffer uses a resizable backing store
+capped at the exact result size.
+Public reads copy that vector. Full scalar reductions release their
+temporary import immediately. Other backend calls materialize the
+vector once. Scoped filters retain their
+backend handle until scope exit to avoid that round trip.
+Keep the no-snapshot assertion in `test_boolean_mask_2d` and compare
+[standalone and scoped filters](benchmarking.md#element-filtering).
+The row kernel counts retained rows under ordered read locks, validates
+indices even when no rows survive, and copies selected bytes without
+converting through JS numbers. Keep the experimental broadcast behavior
+separate. Rebuild native and Wasm together when changing the private
+`filterRows` method. See the [quality benchmark](benchmarking.md#quality-filtering).
+
+### Float64 result ownership
+
+The [stage profile](benchmarking.md#float64-workflow-costs) separates
+imports, numerical operations and export calls. Always include the first
+result read. In particular, a large Wasm vector can defer arithmetic
+until export. Keep timing wrappers out of the full-request comparison.
+
+- Contiguous Float64 scalar kernels in either order write to initialized pooled
+  bytes when aligned. A checked cast protects the typed kernel. An
+  unaligned destination uses an owned typed allocation instead.
+- FFT, covariance and correlation move the completed Float64 vectors
+  directly into array storage. The input remains isolated and every
+  public typed export is independent. Small covariance and correlation
+  matrices use fixed inner bounds for two through five features while
+  retaining the general kernel's compensated summation order.
+- Only fresh, validated rank-one Float64 imports and owned Fourier
+  results get precomputed immutable metadata. A slice still obtains
+  its actual layout and view flags from the backend.
+
+Use `dense-lifetime.test.ts`, `fft.test.ts` and `correlation.test.ts`
+for offset, branch, rounding and width checks. Follow with the
+[installed worker schedules](testing.md#full-size-signal-and-regression-soaks).
+
+### One-dimensional Fourier transforms
+
+```js
+import { array, fft, ifft } from 'ndarx';
+const spectrum = fft(array([0, 1, 0, -1]));
+const restored = ifft(spectrum);
+console.log(restored.real.tolist()); // [0, 1, 0, -1]
+```
+
+`fft` and `ifft` accept one nonempty, finite, C-contiguous Float64 vector
+or a `{ real, imag }` pair of equal-length vectors. Both return a
+`FourierSpectrum` with two owned vectors. The forward transform uses
+the negative exponential with DC at index zero. The inverse divides
+by N and retains both components. Odd and non-power-of-two lengths
+work. There are no axis, padding or normalization options.
+
+For a real signal, `rfft(input)` accepts a single vector under the same
+constraints and returns owned `real` and `imag` vectors of length
+`Math.floor(N / 2) + 1`. Bin k represents k × sampleRate / N. For a
+one-sided amplitude spectrum divide the magnitude by N and double
+only interior frequencies. Keep DC and the even-length Nyquist bin
+undoubled. For odd lengths the last bin is interior. Use `fft` for
+a full spectrum when reconstructing with `ifft`. Passing the shortened
+spectrum directly to `ifft` changes the transform length.
+
+Use `irfft(spectrum, length)` to reconstruct a real frame from one-sided
+bins. Both components must be finite C-contiguous Float64 vectors with
+exactly `Math.floor(length / 2) + 1` entries. Supply the original positive
+integer length even for even frames. The same three bins can represent
+four or five samples. No padding or cropping is performed.
+
+```ts
+import { array, rfft, irfft } from 'ndarx';
+const samples = array([0, 1, 0, -1, 0]);
+const restored = irfft(rfft(samples), samples.size);
+```
+
+The result is an owned real vector normalized by the frame length.
+Ignore imaginary DC and, for even frames only, imaginary Nyquist after
+checking finiteness and before choosing the scale. The odd final bin
+retains its phase. Snapshot the imaginary input before borrowing the
+real one because their storage may overlap. The inverse plan writes
+directly into the result. See the [notch filter](benchmarking.md#vibration-notch-filter).
+
+For repeated filtering, `filterFloat64Frame(samples, gain,
+oneSided = true, destination?)` imports a non-shared Float64Array, applies a real
+Float64 gain vector to both quadratures and returns an independent
+Float64Array by default. A supplied destination must have a separate
+backing buffer from the input. It is written only on success. See the
+[reusable filter](workflow-comparison.md#reusable-real-fft-filter). Supply one gain per independent bin or, with `false`,
+one per full-spectrum bin. Use a symmetric full response for real
+reconstruction. The full path returns only the real component.
+
+For fresh one-sided Wasm results, the helper applies the read-only gain
+in place to each private spectrum component. Exact contiguous Float64
+multiplication can skip the left snapshot when the gain has independent
+storage. The inverse borrows aligned bins and copies on demand for endpoint
+correction or scaling. See the [locking rules](storage-invariants.md) and
+[filter measurements](benchmarking.md#wasm-filter-copies). The final copy
+into a transferable JS array keeps the result independent of Wasm memory.
+The helper owns all intermediate arrays and releases their Wasm
+handles in `finally` after copying the output, including the unused
+inverse imaginary vector. Never add the caller's gain, a borrowed
+array or a public result to the cleanup list. Ordinary public FFT
+results remain valid until collected. The [filter retention check](benchmarking.md#wasm-filter-lifetime)
+covers both modes.
+
+### Nonfinite telemetry repair
+
+The supported root and both synchronous scopes provide `isinf`,
+`isposinf`, `isneginf` and `nanToNum` for Float32 and Float64. The first
+three produce independent one-byte boolean masks. Replacement writes one
+owned output directly from the source, preserving finite values and signed
+zeros. Defaults use the input dtype's finite limits. The supported API
+takes a named options object and rejects nonfinite replacements after
+conversion. Experimental `nanToNum` keeps its positional arguments.
+
+[Repair telemetry](../examples/array-apps/repair-telemetry.mjs) uses
+`nanToNumWithCounts(data, width, options?, out?)` on interleaved typed
+arrays. The shared JavaScript loop reads each original sample once, writes
+one same-precision value and updates three sample counts. Only the first
+infinity in each affected row computes a row boundary. NaN alone never
+increments `infiniteRows`. Ordinary inputs require no import, masks or
+block copies. Shared inputs use the existing importer snapshot rules.
+Use the separate array operations when downstream consumers need masks.
+
+Run `node benchmarks/p0/repair-telemetry.mjs 32 direct 65536`, then repeat
+with `fused` and `reuse`, precision 64 and `NDARX_FORCE_WASM=1`. The
+`direct` control preserves the previous scoped 32,768-sample blocks.
+`fused` allocates a fresh result. `reuse` writes into a separate destination
+allocated before timing. Tests check counts, input integrity and output
+ownership outside timing. Each cell shows **direct / fused / reuse**,
+averaging two fresh Windows x64 processes per mode in mirrored order.
+Each process ran 32 warmups and 48 measured batches of 65,536 eight-channel
+frames, yielding every eight batches. RSS includes V8 and backend startup.
+
+| Node | Backend | Bits | Median us | p95 us | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 22 | native | 32 | 9781 / 709 / 525 | 12105 / 925 / 620 | 201 / 86 / 54 |
+| 22 | native | 64 | 11167 / 919 / 524 | 13531 / 1353 / 603 | 230 / 94 / 62 |
+| 22 | Wasm | 32 | 9906 / 714 / 1122 | 12106 / 1048 / 1176 | 88 / 92 / 57 |
+| 22 | Wasm | 64 | 11000 / 1104 / 1074 | 13981 / 1612 / 1189 | 109 / 104 / 64 |
+| 24 | native | 32 | 9910 / 709 / 541 | 11168 / 880 / 583 | 169 / 135 / 59 |
+| 24 | native | 64 | 11231 / 943 / 513 | 14153 / 1221 / 602 | 240 / 191 / 66 |
+| 24 | Wasm | 32 | 9919 / 720 / 543 | 11147 / 951 / 654 | 93 / 135 / 60 |
+| 24 | Wasm | 64 | 10466 / 994 / 547 | 11804 / 1260 / 692 | 113 / 178 / 68 |
+
+At 4,096 rows (384 timed batches), fresh outputs reduced median time by
+5.2-7.1x and reusable outputs by 7.1-13.9x. Reuse reduced peak RSS across
+both sizes. Fresh outputs sometimes increased Wasm RSS despite eliminating
+all intermediate masks. A resizable backing trial also increased peak RSS.
+On Node 22 Wasm large Float32, fresh was faster than reuse in these runs.
+These observations cover this workflow on Node 22.22.3 and 24.15.0.
+
+Run `python tests/crossval/check_unary_math.py` for bitwise NumPy checks of
+default and custom replacement, masks and single-pass counts at four widths.
+
+### Floating unary math
+
+The supported root now accepts one Float32 or Float64 array for
+`log2`, `log10`, `log1p`, `expm1`, `sin`, `cos`, `tan`, `floor`, `ceil`,
+`trunc` and `round`. Results own their storage. Experimental `round`
+changed from ties toward positive infinity to nearest even, including
+negative zero. Experimental `nanToNum` now defaults to finite Float32
+limits for Float32. Other experimental helpers retain their status.
+
+Both adapters require the same eleven Rust kernels. Dense Float32
+dispatches once per frame, evaluates in Float64 like the strided path
+and casts once at the output. Wasm previously built JavaScript arrays
+and widened results. Dense Float64 trig now checks the angle before
+vector range reduction. Base-two and base-ten logs use a normalized
+mantissa and scalar handling for exceptional inputs. The old SIMD
+logs returned positive infinity at zero and lost accuracy at powers of two.
+
+After building both adapters, run `python tests/crossval/check_unary_math.py`
+with NumPy 2.2.6. Each backend and dtype checks 12,312 inputs per function
+including subnormals, signed zeros, domain boundaries and extreme angles.
+Rounding is exact. Other functions allow eight machine epsilons relative
+error with zero absolute tolerance. The supported subset also has direct
+view, ownership, arity and dtype tests in `tests/spec/unary-math.test.ts`.
+
+To reproduce the sensor benchmark, save the previous build's `dist`,
+`wasm-dist`, native binary, `index.js` and `package.json` in
+`target/math-before` before rebuilding. Run
+`node benchmarks/p0/unary-float32.mjs before` and repeat with `after`
+for each backend. This compares the old experimental entry point to
+the supported root over import, log compression, reconstruction and
+owned Float32 readback of 4,096 by 8 samples.
+
+Windows x64, four fresh processes per mode in balanced order, 32 warmups,
+384 frames per process, yielding every eight. Medians of process metrics
+compare the previous local snapshot (`77dd6468`) with the supported path.
+Peak RSS includes the runtime and GC variation.
+
+| Node | Backend | Median us before / after | p95 us before / after | Peak RSS MiB before / after |
+| --- | --- | ---: | ---: | ---: |
+| 22.22.3 | native | 391 / 375 | 503 / 494 | 127 / 126 |
+| 22.22.3 | Wasm | 4324 / 599 | 8810 / 1050 | 179 / 120 |
+| 24.15.0 | native | 388 / 364 | 485 / 466 | 171 / 125 |
+| 24.15.0 | Wasm | 4293 / 610 | 8386 / 995 | 339 / 129 |
+
+The large Wasm gain is specific to this Float32 chain. For a separate
+kernel check, run `node --expose-gc benchmarks/p0/unary-kernels.mjs`.
+On 32,768 pre-imported positive values all eleven native Float32
+medians fell on both Node versions. Native Float64 log2/log10 took
+57-58 us versus 51-53 us previously, and tan took 84-89 us versus
+77-78 us. These are isolated timings with cleanup between groups.
+The previous fast path misclassified logarithm boundaries and failed
+on very large angles. Keep those cases in any future speed comparison.
+
+### Float32 batch joins
+
+`concatenate`, `stack`, `vstack` and `hstack` accept matching Float32
+or Float64 inputs. They return independent C-order storage and reject
+implicit promotion. See [the sensor example](getting-started.md#combine-float32-batches).
+Only Float64 matrices use the first-read Wasm Float64 destination.
+Contiguous Float32 clipping traverses the storage once, preserving
+the strided kernel's comparisons and final rounding. Check
+`tests/spec/batch-joins.test.ts` for empty and reversed views, scalar
+promotion, signed zero, NaN payloads and repeated transfers.
+
+Run `node benchmarks/p0/join-float32.mjs single` and repeat with `wide`
+in separate processes. Set `NDARX_FORCE_WASM=1` for Wasm. Both paths
+import four 1,024 × 8 Float32 batches, concatenate, clip to [0, 1] and
+return a fresh Float32Array. The wide control explicitly widens each
+array and converts the final result back. A first trial found the
+generic Float32 clipping loop made the Wasm workflow slower than widening.
+
+Windows x64, one Rayon thread, four processes per mode in alternating
+pair order, 32 warmups, 384 jobs, yielding every eight. Each cell gives
+the median of the process metrics, **wide → single**.
+
+| Node | Backend | Median µs | p95 µs | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: |
+| 22.22.3 | Native | 490 → 234 | 689 → 329 | 135 → 118 |
+| 22.22.3 | Wasm | 424 → 209 | 1882 → 587 | 151 → 118 |
+| 24.15.0 | Native | 498 → 245 | 710 → 323 | 139 → 125 |
+| 24.15.0 | Wasm | 437 → 234 | 1376 → 595 | 180 → 129 |
+
+Every output and the retained first result matched the independent JS
+reference. RSS includes runtime and validation. This measures the entire
+workflow and says nothing about long-term retention or isolated join speed.
+
+### Stable ranking and aligned selection
+
+For one winning position per lane, use `argmax` or `argmin` on Float32
+or Float64 data. Omit options for a global logical C-order index.
+Specify one axis to get Int32 positions. Use `keepdims: true` to feed
+the result to `takeAlongAxis`. The first tied value wins and the first
+NaN takes precedence. Filter invalid rows first for finite-only scoring.
+The backend returns Int64 indices. The facade converts them to Int32
+under the public array byte limit and frees the private Wasm temporary.
+Both scopes return index handles for axis calls and numbers globally.
+
+`clip` preserves the floating dtype, rounds bounds to the input precision
+and returns independent storage. Test both tiers with
+`tests/spec/channel-selection.test.ts`.
+
+`argsort(a, { axis: -1, descending: false })` returns a new contiguous
+Int32 array of positions for Float32, Float64 or Int32 keys. Omit options
+for those defaults. Use `axis: null` to rank a logical C-order flattening.
+The default for scalar input returns the vector [0]. Ties retain input
+order, including signed zeros. NaNs always come last, also in descending
+order. Reversing an ascending result would reverse ties and move NaNs
+to the front. Use `descending: true` for highest scores first.
+
+- Use `take(data, order, axis)` to apply one Int32 vector to every
+  row or column. It supports all three data dtypes. The existing
+  list overload and `data.take(order, axis)` work for both floating dtypes.
+- Use `takeAlongAxis(data, order, axis)` for different positions per
+  row or column. The ranks and all dimensions except the selected
+  one must match. Both gathers accept repeated and negative indices,
+  validate bounds and produce independent arrays of the input dtype.
+- In both floating scopes, `s.argsort` returns a private `ScopedIndices`.
+  Use `s.argsort(table, { column: 0, descending: true })` for a single
+  stable row permutation. Columns can count from the right. The scoped
+  `column` option requires a matrix and excludes `axis`. Native packs
+  just the keys so the reusable Float64 table keeps a unique owner.
+  Wasm sorts the strided column directly. Both preserve input row order
+  for ties and put NaNs last. Root `argsort` retains its axis interface.
+  Reuse the permutation with `s.take` and `s.takeAlongAxis` or call `s.readIndices`
+  to export an independent Int32Array. Float64 scopes also provide
+  `s.readRows(matrix, order)` for a flat, owned Float64Array. Native
+  readback gathers directly into the JS result. Wasm retires the
+  intermediate array at scope exit.
+
+The supported entry point always uses stable ordering. The experimental
+entry point retains its previous sorting and indexing signatures.
+In `crates/core/src/sort.rs`, lanes of at least 1,024 values with integer
+keys from 0 through 255 or NaNs use stable counting sort. The 257 counters
+live on the stack. Descending order reverses the finite buckets and leaves
+NaNs last. A fractional, infinite or out-of-range key selects the general
+comparison sort even at the end of the lane. The original position breaks
+ties in that path. Sorting
+writes positions into the output for aligned contiguous result lanes.
+Other lanes reuse one scratch vector. The gather reads both owners in
+lock order and copies selected bytes. Never expose a Rust allocation
+as a transferable Node buffer. See the [tests](../tests/spec/ranking.test.ts),
+[alert example](../examples/array-apps/README.md#alert-ranking) and
+[measurements](benchmarking.md#alert-ranking).
+
+### Raw channel reductions
+
+Use `rmsColumns(samples, width)` or `nanstdColumns(samples, width)` for
+interleaved Float32 or Float64 readings. Width is a positive integer and
+rows must be complete. Results own a transferable typed array of the
+input precision. Empty channels produce NaN. RMS propagates NaN.
+Spread returns `{ std, missing }` with population standard deviations
+and a total NaN count. An all-missing channel or an infinity gives NaN
+in that column. For sample spread or another axis use shaped `nanstd`.
+
+`js/raw-columns.ts` validates views and snapshots shared inputs. RMS
+uses the shaped kernel's pairwise order in JS, rescaling exceptional
+channels independently. Rust `channel_spread` in `crates/core/src/stats.rs`
+uses shifted Float64 moments and falls back to the scaled line reduction
+when necessary. Eight-channel batches from 128 rows use row-major passes.
+The native path borrows ordinary input. Wasm copies spread input across
+the boundary once. Neither needs a shaped table or a full missing mask.
+
+Keep `tests/spec/raw-columns.test.ts` in sync with the shaped reducers.
+See [timings and memory checks](benchmarking.md#raw-channel-reductions).
+
+### Time-series operations
+
+Both operations accept Float32 and Float64 arrays, including transposes
+and reversed views. Negative axes count from the end. The same calls
+work inside `withFloat32Scope` and `withFloat64Scope` with scoped handles.
+
+- `diff(a, { n: 1, axis: -1 })` computes next minus previous. These are
+  the defaults. The selected axis shrinks by `n`, stopping at zero.
+  Order zero returns the original array or handle. Positive orders need
+  a nonscalar input. Prepend and append are outside this subset.
+- `cumsum(a)` returns a vector in logical C order. An omitted or null
+  axis flattens. `cumsum(a, { axis: 0 })` scans each column independently.
+  A scalar becomes a one-element vector. The supported API has no
+  output or dtype override. Experimental `cumsum` retains its own options.
+
+The result owns its storage except at order zero. Each step rounds in
+the input dtype. Cast to Float64 **before** differencing or accumulating
+if Float32 cannot resolve increments at the expected scale. Prefix sums
+are sequential. Their final value can differ from a pairwise reduction.
+NaNs propagate through subsequent sums in their lane. A missing sample
+can affect both adjacent differences.
+
+In `crates/core/src/stats.rs`, the first difference borrows the source
+and writes C-order bytes. Later passes compact that buffer front to back.
+A high order can take many passes and retain capacity for the first
+difference. An exhausted axis skips all passes. Floating cumulative
+kernels start at negative zero to preserve a leading negative zero,
+including strided and experimental direct-output paths.
+
+See the [meter application](../examples/array-apps/README.md#interval-energy-costs),
+[tests](../tests/spec/time-series.test.ts) and [timings](benchmarking.md#interval-energy-costs).
+
+### Comparing predictions
+
+`isclose(a, b, options?)` returns an independent boolean mask. Use
+`allclose(a, b, options?)` when only the verdict matters. It exits at
+the first mismatch and returns true for empty comparisons. Both are
+available in Float32 and Float64 scopes. The root and scoped APIs take
+`CloseOptions`, with defaults `{ rtol: 1e-5, atol: 1e-8, equalNan: false }`.
+The experimental entry point retains its older positional arguments.
+
+Use the **reference as b**. For finite values the test is
+`abs(a - b) <= atol + rtol * abs(b)`. The order matters. Use a meaningful
+absolute tolerance near zero or zero for a strictly relative check.
+Tolerances must be finite nonnegative numbers. Signed zeros match.
+Infinities match only with the same sign. NaNs match each other only
+when requested. Arithmetic uses the input precision, including rounding
+of numeric scalar operands and tolerances. Use Float64 if Float32
+rounding or overflow would obscure the differences of interest.
+
+Supply two same-dtype floating arrays or one array and a number on
+either side. Unequal array shapes broadcast through rank three. Check
+shapes separately if a broadcast would hide a prediction layout error.
+Both backends borrow input buffers in lock order, scan contiguous inputs
+directly and walk strided views without copying their owners. The
+[forecast test](../examples/array-apps/forecast.test.mjs) checks the same
+accuracy limit with a mask and a scalar verdict.
+See [comparison measurements](benchmarking.md#close-comparisons).
+
+### Statistics with missing readings
+
+`isnan` uses IEEE self-inequality and returns a boolean mask. It
+distinguishes missing readings from infinities. Only identical C-contiguous
+views with aligned storage use a single typed scan in `compare_ufunc`.
+Sharing an allocation alone does not qualify. `nanvar` and `nanstd`
+accept Float32 and Float64 arrays and the statistics options used by
+`variance` and `std`. Omit the axis for a number, or pass one axis
+(negative indices allowed) for an independent array of the input dtype.
+`keepdims` requires an axis. Each slice uses its own non-NaN count.
+A slice with infinity or at most `ddof` observations returns NaN without
+a warning. Empty slices follow that rule. The default is population
+spread (`ddof: 0`), with `ddof: 1` for sample spread.
+
+Both floating scopes expose `isnan(a)`, `nanvar(a, ddof?)`,
+`nanstd(a, ddof?)`, `nanvarAlong(a, axis, ddof?)` and
+`nanstdAlong(a, axis, ddof?)`. The axis methods return local handles.
+Read or keep the result before exiting the scope.
+
+The kernel in `crates/core/src/stats.rs` skips NaNs during all passes.
+A power-of-two scale protects subtraction and squared deviations.
+Keep the first observed value separate from the translated mean.
+Rescale standard deviation after taking the square root so overflowing
+or underflowing variance cannot erase a representable result. Float32
+uses Float64 accumulators and rounds the output once. Each line reads
+the input directly, including strided views, without compacting it.
+Rebuild native and all Wasm variants after changing the two internal
+adapter methods. Run `cargo test -p ndarx-core --test nan_spread`,
+the [API cases](../tests/spec/nan-spread.test.ts) and the
+[sensor benchmark](benchmarking.md#missing-sensor-readings).
+
+### Boolean mask reductions
+
+Without options, `any(mask)`, `all(mask)` and `countNonzero(mask)` return
+JS scalars. Pass `{ axis: 1 }` for rows or `{ axis: 0 }` for columns.
+Negative axes count from the end. Set `keepdims: true` to retain a
+unit dimension. Empty lanes return false, true and zero respectively.
+Axis results are boolean masks or Int32 counts, including rank-zero
+arrays when reducing a vector. Both scopes return private mask or
+index handles. Use `s.readIndices(counts)` before leaving the scope.
+The count path casts the backend Int64 sum to Int32 and releases the
+Wasm temporary immediately. The array byte limit bounds every count.
+
+The supported facade uses backend maximum, minimum and exact sum. Resolve
+empty extrema in JS. In `crates/core/src/reduce.rs`, contiguous boolean
+masks use one byte per element and treat every nonzero byte as true.
+Minimum and maximum can stop early. Strided views use the general integer
+reducer. Preserve offsets and avoid exporting a vector or gathering rows.
+Run `cargo test -p ndarx-core --test mask_reductions`, the
+[public tests](../tests/spec/mask-reductions.test.ts) and the
+[alert comparison](benchmarking.md#alert-counting) when changing this path.
+
+### Vector norms and root mean square
+
+`norm(a)` returns the Euclidean length of all values, including all
+entries of a matrix. `rms(a)` returns the square root of their mean
+square. Both accept a Float32Array or Float64Array directly. Only
+ndarx arrays take `{ axis, keepdims? }`. Negative axes work. Scopes
+offer `norm`, `rms`, `normAlong` and `rmsAlong`. For example,
+`rms(samples, { axis: 0 })` gives one RMS per channel of a
+samples-by-channels array. See [vibration levels](../examples/array-apps/signal.mjs).
+
+Accumulate squares in Float64 with pairwise blocks. If the sum overflows
+or the average square falls below the normal Float64 range, recompute
+relative to the largest absolute input on that line. Divide by the peak
+directly so even the smallest subnormal is usable. No squared input
+array is required. Shared raw buffers are copied once. The JS raw path
+and Rust array path can differ in the last bits. Results round once to
+the input dtype. A true out-of-range norm can still become infinity.
+NaN propagates even alongside infinity. Otherwise either infinity gives
+positive infinity. Empty vectors have norm zero and RMS NaN.
+
+Keep `cargo test -p ndarx-core --test magnitude`, the
+[public tests](../tests/spec/magnitude.test.ts) and the
+[application comparison](benchmarking.md#vector-norms-and-rms) together.
+Check dense and strided inputs, independent channel scales and
+partial blocks when changing the shared pairwise kernel.
+
+### Scoped Float32 computation
+
+Use one synchronous `withFloat32Scope` callback per frame or batch. The
+[depth camera](../examples/array-apps/depth.mjs) uses one selection for
+a zero-filled image and a compact point cloud.
+
+- `selectRows(data, ranges, columns, alignedColumn)` reads interleaved
+  Float32 rows synchronously. Supply one inclusive finite [min, max]
+  pair per column or `null` for finiteness alone. Bounds round to Float32.
+  All columns must pass. The fresh `aligned` plane keeps the requested
+  value or zero for rejected rows. The fresh `selected` array packs
+  survivors in input order using the specified zero-based columns,
+  including repeats. Shared input is copied once. Ordinary input stays
+  local to the call. Both tiers use the same [two-pass JS implementation](benchmarking.md#fused-float32-row-selection).
+  The four-channel fast path requires two leading finite-only channels,
+  three output columns and an aligned range excluding zero. Other layouts
+  mark rejects internally with NaN to preserve valid signed zeros.
+
+- `from` copies a Float32Array. `borrow` accepts an existing Float32
+  array and leaves its lifetime with the caller. `read` returns a fresh
+  Float32Array and `keep` returns an independent ndarx array.
+- `slice`, `reshape`, `copy`, arithmetic, dense rank-2 matmul, mean,
+  standard deviation and their axis reductions follow ordinary Float32
+  rules. Comparisons, finiteness checks, byte flags equal to one and
+  logical operations produce local masks. Use `booleanMask` for gathers
+  and `where` for replacement. At least one choice must be a scoped
+  Float32 array so scalar-only calls cannot silently produce Float64.
+- Values and masks belong to the creating callback. Returning a handle
+  directly or returning a thenable throws. Even captured handles expire
+  on exit. The shared scope implementation clears its maps and releases
+  owned Wasm temporaries in reverse order on success or failure. Native
+  relies on GC. Keep long-running loops outside the scope.
+- Run `tests/spec/float32-scope.test.ts` on both tiers and repeat the
+  [sustained depth comparison](benchmarking.md#scoped-float32-depth-filtering)
+  after changing ownership or cleanup.
+
+### Scoped Float64 computation
+
+Use `withFloat64Scope` for a synchronous batch with many
+temporary arrays. This example centers four sensor channels, projects
+them onto two outputs and returns the mean square for each output.
+
+```ts
+import { array, withFloat64Scope } from 'ndarx';
+
+const weights = array([[1, 2], [-1, 3], [0.5, -1], [2, 0]]);
+function summarize(data: Float64Array) {
+  return withFloat64Scope(s => {
+    const x = s.from(data, [data.length / 4, 4]);
+    const centered = s.subtract(x, s.meanAlong(x, 0));
+    const scores = s.matmul(centered, s.borrow(weights));
+    return s.read(s.meanAlong(s.multiply(scores, scores), 0));
+  });
+}
+```
+
+The same optimization applies outside a scope with `fromFloat64Array`
+and `mean(..., { axis: 0 })`. It targets 256–16,384 rows, four Float64
+channels, a four-element center, contiguous 4×2 weights and a product
+of the scores with themselves. Reduce along axis 0 (or -2) without
+keeping dimensions. Reading intermediate arrays can force materialization.
+They remain usable under the usual lifetime rules.
+
+The runtime snapshots coefficients and preserves the backend's arithmetic
+order. Native x64 with AVX2 and FMA and the Wasm builds can compute scores
+in small blocks without allocating full score and square matrices. Other
+native targets can use the existing matrix product for rounding compatibility.
+Older backends without the optional methods still support ordinary operations.
+See [measurements](benchmarking.md#automatic-sensor-projection) and
+[alias and arithmetic tests](../tests/spec/automatic-projection.test.ts).
+
+- `from` takes an isolated Float64Array snapshot. `borrow` accepts an
+  existing supported Float64 array and leaves its lifetime with the caller.
+- Use `slice` and `reshape` for views. Arithmetic accepts a handle on the
+  left and a handle or scalar on the right. Other operations include
+  `matmul`, `cov`, `corrcoef`, `cholesky`, `rfft` and `irfft`.
+- `take(a, indices, axis)` gathers rows or columns in caller order.
+  `booleanMask(a, mask, columns?)` accepts the same selectors as the
+  supported array method. Use one row mask for features and targets.
+  The optional columns argument selects columns while gathering rows.
+  Negative indices and repeats retain their usual meaning. `copy` packs
+  a strided view into an owned temporary.
+- `rowMask(flags)` selects bytes equal to 1 from a Uint8Array snapshot.
+  Alternatively compare two numeric handles or a handle and a number
+  in either order with `equal`, `notEqual`, `less`, `lessEqual`, `greater`
+  or `greaterEqual`. The result is a
+  `ScopedMask`, valid only in its creating scope. A same-shape matrix mask
+  selects individual elements. A vector mask selects rows. See the
+  [forecast workflow](benchmarking.md#scoped-forecast-training).
+- `clip(a, min, max)` takes numeric bounds with `null` for one open end.
+  Bounds may be infinite. NaN bounds are invalid. Input NaNs pass through.
+  Strict comparisons preserve signed zero at a matching bound and the
+  upper bound wins when bounds are reversed.
+- `isfinite(a)` produces a mask. Combine boolean masks with `logicalAnd`,
+  `logicalOr` and `logicalNot`. Binary masks support equal shapes and
+  trailing broadcasting through rank three. `where(mask, x, y)` broadcasts
+  all three inputs, choosing between Float64 handles or numbers. It reads
+  only the chosen element, preserving signed zero and avoiding contamination
+  by unselected NaNs. All handles must come from the current scope.
+- `readFiniteColumns(table, columns, destinations?)` combines selection,
+  finite checks, row filtering and JS readback. Each selector is a column
+  index or a nonempty list of alternatives in priority order. Negative
+  indices count from the right. Skip rows missing any requested value.
+  With destinations the scan writes once and returns prefix views. Supply a
+  separate non-shared Float64Array backing buffer per output, each with
+  capacity for all input rows. Reuse overwrites earlier views. The tail
+  stays untouched. Selector and output checks precede writes.
+  Through 8,192 rows, fresh pairs with at most one fallback per column can
+  run directly on unique contiguous Wasm Float64 storage. Count valid
+  pairs, allocate two independent exact-sized JS buffers and fill them
+  through two 128-value stack tiles (2 KiB total). Above 131,072 rows,
+  fresh pairs with one direct column and one two-column fallback list
+  also use this path. If the reader declines a large pair (for example,
+  a reversed view), scoped masks select and filter both columns in Wasm.
+  The [benchmark](benchmarking.md#automatic-workflow-selection) compares
+  these choices against the old application branches. Caller destinations
+  bypass both fresh-output paths.
+  The general transfer block holds up to 1 MiB per runtime. Wider individual
+  rows use uncached space. For fresh Wasm outputs with at least 8,192 rows
+  and at most 262,144 candidate output elements (rows × groups), pack
+  accepted rows once in 128-row tiles. Reuse up to 2 MiB of private
+  packing storage per runtime and copy each valid prefix into a distinct
+  exact-sized buffer. At 8,192–32,767 rows copy the accepted bytes from
+  each column's own offset with `ArrayBuffer.slice`. Keep the typed-array
+  copy for larger batches. Never return a view of this workspace. Other fresh
+  outputs count first and write on a second pass, rereading tables that
+  span multiple transfer blocks. Use ordinary masks
+  when intermediate arrays are needed or only a few columns of a very
+  wide table matter. Test with `tests/spec/finite-columns.test.ts`.
+  Run `node --test benchmarks/p0/clean-sensors.test.mjs` and
+  `tests/spec/cleaning.test.ts` on both backends. See the
+  [workflow benchmark](benchmarking.md#sensor-cleaning).
+- `abs` and `dot` return temporary numeric handles. Read the first element
+  of a scalar dot product with `s.read(product)[0]`.
+- `qr(a)` returns reduced `[q, r]` and `svd(a)` returns reduced
+  `[u, singularValues, vh]`. Each factor is a separate temporary handle.
+  Use `solve(a, b)` for square systems and `lstsq(a, b)` for minimum-norm
+  least squares. Both accept vector and matrix right-hand sides and
+  follow the supported Float64 solver contracts. For example,
+  `s.read(s.lstsq(s.borrow(design), s.borrow(targets)))` exports only
+  the coefficients. The [regression diagnostic](benchmarking.md#batch-regression-diagnostics)
+  uses QR, condition checks and a solve in the same scope.
+- `mean` and `std` return numbers. `meanAlong` and `stdAlong` take an axis
+  and return handles. The optional third argument to `stdAlong` is 0 or 1.
+- `read` exports an owned Float64Array. `keep` copies into an independent
+  ndarx array, including for slices. Return these values or scalar results.
+  Each opaque handle belongs to one invocation. Handles saved in containers
+  also expire at exit. A nested scope needs its own imports or borrows.
+- Limit a scope to one batch. Every registered intermediate lives until
+  the synchronous callback returns or throws. Async callbacks and promise
+  results are rejected. Ordinary ndarx calls inside the callback remain
+  outside the scope. Native uses the same interface with normal GC.
+  See [measurements](benchmarking.md#scoped-float64-computation).
+
+#### Native scoped Float64 imports
+
+The first eligible `s.from` matrix in a Float64 scope can reuse storage.
+The native loader validates inputs, including offset, attachment and
+shared-buffer isolation, on every use. The cache holds four weak
+references for alternating shapes between 64 KiB and 2 MiB. A scope
+checks out an exact shape before refilling. Only after handles expire,
+including on exceptions, can its private import be offered again.
+Each call still copies the caller's data. Borrowed values, kept arrays
+and exports never enter the cache. Arena imports, older addons without
+`refillF64`, ordinary imports and Wasm retain their previous paths.
+
+The native ownership ledger must show one wrapper and, for shared
+storage, one logical owner before a refill. A live view or copy-on-write
+snapshot forces a fresh import. Do not issue an external memory charge
+for an in-place refill or invoke JS between the ownership check and write.
+Keep [lifetime tests](../tests/spec/scoped-native-import.test.ts) and
+[alternating sensor batches](benchmarking.md#native-scoped-float64-imports)
+when changing these conditions.
+
+#### Private Wasm intermediates
+
+`withPrivateArrays` in `js/stable-api.ts` is a synchronous internal
+scope shared by the supported scoped API, filtering and [sensor training](benchmarking.md#wasm-sensor-training).
+Register each fresh array once, immediately after creation. Return only
+owned typed arrays. Cleanup runs in reverse order even when a kernel
+throws. Skip deferred results so cleanup cannot trigger computation.
+Never register a borrowed input or an array returned to the caller.
+This scope does not change garbage collection for ordinary public chains.
+
+The sensor example now uses supported scopes. The legacy experimental sensor helpers use the checked direct matrix import.
+A deferred source would be materialized immediately by these operations.
+`correlationStatsFloat64(data, columns)` returns the correlation matrix
+and sample deviations. `choleskyFloat64(data, columns, source)` accepts
+`'samples'` for sample covariance followed by factorization, or
+`'matrix'` for direct factorization. Outputs are owned row-major Float64Arrays.
+
+#### Fourier implementation
+
+Both bindings call `real_spectrum` for `rfft`. It shares finite checks,
+scaling and output validation with `fft` and writes only the independent
+bins through `rfft_1d_into`. See the [monitor comparison](benchmarking.md#one-sided-vibration-monitor).
+
+The supported facade calls the shared Rust kernel in `crates/core/src/fft.rs`.
+Full transforms of real inputs use the real plan and mirror the spectrum. Complex inputs may
+share backing storage, so snapshot the imaginary vector before borrowing
+the real one. Scale extreme inputs by powers of two before the butterflies,
+restore units after normalization and reject nonfinite output. Exact
+zeros are canonicalized to +0. See the [vibration comparison](benchmarking.md#vibration-monitor)
+and [installed worker checks](testing.md#full-size-signal-and-regression-soaks).
+
+### Seeded simulation
+
+`createRng(seed, stream = 0)` in `js/seeded-rng.ts` requires unsigned
+32-bit identifiers. The key puts the seed in the high 32 bits and stream
+in the low 32 bits. SplitMix64 expands it to two words, each consumed
+low half first to initialize xoshiro128**. A uniform combines the high
+27 and 26 bits of two successive outputs to produce a Float64 in [0, 1).
+The Marsaglia polar transform rejects radii squared outside (0, 1)
+and retains the second normal across calls, even across uniform draws.
+Each instance has private state. No global seed changes.
+
+Scalar, shaped and in-place draws share the JS implementation across
+native and Wasm. Keep `tests/spec/seeded-rng.test.ts` and the independent
+integer reference vectors when optimizing. Test normal values with a
+tolerance because math library rounding can vary. The experimental
+`default_rng` retains its own sequence. This is a simulation API with
+no promise of matching NumPy bit streams or cryptographic suitability.
+
+Run `node examples/array-apps/populations.mjs` for the [sensor stress
+test](benchmarking.md#seeded-sensor-populations). Replay a single case
+with `simulatePopulation(seed, id)`. Each population reserves eight stream
+IDs. Offset zero controls population parameters, one and two cover training
+and calibration, and three through six cover healthy and shifted evaluation
+windows. Preserve those offsets when adding scenarios.
+
+### Median and percentiles
+
+`median(a)` and `percentile(a, 99)` return numbers. A list such as
+`percentile(a, [50, 99])` adds a leading level dimension, preserving
+order and duplicates. An explicit `{ axis, keepdims }` returns an array.
+Negative axes work. Empty reduction domains are errors and a NaN affects
+only its own slice. Percentiles interpolate linearly at
+`(length - 1) * (q / 100)`.
+
+Use a C-contiguous Float64 array or pass a non-shared `Float64Array`
+directly. The vector path uses one private snapshot as scratch. Matrix
+reductions reuse one slice buffer across groups. Up to four levels use
+partial selection. Larger lists sort once per slice. The experimental
+entry point keeps its existing signatures.
+
+Run `tests/spec/percentile.test.ts` and the NumPy comparisons on both
+backends. The [sensor detector](../examples/array-apps/README.md#sensor-anomalies)
+separates training, threshold calibration and labeled evaluation. See
+[calibration measurements](benchmarking.md#threshold-calibration).
+
+### Covariance, correlation and Cholesky
+
+The supported `cov(X)` expects a finite C-contiguous Float64 matrix with
+observations in rows and features in columns. It divides by `rows - 1`,
+requires at least two rows and one feature, and returns a square matrix
+even for one feature. The experimental `cov` still defaults to variables
+in rows and accepts additional arguments.
+
+The core reads aligned input directly, rescales extreme feature ranges
+by powers of two and centers relative to the first observation. It uses
+the upper triangle for compensation before mirroring the result. This
+keeps working memory proportional to the square of the feature count.
+Keep the large-offset and extreme-scale cases in `tests/spec/covariance.test.ts`.
+
+`corrcoef(X)` uses the same layout and returns a Pearson correlation
+matrix. A constant column has a NaN row and column, including its
+diagonal. All other diagonal values are one. The experimental API
+still treats rows as variables by default.
+
+Correlation shares the centered cross-products with the covariance
+implementation. Normalize before restoring the original units to avoid
+overflow and underflow. Reuse the row scratch for column norms. Keep
+`tests/spec/correlation.test.ts` and the NumPy checks on both backends.
+The [sensor screening benchmark](benchmarking.md#sensor-screening)
+covers the full selection, training and inference workflow.
+
+`cholesky(C)` takes a finite C-contiguous symmetric positive-definite
+Float64 matrix. Like NumPy's lower factorization, it uses the lower
+triangle without checking symmetry. A failed factorization raises
+`NDARX_E_VALUE`. Constant or redundant features can make covariance
+singular. The [anomaly detector](../examples/array-apps/README.md#sensor-anomalies)
+reuses one lower factor across batches. See the [benchmark](benchmarking.md#sensor-anomalies).
+
+### Square linear systems
+
+Use `solve(A, b)` for a nonsingular square system. A finite C-contiguous
+Float64 matrix `[n,n]` and right-hand side `[n]` or `[n,k]` produce an
+owned Float64 array matching the right-hand side. Each column is a
+separate load case. Empty results skip factorization. There is no batch
+broadcasting. Use `lstsq` for rectangular or rank-deficient designs.
+
+The root calls the captured `linalgSolve` binding directly. Both Rust
+paths factor once with pivoted LU and overwrite private RHS storage.
+For extreme coefficient magnitudes the core scales individual equations
+and the corresponding target rows by the same power of two. Detected
+zero pivots, nonfinite inputs, unrepresentable scaling and nonfinite
+solutions raise `NDARX_E_VALUE` on nonempty solves. Ill-conditioned
+systems can still have large solution errors even with small residuals.
+
+Run `tests/spec/solve.test.ts` and the NumPy comparisons on native and
+forced Wasm. Keep the [network example](../examples/array-apps/README.md#resistor-network)
+and its [independent balance check](benchmarking.md#resistor-network)
+when changing working storage or pivot handling.
+
+### Reduced QR decomposition
+
+Use `const [q, r] = qr(a)` on a finite C-contiguous Float64 matrix
+with shape `[m,n]`. For `k = min(m,n)`, the owned outputs have shapes
+`[m,k]` and `[k,n]` even when k is zero. Q has orthonormal columns,
+R is upper trapezoidal and `matmul(q, r)` reconstructs the input.
+Signs can differ from NumPy. With dependent columns the basis need
+not be unique. QR is unpivoted. Use `lstsq` for a minimum-norm fit.
+
+The captured `linalgQr` binding uses Householder reflectors on a private
+matrix. Scale extreme columns separately by powers of two, restore R
+in the original units and transfer the transposed buffers into row-major
+outputs. Reject a scale that erases a nonzero input and reject overflow.
+No full square Q is required for a tall input. Run `tests/spec/qr.test.ts`
+and the fixed and randomized NumPy fixtures on both backends. Compare
+absolute R entries on the fixtures and check both matrix identities
+independently, including mixed scales and dependent columns.
+
+The [regression diagnostics](../examples/array-apps/README.md#regression-diagnostics)
+use Q for leverage and R for the fit and a small conditioning check.
+See the [recorded telemetry comparison](benchmarking.md#regression-diagnostics).
+
+### Reduced singular value decomposition
+
+```js
+import { array, svd, multiply, matmul } from 'ndarx';
+const [u, s, vh] = svd(array([[1, 2], [3, 4], [5, 6]]));
+const restored = matmul(multiply(u, s), vh);
+```
+
+Use a finite C-contiguous Float64 matrix with shape [m, n]. For
+k = min(m, n), the owned outputs have shapes [m, k], [k] and [k, n].
+Singular values are nonnegative and descending. The last factor already
+has the orientation needed to reconstruct the input. Empty axes give
+k = 0. There is no full-matrix, batched or values-only option.
+
+Use the captured `linalgSvd` binding on both backends. Check numerical
+equivalence by comparing singular values, reconstruction and orthogonality.
+Signs are arbitrary and repeated singular values permit different bases.
+Keep the dependent-row and dependent-column regressions in
+`crates/core/src/linalg.rs`. The original bidiagonal solver could return
+incorrect leading factors near a null space even when it converged.
+
+The solver scales extreme inputs by powers of two and uses the taller
+orientation internally. At aspect ratios of four or greater, reduce to R
+first and form thin Q only after the small solve succeeds. When the
+smallest singular value is at most 1e-5 times the largest or iteration
+fails, discard provisional factors and retry from the original input
+with at most 64 one-sided Jacobi sweeps. This threshold only selects the solver.
+Small independent singular values remain in the output. Exact zero columns receive an orthonormal
+completion. Reject nonfinite input, unrepresentable rescaling, overflow
+or nonconvergence. The fallback trades extra computation for stability.
+
+See the [telemetry application](../examples/array-apps/README.md#telemetry-compression)
+and [measured comparison](benchmarking.md#telemetry-compression).
+
+### Least squares
+
+Use `lstsq(A, b)` from the supported root for finite C-contiguous Float64
+arrays. With `A` shaped `[m,n]`, targets `[m]` yield coefficients `[n]`.
+Targets `[m,k]` yield `[n,k]`, including a singleton target column.
+This corresponds to `np.linalg.lstsq(A, b, rcond=None)[0]`. The caller
+supplies the intercept column or centers both training operands. See the
+[train and predict example](../examples/array-apps/README.md#train-and-predict).
+
+The facade checks ranks, row counts and coefficient bytes before calling
+the captured `linalgLstsq` binding. The core converts the input to
+column-major solver storage. No JavaScript export or experimental import
+is needed. A matrix with no rows yields zero coefficients. Empty feature
+or target axes retain the corresponding empty output dimension.
+
+The solver uses an SVD cutoff of `max(m,n) * Number.EPSILON * largestSingularValue`.
+It rescales extreme magnitudes by powers of two and bounds SVD iterations.
+For at least four rows per feature, Householder QR reduces the system
+before the SVD without forming a full Q. Full-rank triangular systems use
+back substitution. The cutoff still uses the original dimensions.
+If the smallest retained singular value is below one thousandth of the
+largest, a QR fit avoids amplifying errors in the small left singular
+vectors. For deficient rank this fit uses the retained right singular
+subspace to preserve the minimum-norm solution. Numerical rank near the
+cutoff can differ across solvers. Keep `lstsq_conditioned` in the NumPy
+suite and run `tests/spec/least-squares.test.ts` on both backends.
+
+#### Least-squares diagnostics
+
+Pass `{ diagnostics: true }` to `lstsq` or `s.lstsq` for a
+`LeastSquaresResult`. Its `coefficients` use the usual shape and lifetime.
+In a scope, read or keep that handle before returning. The other fields
+are numbers, a boolean and an owned Float64Array that survives scope exit.
+
+- `singularValues` contains all `min(m,n)` values in descending order in
+  the original design units, including modes discarded by the solver.
+- `rank` counts values strictly above `cutoff` in scaled solver units.
+  The returned cutoff uses original units and may round to zero.
+  `fullColumnRank` means `rank === n`.
+- `conditionNumber` is the largest divided by the smallest singular
+  value before rescaling. Empty spectra and rank below `min(m,n)` give
+  Infinity. Wide full-row-rank systems can have a finite ratio even
+  though their coefficients are nonunique.
+
+Both adapters write three scalars and the spectrum into one private
+buffer during the existing solve. No repeated SVD or residual pass is
+needed. A zero-column target still requests a design factorization in
+diagnostic mode. If a singular value exceeds Float64 range the diagnostic
+call throws. The coefficient-only call can still succeed. No custom
+cutoff, automatic rejection or regularization is applied.
+
+The [forecast model](../examples/array-apps/forecast.mjs) requests the
+same report with `diagnostics: true` on either path. It describes the
+filtered, centered training matrix in selected column order, excluding
+the separately fitted intercept. Keep the scoped coefficients exactly
+once and export just the five diagnostic fields alongside them. The
+spectrum already owns its bytes. The default model omits the report.
+
+The forecast example accepts an independent `maxConditionNumber` option.
+With either option enabled, request diagnostics in the same solve. A
+warning alone retains only scalar metadata and text. Check column rank
+before comparing the ratio and use only filtered training rows. Never
+adjust the solver cutoff or recompute coefficients to issue a warning.
+The diagnostic range restriction above applies even in warning-only mode.
+See the [forecast recipe](../examples/array-apps/README.md#forecast-safeguards)
+for logging and [guard measurements](workflow-comparison.md#forecast-safeguards).
+
+Run `node --test examples/array-apps/forecast.test.mjs` on both tiers
+to check filtering, ownership, rank deficiency and [predictor shift](workflow-comparison.md#forecast-conditioning).
+
+#### Rank-deficient solvers
+
+A converged bidiagonal decomposition can lose a leading direction near
+a null space. This affected both regression and the experimental
+pseudoinverse. For example, with three rows, eleven columns and entries
+`(i + j) % 2`, fitting `[1, 2, 3]` should give 1/3 at even indices and
+2/5 at odd indices. The predicted values are all 2.
+
+Least squares, `experimental.linalg.pinv` and `matrix_rank` share the
+reduced SVD conditioning check. Retry on the small R when QR was used.
+Rank needs no singular vectors. The pseudoinverse discards singular
+values at or below `max(1e-15, max(m,n) * Number.EPSILON) * largestSingularValue`,
+then reuses the column-major product as row-major output. This can
+truncate more than NumPy's default `pinv`. With 64,000 rows, inverting
+a duplicate sensor's QR residue produced weights above 1e10 instead
+of 1/128000 in magnitude. Default rank uses the same relative rule as
+least squares. An explicit rank tolerance is absolute
+in the input units. Scaling before decomposition prevents overflow in
+rank comparisons such as `diag(1e308, 1e308)`.
+
+Run `cargo test -p ndarx-core svd_and_solvers_reconstruct` for the
+reconstruction grid, the four Moore-Penrose identities and regression
+against an identity target. See the [forecast comparison](benchmarking.md#least-squares-training-and-scoring)
+for the independent and duplicate sensor schedules.
+
+The local NumPy 2.2.6 comparison used the Rust grid's ten matrix
+families, 1–18 rows and 1–24 columns. The targets were `i + 1` and
+`cos(i)` for zero-based row i. Seven families (3,024 matrices) had
+well-separated retained directions. At 1e-9 relative Frobenius error
+with a denominator floor of 1, the previous native build missed 286
+coefficient, 281 prediction and 966 pseudoinverse checks. The corrected
+native and Wasm builds passed all three checks and reconstruction on every one.
+
+Compare rank separately across all 4,320 matrices. Three cases differed
+from NumPy. Counting positive pivots of the shifted Gram matrix at 60
+and 100 decimal digits supported rank 1 for the near-constant 4×8
+matrix and its transpose. For the 10×13 square-root sequence it
+supported NumPy's 8 versus ndarx's 9. The ninth singular value falls
+within 0.1% of the threshold. Treat such rank decisions as sensitive to
+rounding. The three sensitive families remain in reconstruction tests.
+
+For a local sensitivity check, 70 additional NumPy 2.2.6 systems used
+seven matrix shapes, one or three targets and varying amounts of noise
+added to a duplicate column. On native and Wasm, exact duplicates gave
+coefficient errors below 2e-15. Nearly identical columns with noise
+scaled by 1e-10 gave errors up to 2.78e-5 for coefficients and 2.08e-5
+for predictions, measured as the
+Euclidean error divided by the larger of 1 and the NumPy reference norm.
+The local inputs are in `target/lstsq-independent.json`. Check model
+sensitivity before interpreting weights of strongly correlated features.
+
+### Native backing-memory ownership
+
+Use the [accounting rules](testing.md#native-external-memory-accounting),
+[worker teardown checks](testing.md#native-worker-teardown) and
+[ownership limits](native-memory-ownership.md#what-can-be-promised).
+Charge backing capacity once per environment, including shared views.
+Never hold the registry borrow across a call that can trigger collection.
+Keep the diagnostic counters out of ordinary builds.
+
+### Batch memory and recovery
+
+See [block sizes, row reuse and score grouping](worker-validation.md#batch-memory-and-recovery)
+and the [installed recovery checks](worker-validation.md#recovery-and-wide-only-timing).
+
+### Summary worker latency
+
+Use [the timing and digest commands](worker-validation.md#summary-worker-latency)
+to compare matching builds and check irregular inputs before interpreting speed.
+
+### Alternating narrow and wide summaries
+
+[Compare mixed workloads](worker-validation.md#alternating-narrow-and-wide-summaries)
+in separate processes. Keep concurrent load tests separate from isolated timing.
+Use the crossover schedule to check whether a slowdown follows the
+starting shape when both the native addon and worker have changed.
+For rising RSS, [compare long-run memory windows](worker-validation.md#checking-long-run-retention)
+for the same shape and inspect live capacity separately.
+
+### Single-pass normalization experiment
+
+[Build a disposable diagnostic consumer](worker-validation.md#single-pass-normalization-experiment)
+to study the private normalization kernel.
+
+### Persistent worker normalization comparison
+
+The [three-variant experiment](worker-validation.md#persistent-worker-normalization-comparison)
+requires the original worker source. Use the installed checks above for current code.
+
+## Beta rehearsal
+
+Use the [first beta criteria](beta.md) for `0.1.0-beta.1`. This is a
+read-only test of one source commit and eight packages. Public distribution
+remains on hold. Run `npm ci`, `npm run beta:check` and
+`npm run release:check-tag -- v0.1.0-beta.1` on the clean candidate.
+The last command checks a proposed name without creating a tag.
+`release:check-channel` and the assisted operator remain closed to beta.
+
+1. The [beta workflow](../.github/workflows/beta.yml) runs on a push to
+   `codex/beta1-rehearsal`. Retain the run URL, source SHA, `beta-archives`
+   artifact and the SHA-256 of `manifest.json` from assembly. Never mix
+   outputs from different builds or derive the expected digest from an
+   untrusted download.
+2. All seven targets on Node 22, 24 and 26 install those packages. To
+   reproduce one cell, check out the same commit, run `npm ci` and unpack
+   the nine files under `release-packages/`. Run
+   `npm run beta:rehearse -- release-packages <digest> <new-report.json>`.
+   Use the same npm cache as the initial install. The isolated loopback
+   registry serves only verified archives, lockfile dependencies and a
+   synthetic `0.1.0-beta.0` fixture. Each npm invocation has a cold cache.
+3. Require default and omitted-optional clean installs, lockfile restore,
+   README examples, seven recipes, the installed suites and held-out
+   regression on each backend. Verify upgrade, withdrawal of `next`,
+   rollback, damaged downloads, missing native packages, repair and
+   removal. Download only the 21 `beta-result-*` JSON files into `results/`.
+   Run `node scripts/check-beta.mjs results <source-sha> <digest>`.
+4. On Windows x64, warm `target/npm-cache` with the runtime dependencies,
+   then run `node tests/support/blind/run.mjs prepare-beta <new-dir> <tier> <digest>`
+   separately for `native` and `wasm` against the same extracted bundle.
+   Use distinct fresh sessions and directories outside the checkout.
+   Start each with `node tests/support/blind/run.mjs start <dir> <session-id>`
+   and provide only its `public.txt`. Review each response before piping it
+   to `node tests/support/blind/run.mjs action <dir> --reviewed`. Return
+   only public trial output. After submission, require
+   `node tests/support/blind/run.mjs verify <dir>` and retain private
+   inputs, transcripts and results locally. Record failures and never
+   reuse a session or transfer a passing result to new bytes.
+
+## Release progress
+
+**Unpublished beta candidate.** See the [beta rehearsal](#beta-rehearsal)
+for current qualification. The [archived alpha campaign](../plan.md#archived-alpha-campaign)
+records unresolved operator questions. Past approvals apply only to
+the original attempts.
+
+### Packaged README links
+
+Use repository URLs for examples and documentation outside the package.
+`node scripts/check-doc-links.mjs` resolves root README links under
+`https://github.com/valerypopoff/ndarx/blob/codex/beta1-rehearsal/` against the local source
+and checks case and headings. Run `npm run package:verify` after the
+native, Wasm and TypeScript builds to catch unpacked relative links.
+Before public distribution, verify the links on GitHub after the source
+and generated documentation are available on the beta test branch.
+
+### Readiness checks before beta
+
+The [execution queue](../plan.md#execution-queue) separates development
+checks from qualification of a specific package set. The integration line
+combines the public API at `bea7dae` with the recovery and assisted operator
+at `a023622`. Verify the latter offline with the
+[handoff tests](assisted-bootstrap.md) and keep its two dependency locks
+independent of the consumer installation. The old A5 protocol still names
+its original two Node versions. It cannot certify a three-version beta.
+
+When changing reduction or construction code, run
+`tests/spec/finite-means.test.ts`, `tests/spec/extreme-std.test.ts` and
+`tests/spec/projection.test.ts` on native and forced Wasm. The
+[numerical notes](implementation/07-numerical-correctness.md#exceptional-means-and-sample-grids)
+explain the exceptional path. Refresh the generated inventory with
+`npm run compat:matrix` and rerun `npm run compat:check`, `npm run compat:drift`
+and `npm run compat:validate`. Update the supported manifest before running
+`npm run docs:api` when the numerical contract changes.
+
+The [Node 26 workflow](../.github/workflows/node26-apps.yml) builds scalar
+Wasm once and native bindings on each target. Its
+[checks](../.github/scripts/node26-apps.sh) assert runtime identity and run
+the same numerical tests and standalone application installation on both
+backends. Resolve the installed entry and the relocated app directory to
+canonical paths. Windows can give the child process a short path for the
+same temporary directory. Keep the full in-app path and tier assertions. The test branch cannot sign or publish packages. Recheck the
+[release matrix](runtime-support.md) separately with `npm run runtime:check`
+and the runtime and release workflow policy tests.
+
+### Candidate status
+
+| Release and frozen branch | Clean local qualification (A3) | Hosted rehearsal (A4) | What this revision can prove |
+| --- | --- | --- | --- |
+| #30 · `codex/p61-mac-guards` | [Passed · c3ed81b](alpha-candidate-evidence.md#a3-successor-c3ed81b) | [Passed · 47/47 jobs](alpha-candidate-evidence.md#a4-run-49722861977) | Platform and package verification before the publication repairs |
+| #31 · `codex/next-only-recovery` | [Passed · bc3f008](alpha-candidate-evidence.md#a3-successor-bc3f008) | [Passed · 47/47 jobs](alpha-candidate-evidence.md#a4-run-49745626665) | Recovery repair, without the assisted publisher |
+| #32 · `codex/assisted-identity-a4` | [Passed · e518d17](alpha-candidate-evidence.md#a3-successor-e518d17) | [Passed · 47/47 jobs](alpha-candidate-evidence.md#a4-run-49750877257) | Recovery, assisted handoff and corrected build identity. Unpublished. |
+| Local · `codex/operator-browser` | [Passed · a023622](alpha-candidate-evidence.md#a3-successor-a023622) | No dispatch | Prints npm web links without a shell. Requires its own release identity. |
+
+For historical runs, verify the actual run number against GitHub.
+Before recording a result, enter the SHA, run ID, attempt,
+conclusion and evidence location in the [ledger](alpha-candidate-evidence.md).
+Keep failures visible. Never transfer a pass across revisions or attempts.
+
+[Release #32 passed A5](alpha-candidate-evidence.md#a5-decision-for-release-32).
+[The A6 attempt](alpha-candidate-evidence.md#a6-on-run-49798421414) stopped
+during Windows npm login before publication. The browser repair has only
+local qualification. The working checkout has no inherited qualification.
+
+### Remaining steps
+
+Keep the protected tag on #32 and verify temporary npm session revocation
+separately. Before any future release, revisit the version policy,
+upgrade testing and bootstrap with the maintainer. The
+[ordered qualification matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix)
+and [campaign controls](qualification-campaign.md) apply to a specific
+reviewed revision. Workflow changes affecting runner counts or time limits
+require updated cost estimates and workflow policy tests.

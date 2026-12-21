@@ -21,20 +21,27 @@ function reserve(input) {
   for (const key of Object.keys(cost)) remaining[key] -= cost[key];
 }
 
-parentPort.on('message', (message) => {
-  if (!message || message.generation !== generation || !Number.isSafeInteger(message.id)) {
+let busy = false;
+parentPort.on('message', async (message) => {
+  const received = performance.now();
+  if (busy || !message || message.generation !== generation || !Number.isSafeInteger(message.id)) {
     throw new Error('invalid request envelope');
   }
+  busy = true;
   try {
     const input = inspectRequest(message.request);
     reserve(input);
-    const result = compute(input);
+    const workerInspectMs = performance.now() - received;
+    const result = await compute(input);
+    result.stages.workerInspectMs = workerInspectMs;
     const transfer = result.mode === 'full' ? [result.values.buffer]
       : ['mean', 'std', 'min', 'max'].map((key) => result[key].buffer);
-    parentPort.postMessage({ id: message.id, generation, result }, transfer);
+    parentPort.postMessage({ id: message.id, generation, result, received, sent: performance.now() }, transfer);
   } catch (error) {
     parentPort.postMessage({ id: message.id, generation, error: {
       message: String(error?.message ?? error).slice(0, 1024), code: 'INVALID_JOB',
     } });
+  } finally {
+    busy = false;
   }
 });

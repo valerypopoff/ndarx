@@ -440,6 +440,33 @@ describe('Binary ufuncs', () => {
 });
 
 describe('adapter in-place arithmetic', () => {
+  it.each(['float32', 'float64'] as const)('normalizes reversed row slices without changing gaps or source vectors (%s)', dtype => {
+    const owner = array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], [5, 3], dtype);
+    const block = owner.sliceAxis(0, 4, 0, -2);
+    const centers = array([99, 3, 0.1, 9], [4], dtype).sliceAxis(0, 1, 4);
+    const scales = array([3, 7, 2], [3], dtype);
+    const expected = divide(subtract(block, centers), scales);
+    const before = Array.from(centers.toF64Array());
+    block.subtractInPlace(centers);
+    block.divideInPlace(scales);
+    expect(Array.from(block.toF64Array())).toEqual(Array.from(expected.toF64Array()));
+    expect(Array.from(owner.toF64Array())).toEqual([
+      1, 2, 3, 4, 5, 6, ...Array.from(expected.toF64Array()).slice(3), 10, 11, 12,
+      ...Array.from(expected.toF64Array()).slice(0, 3),
+    ]);
+    expect(Array.from(centers.toF64Array())).toEqual(before);
+    expect(Array.from(scales.toF64Array())).toEqual([3, 7, 2]);
+  });
+
+  it.each(['float32', 'float64'] as const)('preserves row aliases and IEEE division results (%s)', dtype => {
+    const target = array([2, 4, 8, 12], [2, 2], dtype);
+    target.divideInPlace(target.indexAxis(0, 0));
+    expect(Array.from(target.toF64Array())).toEqual([1, 1, 4, 3]);
+    const edges = array([-0, 1, 0, -1], [2, 2], dtype);
+    edges.divideInPlace(array([1, -0], [2], dtype));
+    expect(Array.from(edges.toF64Array())).toEqual([-0, -Infinity, 0, Infinity]);
+  });
+
   it('exposes broadcastable array in-place methods on both adapters', () => {
     const cases: Array<[
       'addInPlace' | 'subtractInPlace' | 'multiplyInPlace' | 'divideInPlace',

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { analyzeCsv, columns, readTelemetry, referenceStatistics } from './analyze.mjs';
+import { analyzeCsv, columns, readTelemetry, referenceStatistics, roundingFraction } from './analyze.mjs';
 import { createMemoryTrace } from './memory-trace.mjs';
 import { runBoundedWorker } from './run-worker.mjs';
 
@@ -196,6 +196,38 @@ test('trace observes actual finalization and Wasm memory growth without retainin
   assert.equal(result.status, 0, result.stderr);
 });
 
+async function checkMixedRanges(t, tier, dtype) {
+  // Four consecutive representable readings. Even the smallest spread
+  // must agree in relative terms, regardless of the absolute CSV budget.
+  const single = dtype === 'float32';
+  const bits = single ? 23 : 52;
+  const powers = single ? [100, -90, 20, -10] : [600, -600, 20, -10];
+  const steps = powers.map(power => 2 ** (power - bits));
+  const rows = Array.from({ length: 4 }, (_, r) => {
+    const readings = columns.map((_, j) => {
+      const k = Math.floor(j / 2);
+      return 2 ** powers[k] + (j % 2 ? 3 - r : r) * steps[k];
+    });
+    return [r, ...readings].join(',');
+  });
+  const file = fixture(t, [header, ...rows].join('\n'));
+  const report = await runBoundedWorker(new URL('./analyze.mjs', import.meta.url), {
+    argv: [file, '1', tier, '--dtype', dtype],
+  });
+  assert.equal(report.maxInputRounding, 0);
+  assert.ok(report.maximumBudgetFraction < 1);
+  const tolerance = single ? 1e-5 : 1e-12;
+  for (const [j, stats] of report.statistics.entries()) {
+    const k = Math.floor(j / 2);
+    // The midpoint rounds to the even endpoint at step 2.
+    assert.equal(stats.mean, 2 ** powers[k] + 2 * steps[k]);
+    assert.ok(Math.abs(stats.populationStd / steps[k] - Math.sqrt(5) / 2) < tolerance);
+    for (const [c, value] of report.correlationMatrix[j].entries()) {
+      assert.ok(Math.abs(value - ((c + j) % 2 ? -1 : 1)) < tolerance);
+    }
+  }
+}
+
 for (const scenario of ['constant', 'one constant', 'varying']) {
   test(`bounded CSV worker handles high offsets and small spreads – ${scenario}`, {
     skip: packageInstalled ? false : 'requires the standalone consumer installed from local archives',
@@ -225,8 +257,60 @@ for (const scenario of ['constant', 'one constant', 'varying']) {
       assert.deepEqual(report.correlationMatrix[j], columns.map((_, k) => (j + k) % 2 ? -1 : 1));
     }
     assert.equal(report.maximumError, 0);
+    for (const dtype of ['float64', 'float32']) await checkMixedRanges(t, tier, dtype);
   });
 }
+
+test('large reports reject errors in either estimate beyond rounding', () => {
+  for (const [actual, reference] of [[1e16 + 4, 1e16], [1e16, 1e16 + 4], [NaN, 1e16]]) {
+    assert.throws(() => roundingFraction('mean', actual, reference, 1e16, 1), /oracle mismatch/);
+  }
+  const max = Number.MAX_VALUE;
+  assert.throws(() => roundingFraction('scale', max / 2, max, max, max), /oracle mismatch/);
+  assert.equal(roundingFraction('scale', max, max, max, max), 0);
+});
+
+test('Float64 reporting handles midpoint ties, cancellation and widely separated exponents', {
+  skip: packageInstalled ? false : 'requires the standalone consumer installed from local archives',
+}, async (t) => {
+  const { tier } = await import('ndarx');
+  const max = Number.MAX_VALUE, base = 2 ** 60, tiny = Number.MIN_VALUE;
+  const pairs = [[max, -max], [-max, max], [base, base + 256], [base + 256, base + 512],
+    [1e16, 1], [1, 1e16], [2 ** 500, tiny], [tiny, 2 ** 500]];
+  const input = fixture(t, [header, ...[0, 1].map(i => [i, ...pairs.map(pair => pair[i])].join(','))].join('\n'));
+  const report = await runBoundedWorker(new URL('./analyze.mjs', import.meta.url), { argv: [input, '1', tier] });
+  assert.deepEqual(report.statistics.map(s => s.mean),
+    [0, 0, base, base + 512, 5e15, 5e15, 2 ** 499, 2 ** 499]);
+  assert.deepEqual(report.statistics.map(s => s.populationStd),
+    [max, max, 128, 128, 5e15, 5e15, 2 ** 499, 2 ** 499]);
+});
+
+test('large sparse CSV statistics round correctly in either row order and sign', {
+  skip: packageInstalled ? false : 'requires the standalone consumer installed from local archives',
+}, async (t) => {
+  const { tier } = await import('ndarx');
+  const rows = 99_991;
+  const lines = [header];
+  for (let i = 0; i < rows; i++) {
+    const values = columns.map((_, j) => i === (j % 2 ? rows - 1 : 0)
+      ? (j % 4 < 2 ? 1 : -1) * (j < 4 ? 1e16 : 1e14) : 0);
+    lines.push([i, ...values].join(','));
+  }
+  const input = fixture(t, lines.join('\n'));
+  const report = await runBoundedWorker(new URL('./analyze.mjs', import.meta.url), { argv: [input, '1', tier] });
+  assert.ok(report.maximumError < 1e-6 && report.maximumBudgetFraction < 1);
+  assert.equal(report.maximumRoundingCorrection, report.runs[0].maximumRoundingCorrection);
+  // Independently rounded at 80 decimal digits from |x| * sqrt(n-1) / n.
+  const sign = j => j % 4 < 2 ? 1 : -1;
+  for (const [j, stats] of report.statistics.entries()) {
+    assert.equal(stats.mean, sign(j) * (j < 4 ? 1e16 : 1e14) / rows);
+    assert.equal(stats.populationStd, j < 4 ? 31624041587066.098 : 316240415870.66095);
+    for (const [k, value] of report.correlationMatrix[j].entries()) {
+      const expected = sign(j) * sign(k) * (j % 2 === k % 2 ? 1 : -1 / (rows - 1));
+      assert.ok(Math.abs(value - expected) < 1e-10);
+    }
+  }
+});
 
 test('installed CSV worker preserves Float32 through normalization and enforces actual backend limits', {
   skip: packageInstalled ? false : 'requires the standalone consumer installed from local archives',

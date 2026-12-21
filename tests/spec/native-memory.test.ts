@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { tier } from '../../js/index.js';
 import { NATIVE_MEMORY_FIELDS, readNativeMemorySnapshot, SOAK_ROWS, validateSoak } from '../support/native-memory-soak.mjs';
+import { diagnosticPairs, retentionWindows, summarizeDiagnostics } from '../support/mixed-diagnostics.mjs';
 import { EXPORT_LENGTHS, finishExportReport, validateExportSamples, verifyValues } from '../support/native-export-soak.mjs';
 
 const child = fileURLToPath(new URL('../support/native-memory-child.mjs', import.meta.url));
@@ -24,6 +25,63 @@ it('loads the backend selected by the integration job', () => {
   if (expected) expect(tier).toBe(expected);
   if (process.env.NDARX_FORCE_WASM === '1') expect(tier).toBe('wasm');
   expect(['native', 'wasm']).toContain(tier);
+});
+
+describe('mixed worker attribution', () => {
+  function fixture() {
+    const samples = [100, 100, 20, 30, 35, 40, 20, 20, 25, 35].map((endToEndMs, i) => ({
+      pair: Math.floor(i / 2) + 1, shape: i % 2 ? 'narrow' : 'wide', endToEndMs, rss: 100 + i,
+    }));
+    const snapshot = (at: number) => ({ at, cpuUs: at * 500, waitNs: at * 1000,
+      finalizerNanos: at * 100, finalizedWrappers: at, liveBytes: at * 2, pooledBytes: 16 });
+    const intervals = samples.map((_, i) => [snapshot(i * 20), snapshot(i * 20 + 10)]);
+    const gc = [[48, 63], [41, 42], [35, 45], [53, 54]];
+    return { first: 'wide', concurrent: true, samples, trace: { intervals, gc } };
+  }
+
+  it('clips overlapping GC to each job and separates inter-job finalization from the measured work', () => {
+    const report = fixture();
+    const pairs = diagnosticPairs(report, 1);
+    expect(pairs).toHaveLength(4);
+    // [40,45], [48,50] and [60,63]. Ignore nested events and the gap.
+    expect(pairs[0]).toEqual({ wallMs: 50, workerMs: 20, cpuMs: 10, waitMs: 0.02,
+      gcMs: 10, finalizerMs: 0.002, gapFinalizerMs: 0.002, finalized: 20 });
+    const summary = summarizeDiagnostics(report, 1);
+    expect(summary.typical.wallMs).toBe(55);
+    expect(summary.slowestThree.wallMs).toBe(60);
+    expect(summary).toMatchObject({ liveBytes: 380, pooledBytes: 16, rss: 109 });
+  });
+
+  it('rejects missing intervals, reordered jobs and counter resets', () => {
+    const missing = fixture();
+    missing.trace.intervals.pop();
+    expect(() => diagnosticPairs(missing, 1)).toThrow();
+    const order = fixture();
+    order.trace.intervals.reverse();
+    expect(() => diagnosticPairs(order, 1)).toThrow();
+    const reset = fixture();
+    reset.trace.intervals[3][1].finalizerNanos = 0;
+    expect(() => diagnosticPairs(reset, 1)).toThrow(/finalizerNanos/);
+  });
+
+  it('tracks post-response RSS and worker entry capacity by shape across complete windows', () => {
+    const report = fixture();
+    report.samples.splice(8);
+    report.trace.intervals.splice(8);
+    for (const [start] of report.trace.intervals) {
+      Object.assign(start, { liveWrappers: 2, heapUsed: 300, arrayBuffers: 400 });
+    }
+    const windows = retentionWindows(report, 2);
+    expect(windows.map(w => w.throughJob)).toEqual([4, 8]);
+    expect(windows[0].wide.rss).toEqual({ min: 100, median: 101, max: 102 });
+    expect(windows[1].narrow.liveBytes).toEqual({ min: 200, median: 240, max: 280 });
+    const reversed = report.samples.map(s => ({ ...s, shape: s.shape === 'wide' ? 'narrow' : 'wide' }));
+    expect(retentionWindows({ samples: reversed, first: 'narrow' }, 2)[1].wide)
+      .toEqual({ rss: { min: 105, median: 106, max: 107 } });
+    expect(() => retentionWindows(report, 3)).toThrow();
+    report.trace.intervals[1][0].liveBytes = -1;
+    expect(() => retentionWindows(report, 2)).toThrow();
+  });
 });
 
 describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', () => {
@@ -159,15 +217,15 @@ describe('manual native soak contract', () => {
 
   it('requires private numeric snapshots with conserved wrapper and backing counts', () => {
     const valid = Object.fromEntries(NATIVE_MEMORY_FIELDS.map(field => [field, 0]));
-    Object.assign(valid, { liveWrappers: 2, liveBackings: 1, liveBytes: 64,
+    Object.assign(valid, { liveWrappers: 2, liveBackings: 1, liveBytes: 64, pooledBytes: 4096,
       wrapperRegistrations: 3, wrapperReleases: 1, backingRegistrations: 1,
       bytesRegistered: 64, finalizedWrappers: 1 });
     const raw = (snapshot: Record<string, number>) => ({ __ndarxNativeMemorySnapshot: () => snapshot });
     expect(readNativeMemorySnapshot(raw(valid))).toEqual(valid);
     expect(() => readNativeMemorySnapshot({})).toThrow(/diagnostics build/);
-    for (const change of [{ liveBytes: -1 }, { liveWrappers: NaN },
+    for (const change of [{ liveBytes: -1 }, { liveWrappers: NaN }, { pooledBytes: -1 },
       { wrapperReleases: 0 }, { backingReleases: 1 }, { bytesReleased: 64 },
-      { finalizedWrappers: 2 }, { extra: 1 }]) {
+      { finalizedWrappers: 2 }, { finalizerNanos: -1 }, { extra: 1 }]) {
       expect(() => readNativeMemorySnapshot(raw({ ...valid, ...change }))).toThrow();
     }
     expect(() => readNativeMemorySnapshot(raw({ ...valid, liveBytes: 2 ** 53 }))).toThrow();

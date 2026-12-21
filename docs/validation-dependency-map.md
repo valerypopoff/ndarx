@@ -88,7 +88,7 @@ stable-root parity evidence.
     view for strided inputs; `crates/core/src/concat.rs` owns the resulting copy
     and promotion behavior. These tests complement rather than replace the
     NumPy fixture runner.
-- `examples/preprocess-contract.mjs`, `examples/preprocess-worker.mjs`, and
+- `examples/preprocess-contract.mjs`, `examples/condition-columns.mjs`, `examples/preprocess-worker.mjs`, and
   `tests/spec/alpha-consumer-workflow.test.ts`
   - Own the installed-consumer-shaped preprocessing/projection recipe: a
     JavaScript-owned `Float64Array` is copied into an owned Node.js worker,
@@ -236,9 +236,10 @@ stable-root parity evidence.
   - Pass explicit baseline paths to the initial checkout/schema-2 comparator on
     a dedicated `ndarx-benchmark` host. Clean identities and launcher guards exist,
     with strict per-measurement numeric/stability preflight. Independent repeated
-    candidate observations and retained-report enforcement remain OPEN
-    under R5.1-B in `plan.md`; the current exit code is not an accepted protection
-    verdict. No hosted-runner substitution is permitted.
+    candidate observations and retained-report enforcement require
+    [separate review](benchmarking.md#controlled-gate-and-diagnostic-slices).
+    A checkout pass alone cannot establish protection. No hosted-runner
+    substitution is permitted.
 - `benchmarks/diagnostic-slices.test.mjs`, `benchmarks/regression-cli.test.mjs`,
   `benchmarks/regression-policy.test.mjs`, and `scripts/run-regression-gate.test.mjs`
   - Keep offset normalization, operation-specific shapes, regression CLI

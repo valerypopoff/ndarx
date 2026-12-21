@@ -84,7 +84,7 @@ describe('documentation claim validation', () => {
     const errors = validateDocumentationClaims({ root }).errors;
     expect(errors).toContain('docs/runtime-support.md: contains an unclosed or malformed ndarx-claim marker');
     expect(errors).toContain(
-      'README.md: marker planned-alpha-version is "`0.1.0-alpha.1`", expected "`0.1.0-alpha.2`"',
+      'README.md: marker planned-release-version is "`0.1.0-beta.1`", expected "`0.1.0-alpha.2`"',
     );
   });
 });

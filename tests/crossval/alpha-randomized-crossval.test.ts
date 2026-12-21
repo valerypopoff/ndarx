@@ -81,7 +81,7 @@ describe(
   () => {
     it('validates the manifest-bounded corpus before accepting its evidence', () => {
       expect(validationReport.familyCount).toBe(8);
-      expect(validationReport.caseCount).toBe(336);
+      expect(validationReport.caseCount).toBe(450);
     });
 
     for (const fixtureCase of fixtures.cases) {

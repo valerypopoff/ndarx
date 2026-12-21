@@ -73,7 +73,7 @@ function nativeUnary(
   kernel: ((a: NdArrayLike) => NdArrayLike) | undefined,
   a: NdArrayLike,
   jsFallback: (x: number) => number,
-  dtype: DTypeLike | string = 'float64',
+  dtype: DTypeLike | string = a.dtype === 'float32' ? 'float32' : 'float64',
 ): NdArrayLike {
   if (kernel) {
     try { return kernel(toActiveBackend(a)) as NdArrayLike; } catch { /* fall through to JS */ }
@@ -387,8 +387,8 @@ export function ceil(a: NdArrayLike): NdArrayLike {
     ?? nativeUnary(kernelCeil, a, (x) => Math.ceil(x));
 }
 export function round(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.round(x))
-    ?? nativeUnary(kernelRound, a, (x) => Math.round(x));
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, rintScalar)
+    ?? nativeUnary(kernelRound, a, rintScalar);
 }
 
 export function maximum(a: NdArrayLike, b: NdArrayLike): NdArrayLike {

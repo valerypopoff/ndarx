@@ -109,8 +109,9 @@ describe('Float32 owned interchange', () => {
 
   it('keeps unpromoted Float32 roles and raw export methods outside the supported contract', () => {
     const array = np.fromFloat32Array(new Float32Array([1, 2]), [2]);
-    for (const call of [() => (np.dot as Function)(array, array), () => (np.argmax as Function)(array),
-      () => (np.toBuffer as Function)(array), () => (np.equal as Function)(array, array)]) fails(call, 'NDARX_E_DTYPE');
+    for (const call of [() => (np.dot as Function)(array, array),
+      () => (np.toBuffer as Function)(array), () => (np.equal as Function)(array, np.ones([2]))]) fails(call, 'NDARX_E_DTYPE');
+    expect(np.equal(array, array).dtype).toBe('bool');
     expect((array as unknown as Record<string, unknown>).toF32TypedArray).toBeUndefined();
     fails(() => (np.fromFloat32Array as Function)(new Float32Array([1]), [1], 'extra'), 'NDARX_E_TYPE');
   });

@@ -135,8 +135,13 @@ original A3 for a changed revision.
    with the reviewed record. Check the promotion run ID and attempt. Stop on
    drift. Inspection performs public reads and requires no npm login.
 5. **Live writes require separate authorization.** Only then repeat that command
-   with `execute` in place of `inspect`. Confirm the session and digest, complete
-   browser login and npm challenges privately and confirm each displayed action.
+   with `execute` in place of `inspect`. Confirm the session and digest.
+   Open each fresh npm login or verification link manually in a trusted browser.
+   Keep links and codes private. The operator sets `npm_config_browser=false`
+   on every platform so npm prints the link and polls for completion without
+   prompting for Enter or launching a shell. This avoids the Windows opener's
+   dependency on `ComSpec` in the isolated environment. Leave the terminal
+   open and confirm each displayed package action separately.
    The helper uses isolated npm configuration, disables scripts and fetch retries,
    checks the live run, verifies each public result and rechecks all platforms
    before the root. Do not run a second operator. Keep the job active.

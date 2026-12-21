@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { promisify } from 'node:util';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -9,6 +12,7 @@ import { c } from 'tar';
 import { DIRECT_PUBLISH_GUARD } from '../../../scripts/package-contract.mjs';
 import { getPhysicalTemporaryDirectory } from '../../../scripts/physical-temporary-directory.mjs';
 import { verifySource, includeSource } from './install.mjs';
+import { isolated } from '../environment.mjs';
 import { releaseCli } from './path.mjs';
 
 const require = createRequire(releaseCli);
@@ -43,6 +47,36 @@ test('release commands load against the patched lock without bundled modules', a
   for(const command of ['login','logout','whoami','publish','dist-tag']) {
     assert.equal(require('../lib/commands/'+command+'.js').name,command);
   }
+});
+
+test('interactive web login prints the link and polls without a browser prompt',async t=>{
+  const home=await mkdtemp(join(getPhysicalTemporaryDirectory(),'ndarx-login-'));
+  t.after(()=>rm(home,{recursive:true,force:true}));
+  const loginUrl='https://example.invalid/login';
+  const requests=[];
+  const server=createServer((req,res)=>{
+    req.resume();
+    const request=req.method+' '+req.url;
+    requests.push(request);
+    res.setHeader('Content-Type','application/json');
+    if(request==='POST /-/v1/login') return res.end(JSON.stringify({loginUrl,doneUrl:registry+'done'}));
+    if(request==='GET /done') return res.end(JSON.stringify({token:'synthetic-login'}));
+    res.writeHead(404).end('{}');
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>server.close());
+  const registry='http://127.0.0.1:'+server.address().port+'/';
+  // Piped stdio alone skips npm's interactive opener even with the broken configuration.
+  const tty=join(home,'tty.cjs');
+  await writeFile(tty,"for (const stream of [process.stdin,process.stdout]) Object.defineProperty(stream,'isTTY',{value:true});");
+  const env={...isolated(home,process.env),npm_config_registry:registry};
+  const {stdout,stderr}=await promisify(execFile)(process.execPath,
+    ['--require',tty,releaseCli,'login','--auth-type=web'],{cwd:home,env,timeout:20000});
+  assert.ok(stdout.includes(loginUrl));
+  assert.doesNotMatch(stdout+stderr,/Press ENTER/i);
+  assert.deepEqual(requests,['POST /-/v1/login','GET /done']);
+  assert.match(await readFile(env.npm_config_userconfig,'utf8'),/_authToken=synthetic-login/);
 });
 
 test('CLI dry-run preserves approved bytes and fails closed before transport',async t=>{

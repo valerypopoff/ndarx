@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { isolated } from './environment.mjs';
 import { releaseCli } from './cli/path.mjs';
 import { fileURLToPath } from 'node:url';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -19,17 +20,6 @@ export function npmArgs(action, name, home) {
   assert.equal(action,'publish');
   return ['publish',join(home,name+'.tgz'),'--access=public','--tag=next',
     '--provenance-file='+join(home,name+'.sigstore')];
-}
-
-export function isolated(home, env) {
-  return {
-    ...(process.platform==='win32' ? {SystemRoot:env.SystemRoot,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home} : {}),
-    HOME:home, TMP:home, TEMP:home, TMPDIR:home,
-    PATH:process.platform==='win32' ? join(env.SystemRoot,'System32') : '/usr/bin:/bin',
-    npm_config_userconfig:join(home,'user.ini'), npm_config_globalconfig:join(home,'global.ini'),
-    npm_config_cache:join(home,'cache'), npm_config_logs_max:'0', npm_config_update_notifier:'false',
-    npm_config_fetch_retries:'0', npm_config_ignore_scripts:'true', npm_config_registry:'https://registry.npmjs.org/',
-  };
 }
 
 function storage() {
@@ -63,6 +53,7 @@ async function operate(handoff, client, verifier) {
     try { assert.equal(await cli.question('Type '+text+' to authorize this step > '),text,'aborted'); }
     finally { cli.close(); }
   };
+  console.log('Open each npm login or verification link manually in a trusted browser. Keep links and codes private.');
   return runSession(handoff,{client,verifier,ask,checkRun:activeRun,launch:spawnSync,directory:storage()});
 }
 

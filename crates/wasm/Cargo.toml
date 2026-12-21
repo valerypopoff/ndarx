@@ -1,6 +1,6 @@
 [package]
 name = "ndarx-wasm"
-version = "0.1.0-alpha.1"
+version = "0.1.0-beta.1"
 edition = "2021"
 description = "WebAssembly bindings for ndarx-core"
 license = "MIT"
@@ -16,6 +16,9 @@ half = { version = "2", features = ["num-traits"] }
 serde = { version = "1", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
 wide = "0.7"
+
+[features]
+benchmark-diagnostics = ["ndarx-core/benchmark-diagnostics"]
 
 [lints.clippy]
 unwrap_used = "deny"

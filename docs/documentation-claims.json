@@ -3,15 +3,15 @@
   "documents": [
     {
       "path": "README.md",
-      "claims": ["planned-alpha-version", "numpy-oracle-version", "node-target-majors"]
+      "claims": ["planned-release-version", "numpy-oracle-version", "node-target-majors"]
     },
     {
       "path": "PRODUCT.md",
-      "claims": ["node-target-majors", "node-engine-range", "planned-alpha-version", "numpy-oracle-version"]
+      "claims": ["node-target-majors", "node-engine-range", "planned-release-version", "numpy-oracle-version"]
     },
     {
       "path": "ROADMAP.md",
-      "claims": ["planned-alpha-version", "checkout-package-version", "tier1-operation-count", "parity-tested-count", "supported-subset-count", "intentional-analogue-count", "direct-alpha-selection-count", "randomized-case-count", "randomized-family-count", "node-engine-range"]
+      "claims": ["planned-release-version", "checkout-package-version", "tier1-operation-count", "parity-tested-count", "supported-subset-count", "intentional-analogue-count", "direct-alpha-selection-count", "randomized-case-count", "randomized-family-count", "node-engine-range"]
     },
     {
       "path": "docs/getting-started.md",
@@ -27,7 +27,7 @@
     },
     {
       "path": "docs/api-reference.md",
-      "claims": ["planned-alpha-version"]
+      "claims": ["planned-release-version"]
     },
     {
       "path": "docs/alpha-limitations.md",
@@ -35,7 +35,7 @@
     },
     {
       "path": "docs/releasing.md",
-      "claims": ["rust-toolchain-version", "checkout-package-version", "planned-alpha-version"]
+      "claims": ["rust-toolchain-version", "checkout-package-version", "planned-release-version"]
     }
   ]
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { probePackedWasmFlavors } from '../../scripts/alpha-workflow-smoke.mjs';
@@ -53,7 +53,12 @@ test('consumer files match the checkout snapshot and existing files are preserve
   const sourceFiles = Object.fromEntries(Object.values(consumerSources).map(path =>
     [path, { sha256: sha256File(join(checkout, path)) }]));
   const files = snapshotConsumerFiles(consumer, sourceFiles);
-  assert.equal(files.length, 18);
+  const applications = readdirSync(join(checkout, 'examples/array-apps'))
+    .filter(name => name.endsWith('.mjs')).map(name => 'array-apps/' + name);
+  const expected = [...applications, 'array-apps/installed.test.mjs', 'array-apps/array-reference.mjs'];
+  assert.deepEqual(files.map(f => f.name).filter(name => name.startsWith('array-apps/')).sort(), expected.sort());
+  assert.equal(files.length, 19 + expected.length);
+  assert.ok(files.some(file => file.name === 'condition-columns.mjs'));
   assert.ok(files.some(file => file.name === 'financial-time-series/rolling.mjs'));
   writeFileSync(join(consumer, 'batch-preprocessing/client.mjs'), 'different');
   assert.throws(() => snapshotConsumerFiles(consumer, sourceFiles), /differs from checkout/);

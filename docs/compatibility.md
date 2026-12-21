@@ -1,6 +1,6 @@
 # Compatibility contract
 
-Acceptance status updated 2026-12-12
+Development inventory updated 2026-12-20. Release qualification remains open.
 
 ndarx has three contract views with different purposes:
 
@@ -12,13 +12,13 @@ The Tier-1 contract takes precedence whenever the two views appear to disagree.
 
 ## Current Tier-1 milestone
 
-The initial manifest contains <!-- ndarx-claim: tier1-operation-count -->58<!-- /ndarx-claim --> operation records:
+The current manifest contains <!-- ndarx-claim: tier1-operation-count -->120<!-- /ndarx-claim --> operation records.
 
 | Status | Count | What the count establishes |
 |---|---:|---|
-| `parity-tested` | <!-- ndarx-claim: parity-tested-count -->50<!-- /ndarx-claim --> | The record's narrow scope is backed by checked-in NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim --> fixtures and both native and forced-Wasm test paths. |
-| `supported subset` | <!-- ndarx-claim: supported-subset-count -->3<!-- /ndarx-claim --> | Direct ndarx behavior tests exist, but mapped NumPy fixture evidence or full option coverage is incomplete. |
-| `intentional analogue` | <!-- ndarx-claim: intentional-analogue-count -->5<!-- /ndarx-claim --> | A JavaScript/Node-specific API serves a similar purpose with deliberately different semantics. |
+| `parity-tested` | <!-- ndarx-claim: parity-tested-count -->65<!-- /ndarx-claim --> | The record's narrow scope is backed by checked-in NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim --> fixtures and both native and forced-Wasm test paths. |
+| `supported subset` | <!-- ndarx-claim: supported-subset-count -->35<!-- /ndarx-claim --> | Direct ndarx behavior tests exist, but mapped NumPy fixture evidence or full option coverage is incomplete. |
+| `intentional analogue` | <!-- ndarx-claim: intentional-analogue-count -->20<!-- /ndarx-claim --> | A JavaScript/Node-specific API serves a similar purpose with deliberately different semantics. |
 | `exists` | 0 | No root operation relies on export presence alone. |
 | `stub` | 0 | No Tier-1 operation is currently represented only by a placeholder. |
 | `unsupported` | 0 | Out-of-scope broad APIs are documented below rather than counted as Tier-1 operations. |
@@ -31,8 +31,8 @@ spread on constant data. The [numerical guide](implementation/07-numerical-corre
 requires both layout-specific NumPy comparisons and separate application
 accuracy checks. The final `v0.1` dtype and option matrix is still open.
 
-The supported `ndarx` root is now a separate enforcement boundary. Its <!-- ndarx-claim: runtime-export-count -->60<!-- /ndarx-claim -->
-runtime exports and <!-- ndarx-claim: type-export-count -->20<!-- /ndarx-claim --> type-only exports are snapshot-checked across CommonJS,
+The supported `ndarx` root is now a separate enforcement boundary. Its <!-- ndarx-claim: runtime-export-count -->122<!-- /ndarx-claim -->
+runtime exports and <!-- ndarx-claim: type-export-count -->35<!-- /ndarx-claim --> type-only exports are snapshot-checked across CommonJS,
 ESM, and generated declarations. The same contract records all <!-- ndarx-claim: supported-array-member-count -->23<!-- /ndarx-claim --> supported
 array properties and methods with their kind, scope, and compatibility link.
 Every operation maps to a compatibility record; the remaining values and
@@ -41,6 +41,16 @@ Presence-only, placeholder, private-protocol, and broad analogue exports are
 available only from `ndarx/experimental` unless promoted with exact evidence.
 The supported workflow includes nested `array(...)`, axis `std(...)`,
 broadcasting arithmetic, and copy-based TypedArray/Buffer interchange.
+
+The six [Float64 workflows](development.md#float64-workflows) are supported
+Node-specific operations. Import them from `ndarx`. Existing experimental
+imports resolve to the same functions. Scoped methods retain the limits
+of the underlying kernels.
+
+The supported `createRng` factory uses its own reproducible simulation
+sequence and accepts explicit unsigned 32-bit identifiers. The experimental
+`default_rng` and `random` keep their existing separate behavior. See
+[seeded simulation](development.md#seeded-simulation) for the algorithm.
 
 TypeScript signatures are not the only guard. `js/stable-api.ts` enforces the
 manifest's operation-specific dtype, value, shape, layout, option, and arity
@@ -72,12 +82,16 @@ Explicit `undefined` is treated as omission in both layers. This keeps
 variables typed as `ReduceOptions` or `StatsOptions` from crossing into the
 other family when they may carry a value that the runtime rejects.
 
+[`norm` and `rms`](development.md#vector-norms-and-root-mean-square) accept
+the reduction options on floating ndarx arrays. Raw floating typed
+vectors support only the single-argument scalar form. The norm is
+Euclidean, with all entries flattened when no axis is specified.
+
 The final `v0.1` dtype list is not an implied Cartesian promise for the first
-alpha. Each operation records the exact dtype roles it supports. Unsupported
+beta. Each operation records the exact dtype roles it supports. Unsupported
 integer arithmetic must be rejected until typed, layout-independent overflow
 and reduction semantics are proven; it must not silently fall back through a
-lossy floating-point traversal. [`ROADMAP.md`](../ROADMAP.md) defines the staged
-alpha and beta evidence gates.
+lossy floating-point traversal. [Beta criteria](beta.md) define the evidence gates.
 
 ## Numeric execution contract
 
@@ -172,7 +186,7 @@ Every `parity-tested` record additionally maps to:
 
 The manifest's `randomizedReference` additionally maps every current
 `parity-tested` API exactly once into one of eight bounded randomized families.
-It owns the PCG64 seeds, <!-- ndarx-claim: randomized-case-count -->336<!-- /ndarx-claim -->-case total, per-API budgets, allowed scenarios,
+It owns the PCG64 seeds, <!-- ndarx-claim: randomized-case-count -->450<!-- /ndarx-claim -->-case total, per-API budgets, allowed scenarios,
 rank-three and operand/record limits, generator, checked-in corpus, and stable-root test. The
 randomized cases reuse the same closed fixture group/operation vocabulary as
 the direct evidence. Each pair must occur on one of that API's selected direct
@@ -223,7 +237,7 @@ Validation fails when:
 
 - an operation uses a status outside the six-value vocabulary;
 - an API is declared more than once;
-- the initial manifest leaves the 40–60 operation range;
+- the manifest leaves the 40–87 operation range, including raw finite filtering;
 - a referenced evidence file or test marker does not exist;
 - a fixture ID, group, or operation key is missing or mismatched;
 - a fixture file uses a different NumPy version from the manifest;
@@ -292,11 +306,21 @@ into the supported root. The private range helper in
 reject non-safe-integer `kth` values and use the same total order as the domain's other numerical
 sorting helpers: finite values first, `-0` before `+0`, and NaN last.
 
-The characterized experimental FFT surface now lives in `js/p2-fft.ts`; `p2-core.ts` retains
-only the deep-import compatibility re-exports. This extraction covers one-dimensional,
-two-dimensional, N-dimensional, real/Hermitian, frequency, and shift helpers without promoting
-them into the supported root or changing their compatibility status. The owner keeps optional
-native-kernel selection and JS fallbacks behind the same experimental boundary.
+The root exposes [one-dimensional fft, ifft, rfft and irfft](development.md#one-dimensional-fourier-transforms)
+for contiguous Float64 vectors. `fft` and `ifft` also accept full split complex pairs.
+`irfft` requires a split one-sided spectrum and the original sample count. The experimental
+entry point keeps broader implementations in `js/p2-fft.ts`, including
+multidimensional transforms, real/Hermitian helpers, frequencies and
+shifts. Deep imports from `p2-core.ts` retain their compatibility exports.
+
+The public [reduced QR](development.md#reduced-qr-decomposition)
+returns two Float64 factors. The experimental `linalg.qr` entry point
+shares its core implementation and finite-input checks.
+
+The public [reduced SVD](development.md#reduced-singular-value-decomposition)
+returns three Float64 arrays. Check the spectrum against NumPy and use
+matrix identities for the factors. The experimental `linalg.svd`
+entry point remains available.
 
 The characterized experimental linear-algebra and `einsum` surface now lives in
 `js/p2-linalg.ts`; `p2-core.ts` retains only the deep-import compatibility re-exports. This

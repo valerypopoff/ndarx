@@ -5,7 +5,9 @@
 // Implementation: typed/exact integer accumulation and floating-point
 // traversal with contiguous and checked-stride fast paths
 
-use crate::accumulation::{axis_base, fast_axis, logical_offset, sum};
+use crate::accumulation::{
+    axis_base, fast_axis, finish_mean, logical_offset, shifted_center, sum, sum_dense,
+};
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
@@ -90,7 +92,7 @@ fn checked_stride_index(base: isize, step: usize, stride: isize) -> Option<usize
 
 #[inline]
 fn sum_f64(slice: &[f64]) -> f64 {
-    sum(slice.len(), true, |i| slice[i])
+    sum_dense(slice)
 }
 
 #[inline]
@@ -104,7 +106,24 @@ fn nansum_f64(slice: &[f64]) -> f64 {
     })
 }
 
+/// Only means may translate a reduction line. Preserve the existing
+/// summation order for sums and for data without a common offset.
+fn shifted_mean<T: num_traits::Float>(
+    op: ReduceOp,
+    len: usize,
+    read: impl Fn(usize) -> T,
+) -> Option<T> {
+    if !matches!(op, ReduceOp::Mean | ReduceOp::NanMean) {
+        return None;
+    }
+    let (origin, offset) = shifted_center(len, op == ReduceOp::NanMean, &read)?;
+    Some(origin + offset)
+}
+
 fn additive_f64(op: ReduceOp, len: usize, pairwise: bool, read: impl Fn(usize) -> f64) -> f64 {
+    if let Some(mean) = shifted_mean(op, len, &read) {
+        return mean;
+    }
     let skip = matches!(op, ReduceOp::NanSum | ReduceOp::NanMean);
     let total = sum(len, pairwise, |i| {
         let v = read(i);
@@ -115,8 +134,13 @@ fn additive_f64(op: ReduceOp, len: usize, pairwise: bool, read: impl Fn(usize) -
         }
     });
     match op {
-        ReduceOp::Mean => total / len as f64,
-        ReduceOp::NanMean => total / (0..len).filter(|&i| !read(i).is_nan()).count() as f64,
+        ReduceOp::Mean => finish_mean(total, len, len, read),
+        ReduceOp::NanMean => finish_mean(
+            total,
+            (0..len).filter(|&i| !read(i).is_nan()).count(),
+            len,
+            read,
+        ),
         _ => total,
     }
 }
@@ -527,7 +551,9 @@ macro_rules! reduce_typed_slice_float {
                 }
                 Ok(acc)
             }
-            ReduceOp::Mean => Ok($sum / slice.len() as f64),
+            ReduceOp::Mean => Ok(finish_mean($sum, slice.len(), slice.len(), |i| {
+                slice[i] as f64
+            })),
             ReduceOp::Min => Ok($min),
             ReduceOp::Max => Ok($max),
             ReduceOp::ArgMin => {
@@ -555,7 +581,9 @@ macro_rules! reduce_typed_slice_float {
             ReduceOp::NanSum => Ok($nansum + 0.0),
             ReduceOp::NanMean => {
                 let count = slice.iter().filter(|v| !v.is_nan()).count();
-                Ok($nansum / count as f64)
+                Ok(finish_mean($nansum, count, slice.len(), |i| {
+                    slice[i] as f64
+                }))
             }
             ReduceOp::NanMin => {
                 let first = slice[0];
@@ -656,6 +684,9 @@ macro_rules! reduce_typed_slice_int {
 /// Fast-path reduction over a contiguous `&[f64]` slice.
 /// Handles all reduction ops with correct NaN semantics.
 fn reduce_typed_slice_f64(op: ReduceOp, slice: &[f64]) -> NdarxResult<f64> {
+    if let Some(mean) = shifted_mean(op, slice.len(), |i| slice[i]) {
+        return Ok(mean);
+    }
     reduce_typed_slice_float!(
         op,
         slice,
@@ -812,6 +843,9 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
 
     match op {
         ReduceOp::Sum | ReduceOp::Mean | ReduceOp::NanSum => {
+            if let Some(mean) = shifted_mean(op, size, |i| slice[i]) {
+                return Some(Ok(mean));
+            }
             // Independent inner blocks, ordered outer fold. Bound scratch
             // regardless of the array size or the Rayon worker count.
             use crate::accumulation::BLOCK;
@@ -834,7 +868,7 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
                 }
             }
             Some(Ok(if op == ReduceOp::Mean {
-                total / size as f64
+                finish_mean(total, size, size, |i| slice[i])
             } else {
                 total
             }))
@@ -1043,6 +1077,232 @@ fn reduce_axis_contiguous(
     }
 }
 
+/// Mean of columns of a private dense snapshot, optionally squaring on
+/// read. Preserve the shifted mean and pairwise grouping of axis reductions.
+pub fn snapshot_means(a: &NdArray, square: bool) -> NdarxResult<Vec<f64>> {
+    if a.dtype() != DType::Float64 || !a.is_c_contiguous() || a.ndim() != 2 || a.offset() != 0 {
+        return Err(NdarxError::ValueError("invalid mean input".into()));
+    }
+    let width = a.shape()[1];
+    let storage = a.read_buffer();
+    let data = try_as_f64(&storage, a.offset(), a.size())
+        .ok_or_else(|| NdarxError::ValueError("invalid mean storage".into()))?;
+    column_means(data, width, square)
+}
+
+/// Reduce a centered four-feature projection directly into two energies.
+/// Bound scratch to one reduction leaf. The ordinary score kernel remains
+/// authoritative for backends with a different contraction order.
+pub fn sensor_energy(a: &NdArray, center: &[f64], weights: &[f64]) -> NdarxResult<Vec<f64>> {
+    let ordinary = || column_means(&crate::blas::centered_product(a, center, weights)?, 2, true);
+    if a.dtype() != DType::Float64
+        || a.ndim() != 2
+        || !a.is_c_contiguous()
+        || a.shape()[1] != 4
+        || a.shape()[0] < 256
+        || center.len() != 4
+        || weights.len() != 8
+    {
+        return Err(NdarxError::ValueError("invalid sensor projection".into()));
+    }
+    #[cfg(all(
+        target_arch = "x86_64",
+        feature = "faer-matmul",
+        not(feature = "openblas")
+    ))]
+    let fused = std::is_x86_feature_detected!("fma") && std::is_x86_feature_detected!("avx2");
+    // Match centered_product's ARM64 GEMM contraction only above the
+    // nano-gemm cutoff. The leaf then needs just 128 rows of scratch.
+    #[cfg(all(
+        target_arch = "aarch64",
+        feature = "faer-matmul",
+        not(feature = "openblas")
+    ))]
+    let fused = a.shape()[0] >= 32768 / 8;
+    #[cfg(not(all(
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        feature = "faer-matmul",
+        not(feature = "openblas")
+    )))]
+    let fused = false;
+    if !fused && !cfg!(target_arch = "wasm32") {
+        return ordinary();
+    }
+    let storage = a.read_buffer();
+    let data = try_as_f64(&storage, a.offset(), a.size())
+        .ok_or_else(|| NdarxError::ValueError("invalid projection storage".into()))?;
+    let rows = data.as_chunks::<4>().0;
+    let center = [center[0], center[1], center[2], center[3]];
+    let w = weights.as_chunks::<2>().0;
+    let weights = [w[0], w[1], w[2], w[3]];
+    let mut sums = [0.; 2];
+    for block in rows.chunks(crate::accumulation::BLOCK) {
+        let partial = energy_tree(block, &center, &weights, fused);
+        sums[0] += partial[0];
+        sums[1] += partial[1];
+    }
+    // Preserve translated means for near-constant energy, including an
+    // overflowing residual sum. Ordinary signals reject the shift early.
+    Ok((0..2)
+        .map(|j| {
+            let energy = |i: usize| {
+                let v = sensor_score(&rows[i], &center, &weights, j, fused);
+                v * v
+            };
+            shifted_mean(ReduceOp::Mean, rows.len(), energy)
+                .unwrap_or_else(|| finish_mean(sums[j], rows.len(), rows.len(), energy))
+        })
+        .collect())
+}
+
+#[inline(always)]
+fn sensor_score(
+    row: &[f64; 4],
+    center: &[f64; 4],
+    w: &[[f64; 2]; 4],
+    j: usize,
+    fused: bool,
+) -> f64 {
+    let mut score = 0.;
+    for k in 0..4 {
+        let x = row[k] - center[k];
+        score = if fused {
+            x.mul_add(w[k][j], score)
+        } else {
+            score + x * w[k][j]
+        };
+    }
+    score
+}
+
+#[inline(always)]
+fn energy_leaf(rows: &[[f64; 4]], center: &[f64; 4], w: &[[f64; 2]; 4], fused: bool) -> [f64; 2] {
+    let mut values = [[0.; 128]; 2];
+    for (i, row) in rows.iter().enumerate() {
+        for (j, lane) in values.iter_mut().enumerate() {
+            let z = sensor_score(row, center, w, j, fused);
+            lane[i] = z * z;
+        }
+    }
+    std::array::from_fn(|j| crate::accumulation::pair(rows.len(), 0, &mut |i| values[j][i]))
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+fn energy_fma(rows: &[[f64; 4]], center: &[f64; 4], w: &[[f64; 2]; 4]) -> [f64; 2] {
+    energy_leaf(rows, center, w, true)
+}
+
+fn energy_tree(rows: &[[f64; 4]], center: &[f64; 4], w: &[[f64; 2]; 4], fused: bool) -> [f64; 2] {
+    if rows.len() > 128 {
+        let (a, b) = rows.split_at(rows.len() / 16 * 8);
+        let left = energy_tree(a, center, w, fused);
+        let right = energy_tree(b, center, w, fused);
+        return [left[0] + right[0], left[1] + right[1]];
+    }
+    #[cfg(target_arch = "x86_64")]
+    if fused {
+        // SAFETY: sensor_energy checks AVX2 and FMA before setting fused.
+        return unsafe { energy_fma(rows, center, w) };
+    }
+    energy_leaf(rows, center, w, fused)
+}
+
+/// Same grouping for private score buffers as for native arrays.
+pub fn column_means(data: &[f64], width: usize, square: bool) -> NdarxResult<Vec<f64>> {
+    if !(1..=16).contains(&width) || data.is_empty() || !data.len().is_multiple_of(width) {
+        return Err(NdarxError::ValueError("invalid mean dimensions".into()));
+    }
+    let rows = data.len() / width;
+    Ok((0..width)
+        .map(|j| {
+            additive_f64(ReduceOp::Mean, rows, true, |i| {
+                let value = data[i * width + j];
+                if square {
+                    value * value
+                } else {
+                    value
+                }
+            })
+        })
+        .collect())
+}
+
+/// Finish neighboring columns while the same rows are still hot. Each
+/// column keeps its own 8192-row tree and rounding order, including tails.
+fn dense_column_means(
+    op: ReduceOp,
+    slab: &[f64],
+    rows: usize,
+    cols: usize,
+    mut emit: impl FnMut(f64),
+) {
+    use crate::accumulation::{column_centers, BLOCK, COLUMN_TILE};
+    if rows <= BLOCK || cols == 1 || op == ReduceOp::NanMean {
+        for col in 0..cols {
+            emit(additive_f64(op, rows, true, |k| slab[k * cols + col]));
+        }
+        return;
+    }
+
+    for start in (0..cols).step_by(COLUMN_TILE) {
+        let centers = column_centers(slab, rows, cols, start);
+        for &(origin, center) in &centers[..COLUMN_TILE.min(cols - start)] {
+            // Untranslated means can underflow to negative zero.
+            emit(if origin == 0. {
+                center
+            } else {
+                origin + center
+            });
+        }
+    }
+}
+
+// For narrow rows a fixed-size accumulator lets the compiler keep the
+// extrema in registers. Combine consecutive ranges in row order, so
+// the last equal value and the last NaN (including its payload) win.
+fn column_extrema(slice: &[f64], acc: &mut [f64], take: impl Fn(f64, f64) -> bool) {
+    fn fixed<const N: usize>(slice: &[f64], take: impl Fn(f64, f64) -> bool) -> [f64; N] {
+        let (rows, tail) = slice.as_chunks::<N>();
+        debug_assert!(tail.is_empty());
+        let combine = |left: &[f64; N], right: &[f64; N]| {
+            std::array::from_fn(|j| {
+                if take(right[j], left[j]) {
+                    right[j]
+                } else {
+                    left[j]
+                }
+            })
+        };
+        let mut best = rows[0];
+        // Only one comparison per four rows depends on the running best.
+        let (groups, rest) = rows[1..].as_chunks::<4>();
+        for [a, b, c, d] in groups {
+            let group = combine(&combine(a, b), &combine(c, d));
+            best = combine(&best, &group);
+        }
+        for row in rest {
+            best = combine(&best, row);
+        }
+        best
+    }
+
+    match acc.len() {
+        2 => acc.copy_from_slice(&fixed::<2>(slice, take)),
+        4 => acc.copy_from_slice(&fixed::<4>(slice, take)),
+        8 => acc.copy_from_slice(&fixed::<8>(slice, take)),
+        cols => {
+            for row in slice[cols..].chunks_exact(cols) {
+                for (a, &v) in acc.iter_mut().zip(row) {
+                    if take(v, *a) {
+                        *a = v;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Column-wise reduction for C-contiguous 2D f64 arrays (reduce axis 0).
 ///
 /// Iterates through rows sequentially (cache-friendly) and accumulates
@@ -1055,9 +1315,9 @@ fn reduce_axis0_2d_f64(
 ) -> Option<NdarxResult<Vec<f64>>> {
     // Only handle the common ops in the fast path
     match op {
-        ReduceOp::Sum | ReduceOp::Mean | ReduceOp::Min | ReduceOp::Max | ReduceOp::Prod => {}
+        ReduceOp::Sum | ReduceOp::Min | ReduceOp::Max | ReduceOp::Prod => {}
         ReduceOp::NanSum | ReduceOp::NanMin | ReduceOp::NanMax => {}
-        _ => return None, // ArgMin, ArgMax, NanMean need index tracking
+        _ => return None, // Means use pairwise lines. Arg reductions track indices.
     }
 
     let mut acc = match try_vec_with_capacity(cols, "axis-0 reduction") {
@@ -1067,40 +1327,16 @@ fn reduce_axis0_2d_f64(
     acc.extend_from_slice(&slice[..cols]);
 
     match op {
-        ReduceOp::Sum | ReduceOp::Mean => {
+        ReduceOp::Sum => {
             for r in 1..rows {
                 let row = &slice[r * cols..(r + 1) * cols];
                 for (a, &v) in acc.iter_mut().zip(row.iter()) {
                     *a += v;
                 }
             }
-            if matches!(op, ReduceOp::Mean) {
-                let rows_f = rows as f64;
-                for a in acc.iter_mut() {
-                    *a /= rows_f;
-                }
-            }
         }
-        ReduceOp::Min => {
-            for r in 1..rows {
-                let row = &slice[r * cols..(r + 1) * cols];
-                for (a, &v) in acc.iter_mut().zip(row.iter()) {
-                    if v <= *a || v.is_nan() {
-                        *a = v;
-                    }
-                }
-            }
-        }
-        ReduceOp::Max => {
-            for r in 1..rows {
-                let row = &slice[r * cols..(r + 1) * cols];
-                for (a, &v) in acc.iter_mut().zip(row.iter()) {
-                    if v >= *a || v.is_nan() {
-                        *a = v;
-                    }
-                }
-            }
-        }
+        ReduceOp::Min => column_extrema(slice, &mut acc, |v, a| (v <= a) | v.is_nan()),
+        ReduceOp::Max => column_extrema(slice, &mut acc, |v, a| (v >= a) | v.is_nan()),
         ReduceOp::Prod => {
             for r in 1..rows {
                 let row = &slice[r * cols..(r + 1) * cols];
@@ -1804,9 +2040,17 @@ fn reduce_f32_values(
     value: impl Fn(usize) -> f32,
 ) -> NdarxResult<f32> {
     debug_assert!(count > 0);
+    if let Some(mean) = shifted_mean(op, count, &value) {
+        return Ok(mean);
+    }
     match op {
         ReduceOp::Sum => Ok(sum(count, pairwise, value)),
-        ReduceOp::Mean => Ok(sum(count, pairwise, value) / count as f32),
+        ReduceOp::Mean => Ok(finish_mean(
+            sum(count, pairwise, &value),
+            count,
+            count,
+            value,
+        )),
         ReduceOp::NanSum | ReduceOp::NanMean => {
             let mut valid = 0usize;
             for i in 0..count {
@@ -1821,7 +2065,7 @@ fn reduce_f32_values(
                 }
             });
             Ok(if op == ReduceOp::NanMean {
-                total / valid as f32
+                finish_mean(total, valid, count, value)
             } else {
                 total
             })
@@ -1875,6 +2119,22 @@ fn reduce_all_exact_integer(op: ReduceOp, a: &NdArray) -> NdarxResult<ExactReduc
     let offset = a.offset();
     let dtype = a.dtype();
     let shape = a.shape();
+    // Whole-mask counts and existence checks are order independent. Bool
+    // occupies one byte, and every nonzero representation means true.
+    if dtype == DType::Bool && (a.is_c_contiguous() || a.is_f_contiguous()) {
+        let bytes = &buffer[offset..offset + size];
+        let value = match op {
+            ReduceOp::Sum => Some(bytes.iter().filter(|&&b| b != 0).count()),
+            ReduceOp::Max => Some(usize::from(bytes.iter().any(|&b| b != 0))),
+            ReduceOp::Min => Some(usize::from(!bytes.contains(&0))),
+            _ => None,
+        };
+        if let Some(n) = value {
+            return Ok(ExactReductionValue::Integer(
+                ExactReductionInteger::Unsigned(n as u128),
+            ));
+        }
+    }
     let strides = a.strides_bytes();
     let mut indices = vec![0usize; shape.len()];
     reduce_exact_integer_values(op, size, |flat_index| {
@@ -1915,6 +2175,19 @@ fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
     if dtype == DType::Float32 && !matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
         let buffer = a.read_buffer();
         let dense = a.is_c_contiguous() || a.is_f_contiguous();
+        if dense && matches!(op, ReduceOp::Sum | ReduceOp::Mean) {
+            if let Some(values) = try_as_f32(&buffer, offset, size) {
+                if let Some(mean) = shifted_mean(op, size, |i| values[i]) {
+                    return Ok(f64::from(mean));
+                }
+                let total = sum_dense(values);
+                return Ok(f64::from(if op == ReduceOp::Mean {
+                    finish_mean(total, size, size, |i| values[i])
+                } else {
+                    total
+                }));
+            }
+        }
         return reduce_f32_values(op, size, true, |i| {
             let at = if dense {
                 offset + i * 4
@@ -2229,18 +2502,19 @@ fn reduce_axis_with_order(
         );
     }
 
+    // Means and variance use pairwise groups even down slow axes. Sums
+    // retain the original layout's NumPy grouping across the owning copy.
+    let mean = matches!(op, ReduceOp::Mean | ReduceOp::NanMean);
+    let pairwise = mean || pairwise_order.unwrap_or_else(|| fast_axis(a, axis));
     if a.dtype() == DType::Float32 && !matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
         let input = a.read_buffer();
         let stride = a.strides_bytes()[axis];
         let mut output = try_vec_with_capacity::<u8>(out_nbytes, "Float32 axis reduction")?;
         for i in 0..out_size {
             let base = axis_base(a, axis, i) as isize;
-            let value = reduce_f32_values(
-                op,
-                axis_len,
-                pairwise_order.unwrap_or_else(|| fast_axis(a, axis)),
-                |k| crate::float32::read(&input, (base + k as isize * stride) as usize),
-            )?;
+            let value = reduce_f32_values(op, axis_len, pairwise, |k| {
+                crate::float32::read(&input, (base + k as isize * stride) as usize)
+            })?;
             encode_element(f64::from(value), result_dtype, &mut output);
         }
         return NdArray::try_from_contiguous_output(output, out_shape, result_dtype);
@@ -2252,13 +2526,26 @@ fn reduce_axis_with_order(
             ReduceOp::Sum | ReduceOp::Mean | ReduceOp::NanSum | ReduceOp::NanMean
         )
     {
-        let pairwise = pairwise_order.unwrap_or_else(|| fast_axis(a, axis));
         // Keep the row-wise and column-wise dense loops when their order
         // already agrees with the source. A normalized transpose can flip it.
         if !a.is_c_contiguous() || pairwise != (axis == ndim - 1) {
             let input = a.read_buffer();
-            let stride = a.strides_bytes()[axis];
             let mut output = try_vec_with_capacity::<u8>(out_nbytes, "Float64 axis reduction")?;
+            // Each C-order slab is an axis_len × inner matrix. Check the
+            // span once and read typed columns with the same pairwise tree
+            // and shifted center as the byte reader below.
+            if mean && a.is_c_contiguous() {
+                if let Some(values) = try_as_f64(&input, a.offset(), a.size()) {
+                    let inner = checked_shape_size(&shape[axis + 1..], "mean inner span")?;
+                    for slab in values.chunks_exact(axis_len * inner) {
+                        dense_column_means(op, slab, axis_len, inner, |value| {
+                            encode_element(value, result_dtype, &mut output);
+                        });
+                    }
+                    return NdArray::try_from_contiguous_output(output, out_shape, result_dtype);
+                }
+            }
+            let stride = a.strides_bytes()[axis];
             for i in 0..out_size {
                 let base = axis_base(a, axis, i) as isize;
                 let value = additive_f64(op, axis_len, pairwise, |k| {
@@ -2571,6 +2858,131 @@ mod tests {
 
     fn arr_1d(data: &[f64]) -> NdArray {
         NdArray::from_f64_vec(data, &[data.len()], DType::Float64).unwrap()
+    }
+
+    #[test]
+    fn column_extrema_keep_last_ties_and_nan_payloads() {
+        for cols in [1, 2, 3, 4, 7, 8, 9] {
+            for rows in [1, 2, 4, 5, 6, 7, 8, 9, 17, 131, 8193] {
+                let mut data = vec![0.; rows * cols];
+                for (r, row) in data.chunks_exact_mut(cols).enumerate() {
+                    for (j, value) in row.iter_mut().enumerate() {
+                        *value = match j % 4 {
+                            0 if r % 2 == 0 => -0.,
+                            0 => 0.,
+                            1 if r % 3 == 0 => f64::from_bits(0x7ff8_0000_0000_0001 + r as u64),
+                            2 if r == 1 => f64::INFINITY,
+                            3 if r + 1 == rows => f64::NEG_INFINITY,
+                            _ => ((r * 37 + j) % 29) as f64 - 14.,
+                        };
+                    }
+                }
+                let array = NdArray::from_f64_vec(&data, &[rows, cols], DType::Float64).unwrap();
+                for op in [ReduceOp::Min, ReduceOp::Max] {
+                    let result = reduce_axis(op, &array, 0, None).unwrap();
+                    for j in 0..cols {
+                        let mut expected = data[j];
+                        for r in 1..rows {
+                            let x = data[r * cols + j];
+                            if x.is_nan()
+                                || (op == ReduceOp::Min && x <= expected)
+                                || (op == ReduceOp::Max && x >= expected)
+                            {
+                                expected = x;
+                            }
+                        }
+                        assert_eq!(result.item(&[j]).unwrap().to_bits(), expected.to_bits());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dense_column_means_match_packed_lines_across_slabs() {
+        // An offset C-order view, two different slabs and a partial final
+        // pairwise block exercise both the typed base and the row stride.
+        let rows = crate::accumulation::BLOCK + 131;
+        let cols = 10;
+        let mut data = Vec::new();
+        for slab in 0..3 {
+            for row in 0..rows {
+                let i = row + slab;
+                data.extend_from_slice(&[
+                    [1e16, 1., -1e16, 3.][i % 4],
+                    1e16 + (i % 2) as f64 * 2.,
+                    if i % 3 == 0 {
+                        f64::NAN
+                    } else {
+                        1e12 + (i % 7) as f64
+                    },
+                    f64::NAN,
+                    if row == rows - 1 { f64::INFINITY } else { 2. },
+                    // The mean underflows to -0. Adding a zero origin would lose its sign.
+                    if row == 0 { -f64::from_bits(1) } else { 0. },
+                    (row * (slab + 1)) as f64,
+                    1e16,
+                    (row % 13) as f64 - 6.,
+                    1e12 + (i % 11) as f64,
+                ]);
+            }
+        }
+        let owner = NdArray::from_f64_vec(&data, &[3, rows, cols], DType::Float64).unwrap();
+        let view = owner.slice_axis(0, Some(1), None, 1).unwrap();
+        assert!(view.is_c_contiguous() && view.offset() > 0);
+        for op in [ReduceOp::Mean, ReduceOp::NanMean] {
+            let result = reduce_axis(op, &view, 1, None).unwrap();
+            assert_eq!(result.shape(), &[2, cols]);
+            assert!(!result.shares_storage(&owner));
+            for slab in 0..2 {
+                for col in 0..cols {
+                    let line: Vec<_> = (0..rows)
+                        .map(|k| data[((slab + 1) * rows + k) * cols + col])
+                        .collect();
+                    let expected = reduce_typed_slice_f64(op, &line).unwrap();
+                    let actual = result.item(&[slab, col]).unwrap();
+                    assert!(
+                        actual.to_bits() == expected.to_bits()
+                            || actual.is_nan() && expected.is_nan(),
+                        "{op:?} slab {slab} column {col}: {actual} vs {expected}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn column_statistics_read_budget() {
+        // Count logical reads for one line of the installed statistics profile.
+        // Early rejection should cost only two probes per center. An eligible
+        // finite line permits eight probes per center. Exclude
+        // the overflow recovery path, which intentionally reads the line again.
+        use std::cell::Cell;
+        const N: usize = 100_000;
+        for (base, limit) in [(0., 3 * N + 4), (1e12, 3 * N + 16)] {
+            let reads = Cell::new(0usize);
+            let read = |i: usize| {
+                reads.set(reads.get() + 1);
+                base + [-3., -1., 1., 3.][i % 4]
+            };
+            let mean = additive_f64(ReduceOp::Mean, N, true, read);
+            let variance = crate::accumulation::squared_deviations(N, N as f64, read) / N as f64;
+            assert_eq!((mean, variance), (base, 5.));
+            println!("Float64 base {base} logical reads {}", reads.get());
+            assert!(reads.get() <= limit);
+        }
+        for (base, limit) in [(0f32, 3 * N + 4), (1e6, 3 * N + 16)] {
+            let reads = Cell::new(0usize);
+            let read = |i: usize| {
+                reads.set(reads.get() + 1);
+                base + [-3., -1., 1., 3.][i % 4]
+            };
+            let mean = reduce_f32_values(ReduceOp::Mean, N, true, read).unwrap();
+            let variance = crate::float32::variance(N, 0, read);
+            assert_eq!((mean, variance), (base, 5.));
+            println!("Float32 base {base} logical reads {}", reads.get());
+            assert!(reads.get() <= limit);
+        }
     }
 
     fn uint64_array(values: &[u64], shape: &[usize]) -> NdArray {
@@ -3956,11 +4368,17 @@ mod tests {
             ] {
                 let data: Vec<_> = (0..n).map(|i| 1e9 + (i % 7) as f64 * 0.001).collect();
                 let a = arr_1d(&data);
+                // The seven represented offsets are exact multiples of
+                // 2^-23. Count their occurrences independently of grouping.
+                let residual: f64 = (0..7)
+                    .map(|i| (data[i] - 1e9) * ((n + 6 - i) / 7) as f64)
+                    .sum();
+                let mean = 1e9 + residual / n as f64;
                 for (op, expected) in [
                     (ReduceOp::Sum, total),
                     (ReduceOp::NanSum, total),
-                    (ReduceOp::Mean, total / n as f64),
-                    (ReduceOp::NanMean, total / n as f64),
+                    (ReduceOp::Mean, mean),
+                    (ReduceOp::NanMean, mean),
                 ] {
                     assert_eq!(
                         reduce_to_scalar(op, &a).unwrap(),

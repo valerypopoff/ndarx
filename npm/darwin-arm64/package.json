@@ -1,6 +1,6 @@
 {
   "name": "ndarx-darwin-arm64",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-beta.1",
   "os": [
     "darwin"
   ],
@@ -17,7 +17,7 @@
   "description": "ndarx native binding for macOS arm64 (Apple Silicon)",
   "license": "MIT",
   "engines": {
-    "node": ">=22 <23 || >=24 <25"
+    "node": ">=22 <23 || >=24 <25 || >=26 <27"
   },
   "repository": {
     "type": "git",

@@ -31,7 +31,24 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   /^(PATH|SYSTEMROOT|TEMP|TMP|COMSPEC|PATHEXT|USERPROFILE|LOCALAPPDATA|APPDATA)$/i.test(key)));
 const filesFor = (archives, role) => Object.keys(archives).filter(f => role === 'native' || !f.startsWith(native));
 
-function freeze(role, archives, seed, planPath) {
+async function freeze(role, archives, seed, planPath, betaManifest) {
+  assert.ok(profile.roles.includes(role));
+  if (betaManifest) {
+    const { loadReleaseArchives } = await import('../../../scripts/release-archives.mjs');
+    const { beta } = await import('../../../scripts/beta-lifecycle.mjs');
+    const bundle = await loadReleaseArchives(archives, { root });
+    assert.equal(bundle.manifestSha256, betaManifest);
+    assert.equal(bundle.rootPackage.version, beta);
+    assert.equal(process.platform, 'win32');
+    assert.equal(process.arch, 'x64');
+    const pair = [bundle.manifest.root, bundle.manifest.platforms.find(p => p.name === native)];
+    const verified = { revision: bundle.rootBuildIdentity.sourceRevision, manifest: betaManifest,
+      archives: Object.fromEntries(pair.map(p => [p.file, p.sha256])) };
+    const data = localPacket(role, archives, seed, verified);
+    data.private.betaManifest = betaManifest;
+    data.private.profile = { ...profile, model: 'inherited', reasoning: 'inherited' };
+    return data;
+  }
   if (planPath) {
     const plan = json(planPath);
     assert.equal(plan.schema, 'ndarx-a5-v1');
@@ -46,7 +63,10 @@ function freeze(role, archives, seed, planPath) {
       node: process.version, executable: process.execPath, nodeSha256: sha256File(process.execPath),
       npmSha256: sha256File(resolveNpmCli()) } };
   }
-  const verified = verifyArchives(archives);
+  return localPacket(role, archives, seed, verifyArchives(archives));
+}
+
+function localPacket(role, archives, seed, verified) {
   const files = filesFor(verified.archives, role);
   const allowed = Object.fromEntries(files.map(f => ['../archives/' + f, verified.archives[f]]));
   const guide = read(join(root, 'docs/getting-started.md'));
@@ -181,7 +201,7 @@ async function main([mode, destination, arg, source, ...extra]) {
   assert.ok(destination && !extra.length);
   const dir = resolve(destination);
   const file = name => join(dir, name);
-  if (mode === 'prepare' || mode === 'prepare-a5') {
+  if (mode === 'prepare' || mode === 'prepare-a5' || mode === 'prepare-beta') {
     if (mode === 'prepare-a5') {
       const { checkCandidateSource, loadCandidate } = await import('../../../scripts/application-promotion.mjs');
       const plan = json(source);
@@ -190,9 +210,11 @@ async function main([mode, destination, arg, source, ...extra]) {
     }
     const rel = relative(realpathSync(root), realpathSync(dirname(dir)));
     assert.ok(isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep), 'prepare outside checkout');
+    if (mode === 'prepare-beta') assert.match(source, /^[0-9a-f]{64}$/);
     const data = mode === 'prepare-a5'
-      ? freeze(arg, realpathSync('candidate-evidence/release-packages'), null, realpathSync(source))
-      : freeze(arg, realpathSync(source), randomBytes(4).readUInt32LE());
+      ? await freeze(arg, realpathSync('candidate-evidence/release-packages'), null, realpathSync(source))
+      : await freeze(arg, realpathSync(mode === 'prepare-beta' ? 'release-packages' : source),
+        randomBytes(4).readUInt32LE(), undefined, mode === 'prepare-beta' ? source : undefined);
     mkdirSync(dir);
     save(file('private.json'), data.private);
     save(file('public.txt'), data.packet);
@@ -201,7 +223,7 @@ async function main([mode, destination, arg, source, ...extra]) {
   }
   const frozen = json(file('private.json'));
   const { role, archives, seed, verified } = frozen;
-  const current = freeze(role, archives, seed, frozen.planPath);
+  const current = await freeze(role, archives, seed, frozen.planPath, frozen.betaManifest);
   assert.deepEqual(frozen, current.private, 'changed inputs');
   assert.equal(read(file('public.txt')), current.packet);
   const session = file('session.json');

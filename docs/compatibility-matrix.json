@@ -1,12 +1,12 @@
 {
-  "generated": "2026-12-15T21:34:47.541Z",
-  "totalTracked": 467,
-  "implemented": 438,
+  "generated": "2026-12-21T17:36:06.503Z",
+  "totalTracked": 468,
+  "implemented": 439,
   "partial": 6,
   "unsupported": 23,
   "unsupportedOnly": 3,
   "intentionallyOmitted": 20,
-  "totalTests": 2034,
+  "totalTests": 2263,
   "benchmarkEnv": "win32 x64, Node v18.20.8, Python bin python, ndarx 0.0.1 native release build, Vitest bench v2.1.9, profile=local, trimmed-mean across up to 5 Latin-square rounds (5 timed samples per metric per round; micro/1K-style metrics use per-sample median across 5 timed sub-runs), local profile downshifts heavy metrics (>=1,000,000 elements cap reps<=2, max samples=2, adaptive resampling off for heavy metrics), per-harness subprocess isolation for all harnesses (--max-old-space-size=4096), stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1, GC cadence off in isolated mode, min timed window 50ms, adaptive per-metric resampling to RSD <= 6.0% up to 9 samples within 400ms extra budget), adaptive stop on (min rounds 3, p90 RSD <= 6.0%, streak 2).",
   "benchmarkApiSurface": "experimental",
   "benchmarkTally": {
@@ -3333,6 +3333,15 @@
       "notes": ""
     },
     {
+      "numpy": "np.diff",
+      "ndarx": "diff(a, { n?, axis? })",
+      "category": "Reductions",
+      "status": "implemented",
+      "intentionalOmission": false,
+      "similarity": "",
+      "notes": "Successive floating differences without prepend or append."
+    },
+    {
       "numpy": "np.cumsum",
       "ndarx": "cumsum(a)",
       "category": "Reductions",
@@ -4144,12 +4153,12 @@
     },
     {
       "numpy": "np.linalg.vector_norm",
-      "ndarx": "linalg.vector_norm(x, ord?)",
+      "ndarx": "norm(x, options?)",
       "category": "Linear Algebra",
       "status": "implemented",
       "intentionalOmission": false,
       "similarity": "",
-      "notes": ""
+      "notes": "Supported root covers Euclidean length over one axis or all values. Experimental linalg.vector_norm also accepts ord."
     },
     {
       "numpy": "np.linalg.svdvals",

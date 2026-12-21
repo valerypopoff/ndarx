@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -228,22 +228,27 @@ test('approved blob is exact bounded canonical data, with no missing digest or e
   assert.throws(()=>assertUnexpired(at(1),Date.parse(at(1))));
 });
 
-test('direct publication and bootstrap resume stop before registry or archive access without A5', () => {
-  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-  const bootstrap = version === '0.1.0-alpha.1';
-  for (const session of bootstrap ? ['start','resume'] : ['']) {
-    // No real credentials, archives or npm CLI in this negative case.
-    const env = {
-      NDARX_RELEASE_TAG: 'v' + version, NDARX_RELEASE_CONFIRMED: '1',
-      NDARX_PUBLISH_AUTH_MODE: bootstrap ? 'bootstrap' : 'oidc', NDARX_PROVENANCE_MODE: 'private',
-      NODE_AUTH_TOKEN: bootstrap ? 'unusable-test-placeholder' : '', NDARX_BOOTSTRAP_SESSION: session,
-    };
-    const result = spawnSync(process.execPath, ['scripts/publish-release.mjs', 'nonexistent-test-archives'],
-      { env, encoding: 'utf8', timeout: 10000, windowsHide: true });
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, bootstrap ? /protected maintainer handoff/ : /approved A5 Git blob/);
-  }
-});
+for (const version of ['0.1.0-alpha.1','0.1.0-alpha.2','0.1.0-beta.1']) {
+  test('direct publication stops before registry or archive access for ' + version, t => {
+    const cwd = mkdtempSync(join(tmpdir(), 'ndarx-denied-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ version }));
+    const bootstrap = version === '0.1.0-alpha.1';
+    for (const session of bootstrap ? ['start','resume'] : ['']) {
+      // No real credentials, archives or npm CLI in this negative case.
+      const env = {
+        NDARX_RELEASE_TAG: 'v' + version, NDARX_RELEASE_CONFIRMED: '1',
+        NDARX_PUBLISH_AUTH_MODE: bootstrap ? 'bootstrap' : 'oidc', NDARX_PROVENANCE_MODE: 'private',
+        NODE_AUTH_TOKEN: bootstrap ? 'unusable-test-placeholder' : '', NDARX_BOOTSTRAP_SESSION: session,
+      };
+      const result = spawnSync(process.execPath, [resolve('scripts/publish-release.mjs'), 'nonexistent-test-archives'],
+        { cwd, env, encoding: 'utf8', timeout: 10000, windowsHide: true });
+      assert.equal(result.status, 1);
+      if (version === '0.1.0-beta.1') assert.match(result.stderr, /Refusing publication of 0\.1\.0-beta\.1/);
+      else assert.match(result.stderr, bootstrap ? /protected maintainer handoff/ : /approved A5 Git blob/);
+    }
+  });
+}
 
 test('replay the exact reviewed bytes from a real Git object without a checked-out evidence file', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'ndarx-approval-'));

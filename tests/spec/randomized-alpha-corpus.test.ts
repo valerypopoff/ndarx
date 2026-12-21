@@ -39,7 +39,7 @@ function errorsFor(
 }
 
 describe('randomized alpha corpus contract', () => {
-  it('accepts the checked-in 336-case corpus', () => {
+  it('accepts the checked-in 450-case corpus', () => {
     const report = validator.validateRandomizedAlphaContractData(
       loadJson(MANIFEST_PATH),
       loadJson(CORPUS_PATH),
@@ -50,7 +50,7 @@ describe('randomized alpha corpus contract', () => {
     );
     expect(report.errors).toEqual([]);
     expect(report.familyCount).toBe(8);
-    expect(report.caseCount).toBe(336);
+    expect(report.caseCount).toBe(450);
   });
 
   it('rejects a parity API omitted from the randomized family map', () => {

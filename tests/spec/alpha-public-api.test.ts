@@ -717,7 +717,7 @@ describe('supported alpha package root', () => {
     const failures: Array<{ call: () => unknown; code: ndarx.NdarxErrorCode }> = [
       { call: () => (ndarx.sum as unknown as (...args: unknown[]) => unknown)(matrix, { axis: 0, keepdims: null }), code: 'NDARX_E_TYPE' },
       { call: () => (ndarx.mean as unknown as (...args: unknown[]) => unknown)(matrix, { axis: 0, keepdims: 'true' }), code: 'NDARX_E_TYPE' },
-      { call: () => (ndarx.argmin as unknown as (...args: unknown[]) => unknown)(matrix, { axis: 0 }), code: 'NDARX_E_TYPE' },
+      { call: () => (ndarx.argmin as unknown as (...args: unknown[]) => unknown)(matrix, 0), code: 'NDARX_E_TYPE' },
       { call: () => (ndarx.arange as unknown as (...args: unknown[]) => unknown)(0, 3, 0.5, 'int32'), code: 'NDARX_E_VALUE' },
       { call: () => (ndarx.arange as unknown as (...args: unknown[]) => unknown)(-2, 2, 1, 'uint32'), code: 'NDARX_E_VALUE' },
       { call: () => (ndarx.full as unknown as (...args: unknown[]) => unknown)([1], '1'), code: 'NDARX_E_TYPE' },

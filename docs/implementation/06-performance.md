@@ -4,8 +4,12 @@ Read [the common guide](README.md). These cards accompany P0/P1 and later produc
 packets. They do not require hosted A4 and cannot produce protected A4 evidence.
 Do not run timing alongside builds/tests/installs or alter user services.
 
-Prepare the environment and cases alongside correctness work. Run one
-bounded campaign on the qualified inputs from [P4.1](04-preview-and-release.md#p41-assemble-the-local-windows-preview).
+Prepare the environment and cases alongside correctness work. Use the
+[current queue](../../plan.md#establish-where-ndarx-earns-a-place-in-node)
+to select a qualified package pair. The [A3 pair](../alpha-candidate-evidence.md#a3-successor-c1c239d)
+supersedes the Windows preview for new local comparisons. Record the runner
+revision separately, especially when using the development harness against
+packages built before that harness existed.
 Do not time outputs that failed correctness or ordinary memory. A prior build
 that returns incorrect results cannot be the speed baseline for that task.
 Use an absolute result or a valid peer where available.
@@ -15,16 +19,16 @@ Keep three questions separate.
 - Use the current eight-case runner for operation throughput. It does not
   measure variance, normalization or end-to-end worker behavior.
 - Use `workflow-cases.mjs` and `workflow-adapters.mjs` for matched Float64
-  diagnostics. Both explicitly reject other dtypes. First challenge
+  diagnostics with numpy-ts and plain TypedArrays. First challenge
   `preprocessOracle` with the large-offset cases from [the repair](07-numerical-correctness.md).
   Do not allow two naive reductions to validate each other.
 - Use the installed CSV and batch applications themselves for Float32 versus
   Float64 comparisons. Capture the cost of each copy, dtype conversion, actual
   payload/transfer bytes, output mode, worker lifecycle, peak RSS and warm
-  growth. Keep oracle time separate. A new Float32 peer comparison requires
-  typed fixtures, adapters, hashing, output validation and tests in the
-  existing runner. Record unsupported comparisons without delaying a
-  no-speed-claim preview.
+  growth. Keep oracle time separate. The development runner at `890b4d6`
+  adds [seven explicit Float32 cases](../benchmarking.md#float32-and-retained-native-packages)
+  for ndarx and Pyodide. Its numpy-ts and plain TypedArray adapters remain
+  Float64-only. Record unmatched comparisons as unavailable.
 
 ## M0 Prepare exact installed inputs and identify the runner
 
@@ -57,7 +61,7 @@ Choose the correct existing runner:
 | --- | --- |
 | Current eight-case NumPy scorecard | `comparison-report.mjs --manifest benchmarks/comparison-cases-current.json`; NumPy2.5.3 profile; local installed root supported |
 | Historical selected operation runner | `npm run bench:local`; hardwired historical manifest/NumPy2.2.6; no `--manifest` option |
-| Peer/application diagnostics | `workflow-diagnostics.mjs`; existing package mode requires root **and** retained provenance; local installed mode is M1 below |
+| Peer/application diagnostics | `workflow-diagnostics.mjs` supports `--local-package-root` for local diagnostics. Retained mode requires the package root and release provenance. |
 | Offline operation A/B comparison | `compare-local-reports.mjs`; accepts operation report schema, not workflow JSON |
 
 Keep correctness NumPy2.2.6, historical comparison2.2.6 and current comparison2.5.3
@@ -104,7 +108,29 @@ needed to establish this plumbing; correctness is required before M2.
 
 ## M2 Run one bounded current measurement campaign
 
+**December 16 development install.** The [operation control](../benchmarking.md#timing-control-on-16-december)
+failed the range screen. The [December 18 retry](../benchmarking.md#operation-timing-retry-on-18-december)
+also failed. Preserve both pairs and stop timing for this campaign.
+The [untimed memory cases](../benchmarking.md#installed-preprocessing-memory)
+include the current conditioning step. Once timing is eligible, prefix
+the three workflow IDs below with `conditioned-` for the current recipe.
+Keep the two round trips, join and historical workflow results separate.
+
 **P4.1 A/A inconclusive.** The repaired candidate’s diagnostic pair exceeded the 10% range limit on ndarx Add100K and the 5% deviation limit on Float64Array Add1M. Both reports are retained. Timing stopped. Use the procedure below for a new campaign only after conditions change.
+
+The [December peer review](../node-readiness-2026-12-14.md#what-the-raw-rounds-show)
+also found that all 13 development comparisons exceeded the range limit.
+Start the next campaign with a documented change in host conditions and
+the same-artifact control below. Keep protected observations and release
+validation separate from these local decisions.
+
+**December 14 installed preflight passed.** The [untimed checks](../node-readiness-2026-12-14.md#installed-comparison-preflight)
+used the A3 consumer at `c1c239d`. Run operation commands from that checkout.
+For the six-case workflow command below use the development harness at
+`9b9f9d0` or a reviewed successor. The frozen harness lacks the round-trip
+cases. Always pass the same absolute installed package path. Four load
+checks prevented starting the control. No timing attempt was used.
+Resume on a quiet host after recording the change in conditions.
 
 First run untimed current-profile preflight; it cannot also take `--output`:
 
@@ -143,10 +169,18 @@ Schedule and stop rules:
 4. Never combine differing Node/backend/thread/dtype/input/output cases into one
    ratio. Check known large Add/sum/concatenate/matmul controls as well as the target.
 
-Local workflow command (M1 implemented):
+After the same-artifact control passes, start the local workflow comparison
+with these matched Float64 cases. Keep the transfer and join cases alongside
+the complete workflows so that a copy cost can be distinguished from a
+calculation cost. Use a fresh destination outside the checkout.
 
 ```powershell
-npm run bench:workflow -- --local-package-root $PackageA --case add-100k --case concatenate-2x100k --case preprocess-inline-100k --processes 3 --rounds 6 --warmups 1 --target-ms 75 --output <fresh-workflow-a.json>
+npm run bench:workflow -- --local-package-root $PackageA `
+  --implementation ndarx-stable --implementation numpy-ts --implementation typedarray `
+  --case roundtrip-100k --case roundtrip-1m --case concatenate-2x100k `
+  --case preprocess-inline-100k --case batch-full-inline-1k --case batch-summary-inline-1k `
+  --processes 3 --rounds 6 --warmups 3 --target-ms 75 `
+  --output "$env:TEMP/ndarx-workflow-$([guid]::NewGuid()).json"
 ```
 
 Existing workflow flags use plural `--warmups`, minimum three `--processes`,
@@ -162,6 +196,9 @@ only its first row. It is not a full-output benchmark. P3a added separately name
 and `workflow-adapters.mjs`, with complete independent oracles. Their plumbing
 is implemented, but they have no accepted timed verdict. Include ingress, compute,
 export and transfer consistently across ndarx/numpy-ts/TypedArray peers.
+Measure the installed persistent client separately. A fresh worker per
+call pays startup costs on every request. Neither that case nor the inline
+case measures steady-state service latency.
 
 ## M3 Interpret, decide and preserve the result
 
@@ -185,12 +222,17 @@ and the corresponding peer observations; require <=10% for the claim, even if
 the comparator exits0. Apply the 5% MAD limit too. A green pair report does not
 overrule noisy retained observations.
 
-For workflow reports, inspect their existing correctness/raw timings/summaries
-under the same stability rules; do not invent a comparator command. If a small
-offline summary helper is needed, extend the owning report tool and test schema
-rejection rather than adding another performance framework.
-`warmSummary` pools rounds across processes; it alone cannot prove both levels
-of stability. Group `cases[].results[].rounds` by `processPid`, calculate each
+For workflow reports, inspect correctness, raw timings and
+[`warmStability`](../benchmarking.md#peer-and-application-workflow-diagnostic)
+for every measured implementation. The development collector validates
+process and round counts, launch indices, PIDs and positive finite latencies.
+`warmSummary` pools rounds across processes. For older reports check the
+expected process and round counts against the original command. Match
+`cases[].results[].rounds` to `processes` by unique `processPid` and copy
+the corresponding `processIndex` onto each round in memory. Reject ambiguous
+PIDs. Pass that row and `{ processes, rounds }` to `summarizeWarmStability`
+in `benchmarks/workflow-diagnostics.mjs` without rewriting raw evidence.
+To check the calculation independently, calculate each
 process's median/MAD/range from `millisecondsPerCall`, then calculate the same
 statistics over process medians. Require each group and the cross-process set to
 meet the limits. Keep cold observations separate and missing/malformed samples

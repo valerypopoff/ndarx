@@ -184,6 +184,7 @@ console.log('Packed ndarx Wasm ESM named-import smoke passed.');
   });
   console.log('Packed ndarx Wasm package-root memory smoke passed.');
 
+  copyConsumerExamples(root, consumerDirectory);
   // The worker recipe has a relative side-effect-free contract module. Copy
   // it before executing entry points so this is an installed-consumer check,
   // not an accidental checkout-relative import.
@@ -200,7 +201,6 @@ console.log('Packed ndarx Wasm ESM named-import smoke passed.');
     });
   }
   console.log('All retained-package Wasm examples passed.');
-  copyConsumerExamples(root, consumerDirectory);
   runConsumerSuites(consumerDirectory, forcedFallbackEnvironment);
 
   const typeSmokePath = join(consumerDirectory, 'types-smoke.mts');

@@ -1,6 +1,6 @@
 [package]
 name = "ndarx-core"
-version = "0.1.0-alpha.1"
+version = "0.1.0-beta.1"
 edition = "2021"
 description = "Core ndarray engine for ndarx"
 license = "MIT"

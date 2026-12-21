@@ -136,7 +136,7 @@ describe('temporary registry selector matrix', () => {
 
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
-    expect(job).toContain('node: [22, 24]');
+    expect(job).toContain('node: [22, 24, 26]');
     expect(job).toContain('timeout-minutes: 30');
     expect(job).toContain('npm install --global npm@11.15.0');
   });

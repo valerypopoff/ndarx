@@ -4,9 +4,9 @@ export const SOAK_ROWS = Object.freeze(Array.from({ length: 100 }, (_, i) =>
   (i + 1) % 10 === 0 ? 1_000_000 : [1024, 250_000, 1_000_000][i % 3]));
 
 export const NATIVE_MEMORY_FIELDS = Object.freeze([
-  'liveWrappers', 'liveBackings', 'liveBytes', 'wrapperRegistrations',
+  'liveWrappers', 'liveBackings', 'liveBytes', 'pooledBytes', 'wrapperRegistrations',
   'wrapperReleases', 'backingRegistrations', 'backingReleases',
-  'bytesRegistered', 'bytesReleased', 'finalizedWrappers',
+  'bytesRegistered', 'bytesReleased', 'finalizedWrappers', 'finalizerNanos',
 ]);
 
 export function readNativeMemorySnapshot(raw) {

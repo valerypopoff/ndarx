@@ -1,6 +1,6 @@
 # Competitive product implementation plan
 
-Release strategy reconciled 2026-12-13. The competitor review below remains dated
+Release strategy reconciled 2026-12-14. The competitor review below remains dated
 2026-10-23. [plan.md](../plan.md) is the sole execution queue. This document
 supplies its implementation detail.
 [The historical plan](../plan-history.md), [preview experiments](developer-preview.md)
@@ -24,7 +24,12 @@ and [Float32](developer-preview.md#p52-float32-numerical-pipeline) receipts.
 Their test counts and memory observations describe their original artifacts.
 The [December repair](developer-preview.md#numerical-repair-2026-12-12)
 passed on the [frozen Windows preview](developer-preview.md#windows-qualification-6f8c108).
-The next work is [installed application acceptance](implementation/08-application-acceptance.md).
+Installed applications and blind integrations passed local rehearsal.
+The [December goal review](node-readiness-2026-12-14.md) covers the clean
+successor, the separate development measurements and the remaining gaps.
+Use the [current queue](../plan.md#execution-queue) for hosted qualification
+and the separate installed comparison. Reserve application acceptance for
+the finalized hosted bundle.
 
 ## 1. Product judgment
 
@@ -56,7 +61,7 @@ browser/GPU support and namespace coverage are not efficient near-term goals.
 | Six native CSV runs and six ordinary worker soaks pass | `target/native-memory-ownership-20261015/final-evidence-audit.json`; installed CSV sampled RSS 694.7–771.4 MiB, soak warm growth below 4.3 MiB. Historical execution, inspected now rather than rerun |
 | Latest full JS validation recorded as 4,051 native and 3,953 Wasm tests plus 98 expected Wasm skips per Node major | [ordinary confirmation](developer-preview.md#native-owner-lifetime-diagnosis); these totals include non-root tests and do not prove breadth or speed |
 | Native lifetime diagnosis is complete; axis borrowing is not | `src/external_memory.rs`, `src/lib.rs`, `crates/core/src/reduce.rs`; original 185.2 MiB growth failure still controls reopening |
-| Wasm ordinary lifetime is unresolved | `crates/wasm/src/lib.rs`, generated wasm-bindgen finalizers, preview raw/facade controls; final collection and retained linear-memory capacity must be distinguished |
+| Wasm dense Float64 lifetime passed locally | [Original installed workloads](testing.md#installed-wasm-lifetime) passed on both Node majors. Keep general preview limits in place. |
 | Full-sized export scratch remains | `src/lib.rs::to_f64_typed_array` calls `inner.to_f64_vec()` before allocating/copying into a JS-owned ArrayBuffer; Wasm export also materializes a vector |
 | Formulas need avoidable workarounds | `js/stable-api.ts` shape/layout guards; consumer `standardized.T.copy()` before matmul |
 | Pool documentation understated the bound | `pool.rs`: 32 MiB surplus within 79.96875 MiB total retained capacity per thread-local pool/arena, excluding live arrays and other pools |
@@ -99,8 +104,9 @@ separates the root compatibility test from the application accuracy test.
 
 [View materialization, both dependency graphs and CI coverage](developer-preview.md#views-and-dependency-repair-2026-12-13)
 have local evidence. Preserve [local fallback limits](runtime-support.md#node-targeted-wasm)
-when merging shared tests, contracts and workflow changes. Do not hold the front of the queue for a full package
-matrix, an idle benchmark host or a public registry decision.
+when merging shared tests, contracts and workflow changes. The full package
+matrix controls publication. A quiet host controls timing. Work on either
+can continue while the other is blocked.
 
 P4.1 and local P4.2–4.4 rehearsals passed. The [P4.5 promotion checks](application-evidence.md)
 passed local tests. Hosted application acceptance remains open.
@@ -108,9 +114,9 @@ P3b blocks any claim including
 ordinary large repeated Wasm work. P6 retains full platform qualification,
 protected promotion and monitored registry checks.
 
-The old estimates covered mostly completed implementations. Re-estimate the
-open work after the accuracy and dependency decisions, separating engineering
-time from approvals, hosted jobs and observation windows.
+Use the [campaign estimate](qualification-campaign.md#runner-inventory-and-budget)
+for the hosted work. Track approvals, engineering time and monitored days
+separately.
 
 ## P0 Establish one reproducible control
 
@@ -425,11 +431,9 @@ uploading or publishing needs the applicable separate authorization.
 A local preview does not complete A3/A4/A5. Keep the functioning native product
 available while Wasm or cross-platform work remains open.
 
-Wasm ordinary memory remains on hold. A scoped Windows-native preview can
-advance only with a clear, enforced backend/workload boundary. Restoring the
-general fallback promise requires accepted ordinary-memory evidence. A
-coordinated product-contract and loader-policy revision can narrow the preview
-while the underlying lifetime defect remains open. The full alpha and
+The [dense Float64 repair](testing.md#installed-wasm-lifetime) covers the
+original local stress schedules. Keep the enforced preview boundary until
+the broader fallback matrix and package checks pass. The full alpha and
 production matrix stays a later, separately scoped delivery stage.
 
 ### P4.2 Public distribution decision
@@ -511,7 +515,8 @@ tolerance is the existing `rtol=1e-5`, `atol=1e-6`, with exact dtype/shape and
 NaN/Inf/signed-zero-specific assertions; do not widen it after a failing kernel.
 Cancellation and overflow intentionally distinguish Float32 from wider arithmetic.
 
-Float32 comparisons, joining, dot, in-place operations, Buffer ingress/export,
+The later [Float32 masking work](benchmarking.md#float32-depth-filtering)
+adds comparisons and selection. Float32 joining, dot, in-place operations, Buffer ingress/export,
 new casts and range factories are not implicitly promoted. P5.3 added explicit
 Float32 modes to both installed applications with intermediate dtype checks
 and independent validation. Float64 defaults and ordinary limits remain.

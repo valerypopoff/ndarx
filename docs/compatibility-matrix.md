@@ -1,6 +1,6 @@
 # Broad NumPy API Inventory & Performance Matrix
 
-> **Auto-generated** by `scripts/generate-compat-matrix.mjs` on 2026-12-15.
+> **Auto-generated** by `scripts/generate-compat-matrix.mjs` on 2026-12-21.
 > Do not edit manually — re-run the script to update.
 > Recommended status/docs command: `node scripts/generate-compat-matrix.mjs --inventory-only --quiet`
 >
@@ -12,13 +12,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Analogue exists | 438 | 93.8% |
+| ✅ Analogue exists | 439 | 93.8% |
 | ⚠️ Supported subset or intentional analogue | 6 | 1.3% |
 | ❌ Unsupported (not intentionally omitted) | 3 | 0.6% |
 | 🚫 Intentionally omitted / out of scope | 20 | 4.3% |
-| **Total tracked** | **467** | |
+| **Total tracked** | **468** | |
 
-**Repository test inventory:** 2034 static test definitions across 79 test files (runtime count is higher due to parameterized tests). This global count is not per-API compatibility evidence.
+**Repository test inventory:** 2263 static test definitions across 121 test files (runtime count is higher due to parameterized tests). This global count is not per-API compatibility evidence.
 
 **NumPy reference baseline:** evidence-backed Tier-1 records use the checked-in NumPy 2.2.6 fixtures. Entries in this broad inventory may have no NumPy fixture evidence.
 
@@ -439,6 +439,7 @@ No explicitly operation-aligned cross-library cells were available in this snaps
 | `np.nanmax` | `nanmax` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.var` | `variance(a, { ddof?, axis? })` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.std` | `std(a)` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.diff` | `diff(a, { n?, axis? })` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | Successive floating differences without prepend or append. |
 | `np.cumsum` | `cumsum(a)` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.cumprod` | `cumprod(a)` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.count_nonzero` | `countNonzero / countNonzeroWithAxis` | ✅ analogue exists | A related ndarx export exists; behavioral equivalence is not established by this inventory. | Full + axis/keepdims via countNonzeroWithAxis. |
@@ -662,7 +663,7 @@ No explicitly operation-aligned cross-library cells were available in this snaps
 | `np.linalg.tensorinv` | `linalg.tensorinv(a, ind?)` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.linalg.tensorsolve` | `linalg.tensorsolve(a, b, axes?)` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.linalg.matrix_norm` | `linalg.matrix_norm(x, ord?)` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.linalg.vector_norm` | `linalg.vector_norm(x, ord?)` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.linalg.vector_norm` | `norm(x, options?)` | ✅ analogue exists | A related ndarx export exists; behavioral equivalence is not established by this inventory. | Supported root covers Euclidean length over one axis or all values. Experimental linalg.vector_norm also accepts ord. |
 | `np.linalg.svdvals` | `linalg.svdvals(a)` | ✅ analogue exists | High: naming and primary parameters closely mirror NumPy. | — |
 
 ### Linear Algebra — Performance

@@ -1,23 +1,17 @@
 # Windows-first developer-preview packet
 
-This is the local product-feedback evidence record, not the current work queue
-or a substitute for the [validated alpha candidate](alpha-release-checklist.md).
-[plan.md](../plan.md) and the [competitive product plan](competitive-improvement-plan.md)
-own execution order. Dated next-packet instructions below retain
-their experimental context; they do not block independent native product work.
-The [solo application protocol](implementation/08-application-acceptance.md)
-supersedes older tester requirements. Outside reports are optional. Local
-exercises provide no evidence of adoption, hosted acceptance, publication,
-cross-platform support or speed.
+This record covers local preview artifacts. Follow [plan.md](../plan.md)
+for current work, the [application protocol](implementation/08-application-acceptance.md)
+for acceptance and [release progress](development.md#release-progress)
+for hosted qualification. Historical proposals and tester requirements
+below apply to their original experiments.
 
-**Current disposition, 2026-12-13.** The [numerical repair](#numerical-repair-2026-12-12)
-passed focused kernel, application, installed and ordinary native checks.
-Keep the [pre-repair evidence](#code-and-plan-review-2026-12-12) as the
-regression baseline. The [Float32 application controls](#float32-application-workloads-2026-12-12)
-also passed locally. The [view and dependency repair](#views-and-dependency-repair-2026-12-13)
-adds local coverage for materialization, toolchain migration and safety triggers.
-[Integrated Windows qualification](#windows-qualification-6f8c108) passed for
-the local preview. Hosted runs and repeated large Wasm memory remain open.
+The [Windows preview](#windows-qualification-6f8c108) includes the
+[numerical repair](#numerical-repair-2026-12-12),
+[Float32 controls](#float32-application-workloads-2026-12-12) and
+[view and dependency repair](#views-and-dependency-repair-2026-12-13).
+Keep the [earlier failures](#code-and-plan-review-2026-12-12) as a
+regression baseline. Repeated large Wasm workloads remain unresolved.
 
 ## P4.5 promotion rehearsal
 
@@ -92,7 +86,9 @@ bind candidate-specific evidence to promotion. Repeat both tasks on A4.
 with four additional financial files from this checkout. The
 [matrix procedure](testing.md#installed-application-matrix) records these
 inputs separately. This leaves the original preview and kit intact.
-A successor must freeze and requalify all 18 consumer files together.
+A successor must freeze and requalify the complete consumer set together.
+The [development checkout](development.md#installed-application-coverage) adds
+a shared helper, array applications and their reference tests to those 18 files.
 
 First ran the 16 T/B rows, including rejection of missing rows, mixed
 identities, wrong tiers and changed results. The initial Node 24 root-only
@@ -1435,6 +1431,31 @@ new causal evidence.
 
 ## P3b Wasm ownership disposition
 
+**18 December 2026, local repair validated for dense Float64.** A fresh installed Node 24
+million-row trace stopped during batch five with 31 outstanding wrappers,
+917 MiB of linear memory and 6 MiB of used JS heap. The large owners are
+the input, row transforms and explicit transpose copy. The first host
+snapshot prototype passed memory checks but slowed repeated reductions.
+The [revised adapter](storage-invariants.md#large-wasm-float64-matrices)
+borrows a private Wasm input until a derived array needs an independent
+snapshot. Rust drops large temporaries before returning a Gram product.
+The predicted plateau below 1 GiB and less than 128 MiB warm growth
+held on the [original schedules](testing.md#installed-wasm-lifetime).
+Keep the preview limits in place. The packed Wasm smoke initially rejected
+nine native-only skips. With backend-specific assertions, the
+[installed suites](../plan.md#installed-package-checks-on-18-december)
+passed without skips on Windows, Linux and macOS.
+
+An immutable snapshot may outlive its caller. A pending transpose retains its
+parent and resolves through the same backend owner. Copies share immutable
+data only and resolve independently. Raw interop and other operations resolve
+the usual owner before exposing aliases. An escaping result keeps its snapshot
+or its backend handle, never a view of Wasm memory. No scope, scheduled
+cleanup or public release exists. Nested calls and asynchronous escapes obey
+normal reachability. On errors Rust drops private locals and the facade
+keeps an unresolved snapshot until construction succeeds. No generated
+destructor is called manually. Native and Float32 keep their existing paths.
+
 **2026-10-26: P3b.1 design review complete; DESIGN HOLD, not memory fixed.**
 The automatic lifetime contract remains unchanged. Source inspection checked
 `crates/wasm/src/lib.rs`, core shared storage/drop, `js/arena.ts`, and generated
@@ -1478,7 +1499,7 @@ Two approaches were considered, without claiming a new prototype ran:
    temporaries would not supply these proofs. No public disposal API or shared
    storage rewrite is authorized by this bounded narrow-repair card.
 
-**Disposition:** no falsifiable narrow implementation candidate is currently
+**October disposition (superseded for the dense Float64 checks above):** no falsifiable narrow implementation candidate was then
 established; P3b.2 remains unstarted/design-gated. Carry the ordinary Wasm hold
 into preview limitations and continue native P2/P3a work. Reopen only with a
 specific ownership invariant and a predicted original-gate outcome; a new manual
@@ -2315,10 +2336,12 @@ Direct CSV standardized error reached 0.14403. Reducing contiguous rows
 of a transpose copy fixed the batch alone. The unshifted CSV still missed
 941,419 checks with standardized errors up to 7.522e-6 near zero.
 
-Subtract each column's first observation in the worker's owned typed
-array, use a transpose copy for contiguous statistics, and standardize
-in the original orientation. Keep the CSV product transpose copy and use
-contiguous projected statistics in batch summary mode. The selected
+The December 12 formula subtracted each column's first observation in the
+worker's owned typed array, used a transpose copy for contiguous statistics
+and standardized in the original orientation. It kept the CSV product
+transpose copy and used contiguous projected statistics in batch summary mode.
+See the [December 16 update](development.md#preprocessing-at-extreme-scales)
+for the current centering step. The earlier
 formula passed before and after integration on both Node versions, native
 and forced scalar Wasm. The independent probes checked every standardized
 and projected value, all 32 summary entries and the full correlation matrix.

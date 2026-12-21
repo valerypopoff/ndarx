@@ -48,13 +48,13 @@ schema-2 candidate records bind retained alpha observations and accept only reco
 
 - [ ] All seven native platform archives and the root archive were built once by the protected workflow.
 - [ ] Archive identities, contents, links, checksums, declarations, native binaries, and Wasm pairs validate.
-- [ ] Node 22.x and 24.x retained-package tests pass where declared.
+- [ ] Node 22.x, 24.x and 26.x retained-package tests pass where declared.
 - [ ] Runtime support validation proves glibc 2.36/Debian 12, musl 1.2.6/Alpine 3.24, macOS 15, and Windows 11 24H2/Server 2025 boundaries without moving runner labels.
 - [ ] Every declared native target runs the compact supported workflow, not only array construction.
 - [ ] A root-only installation naturally selects the matching optional native package.
 - [ ] Omitting optional packages naturally reaches the packaged Wasm fallback.
 - [ ] CommonJS, ESM, TypeScript, diagnostics, the `ndarx/experimental` runtime/type entry point, and all four examples (preprocessing, interop, matrix and owned-worker preprocessing) pass from empty consumers.
-- [ ] On Node 22 and 24, the isolated Verdaccio rehearsal rejects anonymous mutation, permits anonymous root installs, selects exactly one native optional package for every declared `os`/`cpu`/`libc` tuple, and completes withdrawal plus synthetic forward-fix retargeting without moving the seeded `latest` tag.
+- [ ] On Node 22, 24 and 26, the isolated Verdaccio rehearsal rejects anonymous mutation, permits anonymous root installs, selects exactly one native optional package for every declared `os`/`cpu`/`libc` tuple, and completes withdrawal plus synthetic forward-fix retargeting without moving the seeded `latest` tag.
 
 ## A5 application and developer experience evidence
 
@@ -77,24 +77,28 @@ These are required checks on this candidate. Outside feedback is optional.
 ## Authority and publication
 
 - [ ] The [next-only and partial recovery checks](releasing.md#publishing-and-resuming-without-a-latest-tag) pass on the reviewed source.
+- [ ] Rehearse a protected [emergency withdrawal](npm-bootstrap.md#emergency-withdrawal) without public writes. Verify the forward-fix path separately.
+
+- [ ] Confirm the dispatch ref contains the reviewed A5 gates and the protected environment restricts deployment to reviewed refs.
 - [ ] All eight npm names are rechecked immediately before bootstrap.
-- [ ] The protected `npm-publication` environment has explicit reviewers.
-- [ ] Promotion dispatch names the exact candidate run ID, run attempt, tag, and manifest SHA-256; it validates the tuple before approval and never builds or packs replacement bytes.
+- [ ] Recheck the [first-alpha protections](releasing.md#first-alpha-publication-protection), including owner approval, disabled admin bypass, the exact tag-only policy and rules against moving or deleting the tag. Verify the manual gate without credentials.
+- [ ] Promotion dispatch names the exact candidate run ID, run attempt, tag, manifest SHA-256 and application SHA-256. It validates the tuple before approval and never builds or packs replacement bytes.
 - [ ] Before protected approval and again before publication, verify the [approved A5 blob and digest](application-evidence.md#review-seal-and-approve) and all required results against this candidate before its 30-day expiry. Schema 2 alone is insufficient.
 - [ ] `NDARX_PROVENANCE_MODE` truthfully reflects repository visibility.
 - [ ] The [assisted procedure](assisted-bootstrap.md) binds a fresh challenge and protected approval to this run. Verify all detached signatures before interactive login and confirm each action.
 - [ ] A fresh bootstrap starts only while all eight names are absent; a resumed bootstrap uses the same version and retained manifest and verifies every existing integrity.
 - [ ] Platform packages publish first and root publishes last under dist-tag `next`.
 - [ ] The GitHub release is a prerelease, is not `latest`, and includes archives, manifest, notices, SBOM, and checksums.
-- [ ] Trusted publishing is configured and listed for all eight packages immediately after bootstrap.
+- [ ] Trusted publishing is configured and listed for all eight packages immediately after bootstrap. Record [validation and expiry](npm-bootstrap.md#time-sensitive-gates) per package. Recheck before each OIDC start or resume.
 - [ ] Confirm logout, clear assisted approval state, and verify no npm bootstrap credential exists in GitHub.
+- [ ] Before the second alpha, qualify OIDC dist-tag repair with a supported npm CLI and separately reviewed tag permissions for all eight packages.
 - [ ] `0.1.0-alpha.2` and every later publication reject token authentication and use OIDC only.
 
 ## Post-publication
 
 - [ ] All eight versions, integrity values, and expected dist-tags match the retained manifest.
-- [ ] Public credential-free root-only installs pass on Node 22 and 24 across every declared OS/architecture/libc class, with retained JSON diagnostics.
-- [ ] The public forced-Wasm install omits native optionals and passes CommonJS, ESM, strict declarations, signature audit, and diagnostics on both Node majors.
+- [ ] Public credential-free root-only installs pass on Node 22, 24 and 26 across every declared OS/architecture/libc class, with retained JSON diagnostics.
+- [ ] The public forced-Wasm install omits native optionals and passes CommonJS, ESM, strict declarations, signature audit, and diagnostics on all three Node majors.
 - [ ] Public-mode releases expose valid SLSA provenance and npm publish attestations for all eight packages; private mode records the truthful limitation.
 - [ ] `npm install ndarx@next` documentation is activated only after those checks pass.
 - [ ] Withdrawal, deprecation, dist-tag retarget, and forward-fix commands have named owners and were rehearsed without moving `latest`.

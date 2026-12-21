@@ -1,6 +1,9 @@
 # Alpha candidate evidence ledger
 
-This is the human-readable index for the active alpha delivery milestone. It is
+**16 December 2026.** Public alpha delivery is on hold. Preserve these
+results as historical evidence. Follow the [local product queue](../plan.md#execution-queue).
+
+This is the human-readable index for the alpha delivery milestone. It is
 not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
@@ -9,32 +12,1517 @@ owned by the release workflow described in [`releasing.md`](releasing.md).
 now requires automated application checks and blind integrations. Earlier
 references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
-does not supply a hosted candidate. No A5 run has been accepted.
+does not supply a hosted candidate. [Release #32](#a5-decision-for-release-32)
+has local A5 approval.
 
-## Native copy successor baseline
+See [release progress](development.md#release-progress) for candidate roles
+and pending gates. Paths under `target/` refer to retained local evidence.
 
-The previous clean A3 revision was `c1c239d27ad8425c88c7e17ff11ef127bc743119`.
-[Release #21](https://github.com/valerypopoff/ndarx/actions/runs/49313036898)
-failed the macOS ARM64 Node 24 debug rapid-copy control at 772.72 MiB.
-The [copy-on-write successor](native-memory-ownership.md#successor-review)
-needs its own A3 evidence. Historical A3 receipts and local review
-checks cannot qualify its packages.
+## A3 successor a023622
+
+**16 December 2026. Clean local A3 passed.** The five-file change on
+`codex/operator-browser` is commit `a02362287f1ae498d19beb2a8417b59c2f07fdd7`,
+tree `8277be287013e71a3cbadc9b9ae441a712ee3bed`, parent [#32](#a3-successor-e518d17).
+The isolated npm process now sets `npm_config_browser=false` for login and
+subsequent verification links on all platforms. The maintainer opens each
+link privately. npm keeps polling without invoking the Windows shell.
+The one-use challenge, per-package confirmations and logout rules are unchanged.
+
+The detached Windows checkout and clean Linux bundle clone matched the
+reviewed revision. See `target/operator-browser-a3/qualification.md`,
+`a3-index.json` and `release-tools.json`.
+
+- All 724 source files matched. All 100 indexed Windows commands and
+  20 release-tool commands passed. On each Windows Node major, 12 handoff
+  and four CLI tests passed. Dry runs preserved both local archive digests.
+- Linux passed native debug and optimized checks and the installed Wasm
+  preflight. All 96 native memory runs passed with peak RSS 468.66 MiB
+  and maximum growth 57.82 MiB. The separate 30 application controls
+  passed with peak RSS 804.15 MiB and maximum growth 61.21 MiB.
+- Verified 482 files in `private-local-a3-a023622.zip`, SHA-256
+  `2c9b2da0bdcbb2615b5588bfb42b5ec6107edd611af09d68e62d996ac46a8f30`.
+  This private archive is local evidence only. No branch push, hosted
+  rehearsal, blind evaluation or promotion was performed for this revision.
+
+The regression test detected the unwanted Enter prompt before the fix.
+The pinned npm CLI then passed against a loopback registry with simulated
+interactive streams on Windows Node 22.22.3 and 24.15.0. A separate comparison
+in `target/operator-login-check/` used both revisions' original environment
+builders, limited the CLI to the loopback port and blocked subprocess launches.
+All four runs completed delayed web login, identity lookup, a simulated
+web verification for a test dist-tag, and logout with no terminal input.
+The test server received the logout request and npm removed the test credentials.
+Only #32 printed the Enter prompt. See `results.jsonl` and `replay.mjs`.
+These tests used synthetic credentials. Real npm authentication and public
+registry acceptance remain unverified.
+
+**Dependency review.** Both operator locks use semver 7.8.6. Production
+had zero npm audit findings. The full development audit passed the
+[row 8 threshold](alpha-candidate-preparation.md#52-ordered-verification-matrix)
+with one moderate [semver advisory](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+The affected 7.7.4 copy belongs to Istanbul coverage through `make-dir`,
+which uses `gte` on the Node version and a literal. This call does not
+parse untrusted ranges. Accept for this local check and update the lock
+separately. The private comparison workspace also reports the advisory
+alongside its eight existing high or critical findings. Keep it isolated
+from release credentials and untrusted inputs. The previous evidence
+collector stopped on the changed count. See `disposition.txt` and the
+audit records under `target/operator-browser-a3/`.
+
+The protected tag `v0.1.0-alpha.1` still identifies #32. This change cannot
+use that tag or inherit #32's hosted and application evidence. A later version
+would also need a reviewed change to the first-publication policy, which
+currently reserves the assisted workflow for `alpha.1`. Do not mix revisions.
+
+## A6 on run 49798421414
+
+**16 December 2026. [Promotion #4](https://github.com/valerypopoff/ndarx/actions/runs/49798421414)
+passed protected signing and live inspection.** The authorized replacement
+used a new challenge for #32 attempt 1. All eight names were absent at
+dispatch. The preapproval job verified A5 at `12:38:24Z`, then the
+maintainer approved the deployment for the protected tag.
+
+- The [signing job](https://github.com/valerypopoff/ndarx/actions/runs/49798421414/job/153424108946)
+  issued the handoff at `12:39:33.565Z`, expiring at `12:59:33.565Z`.
+  Handoff SHA-256 `8f788b62495591b772b7e589d3222d61744570c6ead5ae733ab0380c4a2a6c1a`.
+  Artifact `17000205206` ZIP SHA-256
+  `2f247207d8c5ce098d7d798ce54eb27b3971c47275773832f7a28e745a70a059`.
+- The verifier matched the live job digest and protected commit, all
+  18 files, nine signatures and the original eight A4 archive hashes.
+  The signed owner, `start` session, challenge, manifest and A5 digests
+  matched. The operator verified all eight planned actions before login.
+  See `dispatch-4-inputs.json` and `inspect-49798421414.log` under
+  `target/a6-49750877257-1/`.
+- The operator consumed the challenge and exited with code 1 without a
+  receipt. The maintainer reported `ERR_INVALID_ARG_TYPE` in the Windows
+  browser launcher during login. Logout returned `ENEEDAUTH` and could
+  not confirm revocation. Check the npm account for a session from this
+  attempt and revoke it if present. No package confirmation was reached.
+  Three public checks after exit found all eight names absent, most recently
+  at `12:44:48Z`.
+  The waiting job was cancelled at `12:45:01Z`. All three assisted
+  settings were cleared and checked. See `monitor-49798421414.json`.
+  No public install matrix or prerelease ran. Reconcile npm access and
+  resolve the login issue before another authorized attempt.
+- Local diagnostics reproduced the [Windows launcher failure](#a6-on-run-49791045487).
+  In an isolated test process, `npm_config_browser=false` was recognized
+  by the custom CLI on Node 22.22.3 and 24.15.0. A separate mocked
+  npm-profile test displayed a synthetic link, polled 202 then 200 and
+  finished without a browser launch. See `reproduce-windows-opener.txt`
+  and `test-browser-disabled.txt` in the private run directory. These
+  checks did not exercise real authentication or publishing. The frozen
+  operator constructs its own environment. A source change to include
+  this setting requires a successor and fresh qualification.
+
+## A6 on run 49792785229
+
+**16 December 2026. [Promotion #3](https://github.com/valerypopoff/ndarx/actions/runs/49792785229)
+passed preapproval at `12:07:29Z`.** A fresh challenge and new dispatch
+used the same protected tag and approved #32 inputs. All eight names
+returned 404 before dispatch. GitHub recorded deployment `8599018855`
+as waiting while the protected job remained queued for about 30 minutes.
+The signed-in page had no review button and the pending deployments API
+returned no request. The maintainer authorized one replacement. The operator
+verified the stalled state, cancelled the run before signing and removed
+its three assisted variables. Keep `dispatch-3-inputs.json` separate.
+
+## A6 on run 49791045487
+
+**16 December 2026. [Promotion #2](https://github.com/valerypopoff/ndarx/actions/runs/49791045487)
+stopped before publication.** Preapproval, protected approval and signing
+passed for the exact #32 archives and A5 report. The live operator verified
+the [signing log](https://github.com/valerypopoff/ndarx/actions/runs/49791045487/job/153398691355)
+digest, all nine signatures and eight original package hashes before login.
+
+- Artifact `16995673724` contained 18 files. ZIP SHA-256
+  `698b7c8677a3bb23f05cd68a88244769afa90a4af042be046c863401d971c15b`.
+  Signed handoff SHA-256
+  `517ec546fc305d7ebd3e905ab9b935be57cd896e9dfeef2e606bf2335c171b14`.
+- An incorrect first confirmation left the challenge unclaimed. On
+  reopening, the operator claimed it, then npm failed to open the browser
+  on Windows. The terminal reported `login failed` before any package
+  confirmation. At `12:04:38Z` all eight names returned 404 and no
+  receipt existed. The operator cancelled the waiting job and cleared
+  its three assisted variables. The challenge cannot be reused.
+- The isolated Windows environment omits `ComSpec`. On Node 24.15.0,
+  pressing Enter in the locked npm browser prompt reproduced the undefined
+  `paths[1]` error in `@npmcli/promise-spawn` 10.0.2. With the prompt
+  left untouched, the same npm opener accepted mocked 202 then 200
+  responses and dismissed the prompt. This did not prevent the launcher
+  error on [promotion #4](#a6-on-run-49798421414). Keep login links and
+  codes out of logs. The synthetic test used no credentials.
+- Local evidence in `target/a6-49750877257-1/` includes
+  `dispatch-2-inputs.json`, `inspect-49791045487.log` and
+  `monitor-49791045487.json`.
+
+## A6 on run 49785505085
+
+**16 December 2026. [Promotion attempt 1](https://github.com/valerypopoff/ndarx/actions/runs/49785505085)
+failed during registry reconciliation after the signed handoff expired.**
+The operator dispatched from the protected
+[`v0.1.0-alpha.1` tag](https://github.com/valerypopoff/ndarx/tree/v0.1.0-alpha.1)
+at `e518d17a59c4d12cacbce0db7851f6a282c7cff0` using [#32 attempt 1](#a4-run-49750877257).
+The [validation job](https://github.com/valerypopoff/ndarx/actions/runs/49785505085/job/153379378856)
+replayed the exact [approved A5 digest](#a5-decision-for-release-32) at
+`2026-12-16T11:25:46Z`. Protected approval and npm publication are separate steps.
+
+- The maintainer confirmed the npm owner `valerypopoff`, verified email,
+  working 2FA, recovery access and private workstation. All eight full
+  registry documents returned 404 immediately before dispatch. The
+  assisted publisher selected `start` and the `next` channel.
+- On Node 24.15.0 the clean operator checkout passed 12 handoff tests
+  and three CLI tests. Both dependency audits returned zero findings.
+  Registry signatures verified for 54 handoff and 143 CLI packages.
+  Local logs and dispatch inputs are under `target/a6-49750877257-1/`.
+- Repository visibility was public. The only writer and required reviewer
+  was `valerypopoff`. The environment allowed only the exact tag, with
+  administrator bypass disabled. Ruleset 29612342 blocked tag updates and
+  deletion. Public provenance mode was set at repository and environment
+  scope so post-publication jobs outside the environment also enforce it.
+- The maintainer approved public disclosure of the exact sealed report,
+  including the session IDs, source and host details. The dedicated
+  [evidence commit](https://github.com/valerypopoff/ndarx/commit/cac5df4275b26b746198f1dbe148175feb71e196)
+  contains that file alone. GitHub readback matched the reviewed byte
+  count, blob ID and SHA-256. Original logs and private backups stay local.
+
+### Signed handoff and expiry
+
+The maintainer approved `npm-publication`. The [protected job](https://github.com/valerypopoff/ndarx/actions/runs/49785505085/job/153379523617)
+replayed A5 and issued the handoff at `2026-12-16T11:32:11.197Z`. Its
+20-minute authorization expired at `11:52:11.197Z`. The job failed at
+`11:52:24Z` while waiting for public packages. GitHub skipped the public
+installation matrix and prerelease. No npm login or write was initiated
+by the operator.
+
+- Artifact `16992844557` contained exactly 18 files. Its ZIP SHA-256 was
+  `199420eaec00f6986d2702effcfdb2123e210d9f3c3166d40239857ff469e8ad`.
+  The independently logged handoff SHA-256 was
+  `48cd39a5a598320ac3963d6b9d03d098e9f04079aba78e9fa342a11417a7b4b9`.
+- Historical verification checked the index signature and eight package
+  attestations against the frozen Sigstore policy, protected tag, workflow,
+  source and approval inputs. Each tarball matched the retained #32 bytes.
+  The unchanged release verifier rejected the expired approval.
+- From `11:53:59Z` to `11:54:02Z` all eight registry documents returned
+  404. The operator cleared the expired approval, bootstrap session and
+  npm owner variables after checking for a newer dispatch. Readback
+  confirmed cleanup and preservation of the protected tag, A5 blob and
+  public provenance mode. The local receipts are
+  `historical-signatures-49785505085-1.json` and
+  `reconciliation-49785505085-1.json` in the run directory above.
+- Stop here. A new authorized dispatch requires a fresh challenge and
+  protected approval. Recheck all names, retained bytes and expiry, and
+  arrange live monitoring before approval. Never rerun the expired job.
+
+## A5 on run 49750877257
+
+**16 December 2026. Automated and blind checks passed. [A5 approved and sealed locally](#a5-decision-for-release-32).**
+Both hosts verified the [#32 record](#a4-run-49750877257) and used one
+plan, SHA-256 `36690d97a0a1437b0dfafe854b28fe58e88fdc39ab4e47357f7b1906ccaeb3fe`.
+The five fresh installs replayed 100 run records under
+`target/a5-49750877257-1/`. The Windows and Debian replay summaries in
+`automated.log` and `automated-linux.log` matched exactly. See `evidence/`.
+
+| Platform | Runtime | Install | Consumer checks | Application cases | Native controls |
+| --- | --- | --- | ---: | ---: | ---: |
+| Windows 11 x64 build 26300 | Node 22.22.3 | Native | 10 | 5 | 14 |
+| Windows 11 x64 build 26300 | Node 22.22.3 | Root only, relaxed SIMD | 10 | 5 | 0 |
+| Windows 11 x64 build 26300 | Node 24.15.0 | Native | 10 | 0 | 16 |
+| Debian 12 x64 glibc 2.36 | Node 24.22.3 | Native | 10 | 5 | 0 |
+| Debian 12 x64 glibc 2.36 | Node 24.22.3 | Root only, relaxed SIMD | 10 | 5 | 0 |
+
+- Each of the four application installs passed 34,944 numerical comparisons.
+  Maximum sampled RSS was 805.79 MiB for the Node 24 Float64 batch. Maximum
+  warm growth was 42.07 MiB for the Node 22 reversed Float32 export. A5
+  limits are 1 GiB and 128 MiB. A4 retains its separate 768/128 MiB limits.
+- Preserved the [checkout setup failure](application-evidence.md#resume-after-verified-a4).
+  The corrected collection used fresh workspaces. No rows from the first
+  attempt contributed. `debian-evidence.tar` retains the Debian workspace
+  and initial invalidations. Its SHA-256 matched on both hosts.
+- Rechecked all 1,711 entries in the private automated collection backup
+  `target/dec16-qualification/private-a5-49750877257-1-automated.zip`,
+  SHA-256 `835877807d42bde3280e34594ee3fb5833bc21138de1304c73e873e81ca7e7b9`.
+  This archive contains private test data and cannot supply approval.
+- Both first blind sessions reported automatic exposure to prior project
+  memory. The memory-disabled CLI then rejected the required model before
+  inference. The operator invalidated both pairs. No solution or hidden
+  result was issued. Keep `setup-issues.md`, original logs and invalidations.
+- At 14:36 Tbilisi, two new projectless desktop chats used the required
+  GPT-6.3 Astra profile at high reasoning. Both reported automatically
+  supplied ndarx memory before opening their packets. The logs contain
+  no packet reads, installations or submissions. The operator marked
+  both sessions invalid. The hidden cases remain unseen.
+  See `native3/`, `wasm3/` and `logs/projectless-*/` under the same private
+  run directory. Rechecked all 14 files in
+  `target/dec16-qualification/private-a5-49750877257-1-projectless.zip`,
+  SHA-256 `14746da3ada428bd8e4da7d292f5378b696fe3e2d55eed5064b03e1dcfc285fc`.
+- With memory temporarily disabled, another pair stopped because the
+  operator's broad instruction covered a command permission naming the
+  crate. Both stopped before packet access. The operator recorded the
+  invalidations and corrected the instructions to match the frozen
+  restrictions on access, history, memory and hints. No permissions,
+  fixtures, graders, deadlines or candidate bytes changed.
+
+### Blind results for release 32
+
+Two new projectless GPT-6.3 Astra chats at high reasoning each read one
+assigned public packet, tried the public example once and submitted the
+same solution unchanged. The operator reviewed the commands and source,
+then relayed only the public trial output. The Windows PowerShell inbox
+for Wasm matched the original Debian packet by SHA-256. The Wasm installs
+and grading ran in the offline Debian container. No hidden cases ran in
+the earlier invalid sessions.
+
+| Task and runtime | Submission time | Comparisons | Maximum absolute error | Invalid jobs rejected |
+| --- | ---: | ---: | ---: | ---: |
+| Native projection and copy ownership, Windows Node 22 | 92.962 s | 459 | 9.31e-10 | 4 |
+| Wasm worker statistics and recovery, Debian Node 24 | 102.995 s | 175 | 1.78e-15 | 4 |
+
+Fresh installs matched the trial installations. Plain and instrumented
+answers agreed, and both tasks recovered after invalid jobs. The observer
+confirmed native execution on the main thread and Wasm on worker thread 1.
+Both hosts replayed the 100 automated records and two blind results with
+identical summaries. Memory was restored and the complete configuration
+matched its original hash. Isolation relied on fresh chats and audited
+tool access within the same desktop account.
+
+Private records under `target/a5-49750877257-1/` include `logs/fresh-*/`,
+`native5/`, `debian-graded.tar.gz`, the two group attachments in `evidence/`
+and both `full-*.log` summaries. The operator verified 741 entries in
+`target/dec16-qualification/private-a5-49750877257-1-blind.zip`,
+SHA-256 `9fd58d32fcedc4a514bfd09d8bcc9ba06044bb7d6ead11b933bab4bec7dc1e35`.
+Keep the original records private.
+
+### A5 decision for release 32
+
+**Approved for application acceptance at `2026-12-16T11:13:16.639Z`.**
+Codex served as both collection operator and AI reviewer. This decision
+covers only [run 49750877257, attempt 1](#a4-run-49750877257), version
+`0.1.0-alpha.1`, at `e518d17a59c4d12cacbce0db7851f6a282c7cff0` with the
+archive and observation manifests below. It expires `2027-01-15T08:51:54.145Z`.
+The [seal command](application-evidence.md#review-seal-and-approve) ran in
+the clean detached checkout. The planned tag `v0.1.0-alpha.1` passed the
+version check. Its creation and verification remain part of A6.
+
+| Private file under `target/a5-49750877257-1/` | SHA-256 |
+| --- | --- |
+| `evidence/review.json` | `6a6964fd879e6a9ad60d2eafc3eaa1d2c0e7c1d3061c8515cc91117d7aac9c88` |
+| `evidence/application-evidence.json` | `f355e800b4da530a14bf4fa706c879600d11a532d772134cabf905d619c93371` |
+| `seal-verification.json` | `afabd3a790105e08ea204e469094e77116e27a73e928a06aade6bec2f4173555` |
+
+The reviewer matched the retained downloads to GitHub, checked all raw
+results against the installed files and logs, and reconciled both accepted
+transcripts with the access records. All six collection issues were
+resolved and verified. The two setup failures and four invalidated pairs
+are documented above. No invalid session contributed a trial, submission
+or grade. All 16 verifier tests passed.
+
+The sealed file has 4,332,599 bytes including the final LF. Its Git blob ID
+is `b95f7ace33d5db193986a4efe2e41d9ff5f32bb3`. At `2026-12-16T11:13:52.220Z`
+the frozen promotion verifier read the exact blob from a private local
+object store and replayed the complete report. Negative checks rejected
+a different digest, attempt 2, the expiry boundary and an unresolved
+severity-1 issue. The checked local backup is
+`target/dec16-qualification/private-a5-49750877257-1-sealed.zip`,
+SHA-256 `d68bc621a27ffbebf264fa580d6826a67dd3b2e79cdb0fc438ea39a9c5cc17e3`.
+
+The A5 decision covers application acceptance only. See the subsequent
+[A6 record](#a6-on-run-49785505085) for the separate transfer authorization,
+tag and protected workflow.
+
+## A4 run 49750877257
+
+**16 December 2026. [Release #32](https://github.com/valerypopoff/ndarx/actions/runs/49750877257)
+passed on attempt 1.** All 47 jobs succeeded on `codex/assisted-identity-a4`
+at `e518d17a59c4d12cacbce0db7851f6a282c7cff0`. The operator advanced the
+launch to 12:12 Tbilisi after #31 passed. The private dispatch copy changed
+only the start time. The shared macOS ARM64 build, both Node majors,
+isolated registry recovery and finalization passed in this attempt.
+
+- `target/a4-e518d17-r32/` retains the launch receipt, terminal run and jobs,
+  logs and original downloads. All eight archives and four observations
+  matched the separate uploads. The clean verifier passed. See
+  `target/dec16-qualification/verify-32.log` and the second local copy
+  `candidate-evidence-49750877257-1.zip` in the same directory, SHA-256
+  `cb04857c1dae6eb6a58f33320215b798c0034a2c570fbcf981e477047e69d11a`.
+- Package manifest SHA-256 `0ac410727d637b8a4349c3cf34d000e00575f84f589154036d1d8cc2062b934f`.
+  Observation manifest SHA-256 `721c4bae6176551d3c2707a36097250b92167a7e7f161ac713ee7b4d7b87e39c`.
+  Record expiry `2027-01-15T08:51:54.145Z`. This is the A5 input.
+  Live signing and public npm acceptance remain untested.
+- The four observations ran on Linux 7.0.0-1018-aws x64, Xeon 6975P-C
+  with four logical CPUs and Node 24.18.0. Native peak and steady RSS
+  growth both measured 20,189,184 bytes. The seven fixed-thread Wasm
+  comparisons used relaxed SIMD and had slowdown MAD of 0.45–2.83%.
+  The 23-case comparisons used one thread and inherited settings with
+  all thread overrides unset, respectively. In each, two of 11 stable
+  ndarx rows exceeded 5% MAD, with maxima of 12.71% and 14.55%.
+  One run cannot establish a speed claim. The optional NumPy floor
+  study remains unmeasured for this candidate.
+
+## A4 run 49745626665
+
+**16 December 2026. [Release #31](https://github.com/valerypopoff/ndarx/actions/runs/49745626665)
+passed on attempt 1.** All 47 jobs succeeded on `codex/next-only-recovery`
+at `bc3f008853802f7e43e38f5a25c308b6becc6d80`. Both Node majors passed
+first publication, partial bootstrap, tag recovery and a later alpha in
+the isolated registry. This run predates the assisted publisher.
+
+- The operator moved the launch to 11:38 Tbilisi. The private dispatch
+  copy changed only the start time. The local monitor rejected a job
+  snapshot near finalization. A fresh read confirmed 47 matching job
+  identities, then the terminal read confirmed 47 successes. No redispatch.
+- `target/a4-bc3f008-r31/` retains the launch receipt, reconciliation,
+  terminal metadata, logs and downloads. All eight archives and four
+  observations matched the separate uploads. The clean verifier passed.
+  See `target/dec16-qualification/verify-31.log` and the second local
+  `candidate-evidence-49745626665-1.zip` in the same directory.
+- Manifest SHA-256 `e4c79d864312dc84edd14b921993bc4663c541bac5f2d17b932616626618b233`.
+  Record expiry `2027-01-15T08:10:01.698Z`. No A5 acceptance or promotion.
+
+## A4 run 49722861977
+
+**16 December 2026. [Release #30](https://github.com/valerypopoff/ndarx/actions/runs/49722861977)
+passed on attempt 1.** All 47 jobs succeeded on `codex/p61-mac-guards` at
+`c3ed81bac79964d6941518e9d681672f25f6274e`, including the ARM64 debug
+and packed checks that [#28](#a4-run-49574017563) and [#29](#a4-run-49578265827)
+could not complete. This non-publishing run predates both publisher repairs.
+
+- Retained under `target/a4-c3ed81b-r30/` with launch, run, job and artifact
+  records, logs and the three evidence, package and observation downloads.
+  The eight archives and four observations matched the separate uploads.
+- The first verification refused an out-of-checkout path. Verification of
+  the same bytes inside the clean candidate checkout passed. See
+  `checkout-record-verification.log` and `verified-record/candidate-record.json`.
+- Manifest SHA-256 `e0fa56ab1db2e9ac8a7e5712361429f5f443b4eec7dbd62cff48a2b1f6b0a1c2`.
+  Record expiry `2027-01-15T05:37:45.254Z`. No A5 acceptance or promotion.
+
+## A3 successor e518d17
+
+**16 December 2026. Clean A3 passed.** The assisted publisher's parent
+`8fc6d82` failed both build identity tests because the tracked `tools/`
+directory was missing from the watch list. Preserve
+`target/assisted-a3/failed-qualification.md`. The [repair](https://github.com/valerypopoff/ndarx/commit/e518d17a59c4d12cacbce0db7851f6a282c7cff0)
+was qualified from scratch on tree `43e46f876c087a1c7f1c3b739f141c77a6b50a87`.
+The local branch is `codex/assisted-bootstrap`, the hosted branch
+`codex/assisted-identity-a4`.
+
+- `target/identity-a3/qualification.md` and `a3-index.json` document the
+  723-file review, 100 indexed Windows checks and Linux verification.
+  All 96 native controls passed with maximum RSS 466.0 MiB and growth 57.8 MiB.
+- `build-watch-evidence.json` covers native and all three Wasm builds.
+  `release-tools.json` records 20 additional checks across Node 22 and 24,
+  including both clean tool audits and digest-preserving dry runs.
+  Keep the separate private comparison workspace isolated from credentials.
+  Its legacy numjs chain still has five high and three critical findings.
+- No live signing or npm writes occurred in A3. The
+  [assisted bootstrap](https://github.com/valerypopoff/ndarx/blob/e518d17a59c4d12cacbce0db7851f6a282c7cff0/docs/assisted-bootstrap.md)
+  requires independent hosted qualification and approval.
+
+## A3 successor bc3f008
+
+**15 December 2026. Clean A3 passed.** See [hosted #31](#a4-run-49745626665).
+[Publisher recovery successor](https://github.com/valerypopoff/ndarx/commit/bc3f008853802f7e43e38f5a25c308b6becc6d80)
+on `codex/next-only-recovery` has tree `0f566f1e2bf800bfa80cc593a9dfe071ce04ccc2`.
+All 709 files matched the detached checkout. Twelve changed from `c3ed81b`.
+The Windows index records 100 successful commands with no retries. Linux
+used a clean clone of the same Git bundle. The final checkout was clean.
+
+- Rust passed 832 default and 829 scalar tests. On each Windows Node major
+  (22 and 24), native passed 5,579 with four skips and scalar Wasm passed
+  5,470 with 113 skips. Parity covered 791 direct and 336 randomized NumPy
+  fixtures, eight ownership observations and five normalized errors.
+- Packed installs, application checks, recovery, benchmark diagnostics
+  (569 passed, two skipped), both npm audits and strict RustSec passed
+  under existing policy. Linux x64 glibc passed full debug suites on
+  Node 22 and 24 and focused optimized checks, plus focused checks on
+  24.23.0 in both profiles.
+- The 96 native composition runs peaked at 468.32 MiB with maximum growth
+  57.75 MiB (limits 768 and 128 MiB). The separate 30 Windows application
+  controls peaked at 804.95 MiB with maximum growth 84.17 MiB (limits
+  1 GiB and 128 MiB). No limits changed.
+- Private archive `target/recovery-a3/private-local-a3-bc3f008.zip` contains
+  446 reverified files. SHA-256 `d3ca3cac3326fd986d36ed01ad8fa2112578b8ef1608751aeede54f4aa1f977f`.
+  The [campaign](qualification-campaign.md) preflight verified four workflow
+  identities and 47 planned jobs. This archive cannot supply A4 or A5.
+
+## Local A5 rehearsal on c3ed81b
+
+**2026-12-15. No release approval.** The [local rehearsal and npm audit](a5-local-rehearsal-2026-12-15.md)
+passed 100 run records and scripted integration checks on Windows and Debian.
+Fresh blind evaluations and the real A4 bundle remain required. The audit
+reproduced a publication recovery blocker when the registry has no `latest`.
+
+## A4 run 49578265827
+
+**2026-12-15. Second consecutive ARM64 capacity stop.**
+[Release #29](https://github.com/valerypopoff/ndarx/actions/runs/49578265827)
+attempt 1 ran from 19:37:11 to 19:53:07 Tbilisi time. This fresh
+non-publishing rehearsal reused the [A3-qualified revision](#a3-successor-c3ed81b)
+`c3ed81bac79964d6941518e9d681672f25f6274e` on `codex/p61-mac-guards`.
+The public runner budget remained $0. Main stayed at `5d1616b`.
+
+As in [Release #28](#a4-run-49574017563), GitHub cancelled the
+[shared macOS job](https://github.com/valerypopoff/ndarx/actions/runs/49578265827/job/152662356999)
+after 15 minutes and one second. GitHub reported constrained ARM64
+capacity and no runner acquisition. Runner ID was zero and no steps ran.
+The campaign stop rule ended remaining work. The run concluded cancelled
+with 14 successes, 14 cancellations, zero failed steps and no artifacts.
+The shell repair still requires hosted verification. Preserve the same
+candidate and defer another full rehearsal to a different time window.
+
+Rechecked 28 files including the original logs (236 entries) in
+`target/a4-c3ed81b-r29/local-evidence-49578265827-1.zip`.
+SHA-256 `f3cc9f7aa14105ab2921e6e89e4333e0aa12b9048a360c3097d89afcdafeb277`.
+
+## A4 run 49574017563
+
+**2026-12-15. ARM64 capacity stop.** [Release #28](https://github.com/valerypopoff/ndarx/actions/runs/49574017563)
+attempt 1 ran from 19:18:10 to 19:34:04 Tbilisi time. One non-publishing
+dispatch used [clean A3](#a3-successor-c3ed81b) at
+[`c3ed81b`](https://github.com/valerypopoff/ndarx/commit/c3ed81bac79964d6941518e9d681672f25f6274e)
+on the new branch `codex/p61-mac-guards`. Main remained at `5d1616b`.
+Standard public runners, the $0 runner budget and the 10 GB cache cap
+were unchanged.
+
+GitHub cancelled the [shared macOS job](https://github.com/valerypopoff/ndarx/actions/runs/49574017563/job/152647129473)
+after 15 minutes and one second. The annotations reported no hosted
+runner acquisition and constrained macOS ARM64 capacity. Runner ID was
+zero and the step list was empty. Neither Node version exercised the
+[Release #27 repair](#a3-successor-c3ed81b) on macOS.
+
+Stopped remaining work after this mandatory job was cancelled. GitHub
+recorded 14 successes, 14 cancellations, zero failed steps and zero
+artifacts. There is no A5 input. Preserve this branch and revision for
+a separately authorized complete rehearsal.
+
+Rechecked 29 files including the original logs (236 entries) in
+`target/a4-c3ed81b-r28/local-evidence-49574017563-1.zip`.
+SHA-256 `783bca8230c58d3248705f82be39ffc5f8f4774a6802fdc3000b82d5a50126a0`.
+
+## A3 successor c3ed81b
+
+**2026-12-15. Clean local A3 passed.** The detached checkout matched
+`c3ed81bac79964d6941518e9d681672f25f6274e` on `codex/p61-mac-guards`,
+tree `337cd5ddaf019e5c467a6ed39adb22436da6417f`. Review covered 707 files and
+three changes since [Release #27](#a4-run-49552341154).
+
+The original build script continued into a simulated build on push and
+invalid mode under Bash 3.2.57. Bash 5.2.15 rejected both. The repaired
+script exits explicitly on event, mode, revision and binding file failures.
+All 12 scenarios passed on each interpreter in offline Linux containers.
+Setup and load markers verified the stopping points. A build failure
+still propagated exit 42. The hosted interpreter version remains unverified.
+
+- All 100 indexed Windows commands passed without retries. Node 22 and
+  24 each passed 5,572 native tests, 5,463 scalar Wasm tests and parity
+  on 1,127 NumPy fixtures, eight ownership checks and five errors.
+  Both npm audits and the strict Rust audit passed.
+- Linux x64 glibc passed 5,576 debug and 31 optimized tests per major
+  plus 46 focused tests per profile on Node 24.23.0. Both rebuilt
+  binaries matched the prebuild hashes.
+- Across 96 native controls and 960 samples, peak RSS was 470.05 MiB
+  and maximum growth was 57.78 MiB against 768 and 128 MiB limits.
+  The 30 application controls peaked at 805.36 MiB with maximum growth
+  of 90.92 MiB against 1 GiB and 128 MiB limits.
+
+Rechecked 452 files including both Bash replays in
+`target/mac-guards-a3/private-local-a3-c3ed81b.zip`.
+SHA-256 `561e6891da318dcde840bdfe28ffc94cbc14e3a99a978ef544aec7e952856718`.
+Hosted ARM64 validation, assembly and finalization remain open.
+
+## A4 run 49552341154
+
+**2026-12-15. ARM64 validation failure.** [Release #27](https://github.com/valerypopoff/ndarx/actions/runs/49552341154)
+attempt 1 ran from 17:34:25 to 17:51:24 Tbilisi time. One non-publishing
+dispatch used [clean A3](#a3-successor-3bfb311) on `codex/p61-mac-build`.
+Main remained at `5d1616b`. The public repository used standard runners,
+a $0 runner budget and the unchanged 10 GB cache cap.
+
+The [shared job](https://github.com/valerypopoff/ndarx/actions/runs/49552341154/job/152569781289)
+acquired an ARM64 runner. Node 22 and 24 each reported 5,482 passes,
+one skip and one failure in the first suite. At
+`tests/spec/runtime-support.test.ts:210`, the simulated push returned
+0 instead of 1 under `/bin/bash`. The harness replaces Git and build tools.
+No real push triggered a build. The release binding step never ran.
+
+The first guard in `.github/scripts/build-macos-arm64.sh` relies on
+`set -e` to terminate on a false `[[ ... ]]`. [Bash change history](https://tiswww.case.edu/php/chet/bash/CHANGES)
+documents a change to that behavior. The failing steps did not record
+the interpreter version. Reproduce under Bash 3.2, use explicit failure
+exits for dispatch, revision and file guards, and verify all negative
+cases and the success path under both old and current Bash before A3.
+
+Stopped remaining work after the confirmed failure. GitHub concluded
+cancelled with 14 successes, one failure, 13 cancellations and no artifacts.
+There is no A5 input. Rechecked 29 files including 247 log entries in
+`target/a4-3bfb311-r27/local-evidence-49552341154-1.zip`.
+SHA-256 `48fd8b7706418939bd7ccf4339ca6805adafb7feb5694604c218f930c63f1f0a`.
+
+## A3 successor 3bfb311
+
+**2026-12-15. Clean local A3 passed.** [The shared ARM64 build](https://github.com/valerypopoff/ndarx/commit/3bfb311e6d5f86ed468f5a18e6cec6c6f49574ec)
+on `codex/p61-mac-build` matched `3bfb311e6d5f86ed468f5a18e6cec6c6f49574ec`,
+tree `620f83bd66d274292020840960de85f67184abb1`. Review covered 707 files
+and ten changes since [da515fe](#a3-successor-da515fe). The detached
+checkout passed all 100 indexed Windows commands without retries.
+
+- Each Windows Node major passed 5,572 native and 5,463 scalar Wasm tests.
+  Parity covered 1,127 NumPy fixtures, eight ownership checks and five
+  errors. Both npm audits and the strict Rust audit passed.
+- Linux x64 glibc Node 22.23.5 and 24.22.3 each passed 5,576 debug and
+  31 optimized tests. Node 24.23.0 passed 46 focused tests per profile.
+  Both rebuilt native binaries matched their respective prebuild hashes.
+- Across 96 native controls and 960 samples, peak RSS was 468.53 MiB
+  and maximum growth was 58.04 MiB against limits of 768 and 128 MiB.
+  The 30 application controls peaked at 803.71 MiB with maximum growth
+  of 47.08 MiB against separate limits of 1 GiB and 128 MiB.
+
+Rechecked 446 files in `target/mac-build-a3/private-local-a3-3bfb311.zip`.
+SHA-256 `49c175751998c8481d69cb70abb81c8b4c4189dac89b3d107f58eb8d2da14639`.
+The shared macOS runner and downstream artifact checks require hosted evidence.
+
+## A4 run 49535941461
+
+**2026-12-15. Capacity stop after successful ARM64 debug validation.**
+[Release #26](https://github.com/valerypopoff/ndarx/actions/runs/49535941461)
+attempt 1 ran from 16:05:28 to 16:37:30 Tbilisi time. One non-publishing
+dispatch used [clean A3](#a3-successor-da515fe) revision
+`da515fe0c803fcab782c513afef61ce03609fa34` on the new branch
+`codex/p61-mac-serial`. Main stayed at `5d1616b`. The public repository
+used standard runners with a $0 runner budget and unchanged 10 GB cache cap.
+
+The [combined debug job](https://github.com/valerypopoff/ndarx/actions/runs/49535941461/job/152512187944)
+ran Node 22.23.5 then 24.23.0 on the same macOS 15 ARM64 runner.
+Each passed 5,572 tests with one skip, including all 23 native memory
+tests. This cleared the first stage that blocked [#24](#a4-run-49504274709)
+and [#25](#a4-run-49522269795).
+
+The [separate ARM64 build](https://github.com/valerypopoff/ndarx/actions/runs/49535941461/job/152522620984)
+waited 15 minutes and one second. GitHub reported ARM64 capacity constraints,
+runner ID zero and no executed steps. The run concluded failure with
+25 successful jobs, one cancellation and eight skipped job groups. No
+executed step failed. Six native bindings and the Wasm artifact were
+uploaded. Assembly, optimized ARM64 tests, observations and finalization
+did not run. These intermediate artifacts cannot feed A5.
+
+Rechecked 25 files in `target/a4-da515fe-r26/local-evidence-49535941461-1.zip`,
+including the original logs (324 entries), annotations and artifact inventory.
+SHA-256 `379679a84d1ba813c0d7d062fb7a67f15765f386b97d442f55cfe7ace83d73ad`.
+Preserve this SHA for a separately authorized complete retry.
+
+## A3 successor da515fe
+
+**2026-12-15. Clean local A3 passed.** [The serial ARM64 successor](https://github.com/valerypopoff/ndarx/commit/da515fe0c803fcab782c513afef61ce03609fa34)
+on `codex/p61-mac-serial` matched `da515fe0c803fcab782c513afef61ce03609fa34`,
+tree `92feb6f8b4757651cbbe85871c2d1349c5f5cffe`. The review covered
+706 files and 13 changes since [6c78e53](#a3-successor-6c78e53).
+
+The first run on `226d706` stopped at the compatibility inventory check.
+See `target/serial-a3/logs/07-compat-inventory.txt`. Regeneration changed
+the two generation dates and the static test count from 2,022 to 2,024.
+Benchmark tables were unchanged. The new detached checkout passed all
+100 indexed Windows commands on the first attempt, including inventory
+freshness. The Linux checks used a new bundle and fresh builds.
+
+- Rust 1.95.0 passed 832 default, 829 no-default and 10 native accounting
+  tests. Windows Node 22.22.3 and 24.15.0 each passed 5,570 native tests
+  with three skips, 5,461 scalar Wasm tests with 112 skips and both
+  backends' parity checks. Linux x64 glibc Node 22.23.5 and 24.22.3 each
+  passed 5,573 debug and 31 optimized tests. Node 24.23.0 passed 44 focused
+  tests in each profile. The new shell tests use simulated macOS commands.
+- Both Linux fixture regenerations matched. Installed applications passed
+  139,776 Windows and 34,944 Linux comparisons. Consumer checks covered
+  native, all three Wasm flavors, upgrade, rollback and removal. Both npm
+  audits found zero vulnerabilities. RustSec passed with the two existing
+  exceptions. Windows benchmark tooling passed 569 tests with two skips.
+  Linux passed 571.
+- All 96 native controls passed across 960 samples. Peak RSS reached
+  467.24 MiB against 768 MiB and maximum growth reached 58.38 MiB against
+  128 MiB. The 30 separate application controls peaked at 804.34 MiB with
+  79.23 MiB maximum growth under the 1 GiB and 128 MiB limits. All four
+  checkout health reports passed.
+
+The report and logs are under `target/serial2-a3/`. Rechecked 446 files
+in `private-local-a3-da515fe.zip` with SHA-256
+`1e8d876a75a51b7a601fd6cd45611fd9a0359402ccd30a81b01bd81a42bee348`.
+This evidence covers local Windows and Linux. Hosted macOS qualification
+and the twelve candidate prerequisites are separate checks.
+
+## A4 run 49522269795
+
+**2026-12-15. Repeated capacity stop.** [Release #25](https://github.com/valerypopoff/ndarx/actions/runs/49522269795)
+attempt 1 ran from 14:47:17 to 15:03:26 Tbilisi time. This fresh rehearsal
+used the unchanged [A3](#a3-successor-6c78e53) branch `codex/p61-observation-pin`
+at `6c78e5353d41f920c4df87dd9a44b9e6d5ef11ae`. Main remained at `5d1616b`.
+Standard public runners stayed within the $0 runner budget. All 96 cache
+entries totaled 11,769,652,155 bytes. The cap remained 10 GB, within
+[GitHub's included cache allowance](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
+
+[macOS 15 Node 24](https://github.com/valerypopoff/ndarx/actions/runs/49522269795/job/152464706198)
+waited 15 minutes and one second. GitHub reported no hosted runner acquired
+and ARM64 capacity constraints. No steps ran on that job. As in [#24](#a4-run-49504274709),
+15 jobs passed including macOS Node 22 and both Node versions on Windows
+and Linux. The stop cancelled three active fuzz jobs and nine downstream
+groups. No executed step failed. There were no artifacts or A5 inputs.
+The retained observation repair still lacks hosted verification.
+
+Rechecked 27 files including all 253 original log entries and the runner
+annotations in `target/a4-6c78e53-r25/local-evidence-49522269795-1.zip`.
+SHA-256 `cf2fffa2b43b81be30665f3b9b132003f98501fc39a160e7c6f5623167ddbe57`.
+
+## A4 run 49504274709
+
+**2026-12-15. Capacity stop.** [Release #24](https://github.com/valerypopoff/ndarx/actions/runs/49504274709)
+attempt 1 ran from 13:07:20 to 13:23:17 Tbilisi time. The single rehearsal
+used the new branch `codex/p61-observation-pin` at [clean A3](#a3-successor-6c78e53)
+commit `6c78e5353d41f920c4df87dd9a44b9e6d5ef11ae`. The repository was public,
+the runner budget was $0 and the cache cap remained 10 GB. Main stayed at
+`5d1616b`.
+
+[macOS 15 Node 24](https://github.com/valerypopoff/ndarx/actions/runs/49504274709/job/152402383668)
+waited 15 minutes with no assigned runner and zero steps. GitHub confirmed
+ARM64 capacity constraints. Fifteen jobs passed, including macOS Node 22
+and both Node versions on Linux and Windows. The campaign stop cancelled
+three active fuzz jobs and nine downstream groups. No executed step failed.
+No artifacts were produced. The [Release #23 repair](#local-observation-repair-replay)
+still needs hosted verification. Keep this branch and SHA for a separately
+authorized full retry. Do not combine runs.
+
+The local archive `target/a4-6c78e53-r24/local-evidence-49504274709-1.zip`
+contains 27 verified files including the original logs and annotations.
+SHA-256 `9ac9301ebf73ede61ad26a04bf64846a5b8d1f05a2ad9be22c956f2502ac79f9`.
+
+## A3 successor 6c78e53
+
+**2026-12-15. Clean local A3 passed.** The detached checkout matched
+`codex/p61-observation-pin` at `6c78e5353d41f920c4df87dd9a44b9e6d5ef11ae`,
+tree `9fabda9a44604df6a057e02c81d7392d75a6e630`. All 705 reviewed files
+matched before and after qualification. The seven changes from
+[493d30f](#a3-successor-493d30f) pin Rust for retained observations,
+identify mismatched host fields and cover those changes in tests and docs.
+The [local replay](#local-observation-repair-replay) used the parent's
+tarballs. Hosted validation on the successor remains open.
+
+- All 100 indexed Windows commands passed on the first attempt. Rust 1.95.0
+  passed 832 default and 829 no-default core tests plus 10 native accounting
+  tests. Node 22.22.3 and 24.15.0 each passed 5,568 native tests with one
+  skip and 5,459 scalar Wasm tests with 110 skips. Both parity checks passed.
+- Linux x64 glibc Node 22.23.5 and 24.22.3 each passed 5,569 debug and
+  31 focused optimized tests. Node 24.23.0 passed 41 focused tests per
+  profile. The Linux benchmark suite passed 571 tests. Windows passed 569
+  with two skips. Both npm audits reported zero vulnerabilities. RustSec
+  passed with the two existing exceptions.
+- Installed applications passed 139,776 Windows and 34,944 Linux numerical
+  comparisons. Native and root-only checks covered all three Wasm flavors,
+  upgrade, rollback and removal. Both Linux fixture regenerations matched.
+- All 96 native controls passed across 960 samples. Peak RSS was 467.49 MiB
+  against 768 MiB and maximum growth was 55.75 MiB against 128 MiB.
+  The separate 30 application controls peaked at 803.95 MiB with 42.96 MiB
+  maximum growth under the 1 GiB and 128 MiB limits. All four checkout
+  health reports passed. These bounds apply to the tested workloads.
+
+The private report and receipts are under `target/pin-a3/`. Rechecked
+446 files in `private-local-a3-6c78e53.zip` with SHA-256
+`cb41d3bd5480500d7fafa455d7396f4e35eb4a61dfae72a3d848c9782eab51d2`.
+The [focused macOS runs](#macos-verification-of-493d30f) covered the
+parent only. No hosted bundle or A5 acceptance follows from local A3.
+
+## A4 run 49415735562
+
+**2026-12-15. Observation failure.** [Release #23](https://github.com/valerypopoff/ndarx/actions/runs/49415735562)
+attempt 1 ran from 03:05:51 to 03:44:07 Tbilisi time on the unchanged
+[A3 source](#a3-successor-493d30f) at `493d30f2b4aac1d00d743aabab9acd03cde5cb92`
+on `codex/mac-reclaim-cow`. The single non-publishing dispatch used standard
+public runners under the $0 compute budget.
+
+45 of 50 jobs passed, including all 19 prerequisites, macOS ARM64 Node 24
+source checks, package assembly and the temporary registry test. At 03:43:11
+[observation collection](https://github.com/valerypopoff/ndarx/actions/runs/49415735562/job/152121680623)
+failed with `worker/parent host conditions mismatch` in the native/Wasm
+benchmark. Both comparison reports survived. The native memory observation
+was never reached. The campaign stop left the run cancelled, with both
+Intel macOS package jobs interrupted, the ARM64 Node 24 package job still
+waiting for a runner at cancellation, and finalization unstarted. No other
+step failed. There is no candidate record or A5 input.
+
+The failed report omitted the differing keys. Both comparison reports
+recorded unavailable `rustc` and `rustHost`. The benchmark parent runs in
+the pinned checkout and its worker in a temporary package installation.
+An offline Linux probe using the candidate environment collector and
+retained root reproduced differences in exactly those two fields when
+the checkout pin was missing and the worker could use a default toolchain.
+An explicit shared toolchain eliminated the differences. This tests
+metadata collection only. The hosted worker values remain unknown.
+
+Verified both downloaded artifact digests and all eight tarballs against
+the package manifest. The local archive
+`target/a4-493d30f-r23/local-evidence-49415735562-1.zip` contains 32 files
+plus checksums, including logs, packages, partial observations and the probe.
+SHA-256 `8c137a27a922afe806e63f059e8e250f5f869cf097e279930b84d889d2e9ba02`.
+
+### Local observation repair replay
+
+**2026-12-15. Local profile passed.** The first local invocation used the
+hosted run identity by mistake and was stopped before sealing. Its partial
+files are excluded. A fresh Linux container used the original `493d30f`
+bundle, all eight retained tarballs, Node 24.18.0, Python 3.12.10 and
+the proposed collection command with `RUSTUP_TOOLCHAIN=1.95.0` and
+`RUSTUP_AUTO_INSTALL=0`. Both comparisons, native/Wasm and native memory
+passed as `local/ndarx-replay`, run 1, attempt 1. The parent and all
+eight native/Wasm workers reported Rust 1.95.0 on x86_64-unknown-linux-gnu.
+
+The repaired verifier accepted the local bundle on Windows and rejected
+the hosted repository and run ID individually and together. A separate
+offline check with the checkout compiler installed and no default compiler
+reproduced differences in `rustc` and `rustHost` without the override.
+The override removed both differences. The local manifest at
+`target/observation-r23/local/candidate-observations/manifest.json` has SHA-256
+`e798909b477994f30637025c598875af22ee516f5e07a2112ca98776f0969f28`.
+This validates the repair locally. Release #23 remains incomplete.
+
+## A4 run 49412522746
+
+**2026-12-15. Capacity stop.** [Release #22](https://github.com/valerypopoff/ndarx/actions/runs/49412522746)
+attempt 1 ran from 02:47:53 to 03:03:39 Tbilisi time. The single
+non-publishing dispatch used `codex/mac-reclaim-cow` and
+`493d30f2b4aac1d00d743aabab9acd03cde5cb92`, matching [clean A3](#a3-successor-493d30f).
+The public repo used standard runners under the $0 compute budget.
+
+[macOS 15 Node 24](https://github.com/valerypopoff/ndarx/actions/runs/49412522746/job/152091494090)
+waited 15 minutes and one second. GitHub reported ARM64 capacity constraints,
+runner ID zero and no executed steps. Fifteen prerequisites passed, including
+macOS Node 22 and both Node majors on Windows and Linux. The campaign stop
+cancelled three active fuzz jobs and nine downstream job groups. No step
+failed independently. No artifacts, candidate record or A5 inputs exist.
+The [focused macOS results](#macos-verification-of-493d30f) remain separate.
+
+The local archive `target/a4-493d30f-r22/local-evidence-49412522746-1.zip`
+contains 27 verified files including original logs and annotations. SHA-256
+`2e1c4081f1240b9a250512484df66130aa58c1e1d6fd6e9cafe342ce1232b5ab`.
+Keep the branch unchanged. Recheck identity, cost and duplicate runs before
+any separately approved complete rehearsal. No new push is needed.
+
+## A3 successor 493d30f
+
+**2026-12-15. Clean local A3 passed.** The detached checkout of
+`codex/mac-reclaim-cow` matched `493d30f2b4aac1d00d743aabab9acd03cde5cb92`,
+tree `b75b9718453d907716b09061186747bc08ecd488`. The review covered
+705 files and seven changes from [3707c4c](#a3-successor-3707c4c).
+All 100 indexed Windows commands passed on the first attempt. The separate
+[macOS verification](#macos-verification-of-493d30f) used this same source.
+A4 remains open. This A3 run used local Windows and Linux only.
+
+- Rust 1.95.0 passed 832 default and 829 no-default core tests plus
+  10 native accounting tests. Windows Node 22.22.3 and 24.15.0 each
+  passed 5,568 native tests with one skip and 5,459 scalar Wasm tests
+  with 110 skips. Both parity checks passed. Linux Node 22.23.5 and
+  24.22.3 each passed 5,569 debug tests and 31 focused optimized tests.
+  Linux Node 24.23.0 passed 41 focused tests per profile.
+- Native and root-only consumer checks passed, including all three Wasm
+  flavors, upgrade, rollback and removal. Installed applications passed
+  139,776 Windows and 34,944 Linux numerical comparisons. Both fixture
+  environments reproduced the checked-in files. The npm audits reported
+  zero vulnerabilities and RustSec passed with the two existing exceptions.
+- All 96 native controls passed. Across 960 samples, maximum RSS was
+  465.08 MiB against 768 MiB. The largest growth from sample three to ten
+  was 55.36 MiB against 128 MiB. The separate 30 application controls
+  peaked at 804.32 MiB with maximum growth of 42.03 MiB under their
+  1 GiB and 128 MiB limits.
+- All four checkout health reports passed, including allocation rejection.
+  Keep the [source dispositions](alpha-candidate-preparation.md#45-implemented-source-dispositions--2026-09-12)
+  for reduction dispatch, pooling and borrowed metadata. Performance
+  questions and the synchronous all-writers stress case remain open.
+
+The private `target/reclaim-a3/` directory contains `qualification.md`,
+`a3-index.json`, `commands.json`, `logs/locks.csv`, `logs/09-memory-*.json`,
+`composition-index.json` and Linux receipts. Rechecked 447 files in
+`private-local-a3-493d30f.zip`. SHA-256
+`722111e4b23e731044a7677aae11c3c356462a5534cf13706aae35db2c65d7e2`.
+
+## macOS verification of 493d30f
+
+**2026-12-15. Focused verification passed before [clean A3](#a3-successor-493d30f).**
+[Run 49399907499](https://github.com/valerypopoff/ndarx/actions/runs/49399907499)
+checked out `493d30f2b4aac1d00d743aabab9acd03cde5cb92`, tree
+`b75b9718453d907716b09061186747bc08ecd488`, using workflow-only child
+`1ceccc6ec23d1b08fbf3475db29c266ae9266694`. Both jobs used standard
+macOS 15 ARM64 runners with Node 24.23.0. Debug passed on attempt one.
+The optimized job received no runner and executed no steps on that attempt.
+Only that job ran on attempt two. No executed trial was retried.
+
+| Profile | Passed | Peak RSS, MiB | Largest growth, MiB |
+| --- | ---: | ---: | ---: |
+| Debug ordinary | 15/15 | 624.58 | 55.55 |
+| Debug instrumented | 15/15 | 625.69 | 55.56 |
+| Optimized ordinary | 15/15 | 623.30 | 55.56 |
+| Optimized instrumented | 15/15 | 624.20 | 55.64 |
+
+All 24 rapid-copy trials passed versus 2/24 on [the parent](#macos-verification-of-3707c4c).
+All 600 RSS samples stayed below 768 MiB and sample ten minus sample three
+stayed below 128 MiB. Both addons passed 21 mutation and lifetime checks
+in each profile. The four Rust copy-on-write tests passed in both profiles.
+
+The separate [page reuse probe](native-memory-ownership.md#macos-page-lifetime-after-copy-on-write)
+used explicit collection to distinguish release from retention. With zero
+live backings after the first release, heap RSS was 439.00 MiB debug and
+437.41 MiB optimized. Allocating another six buffers reused the resident
+space. Mapped imports returned to 109.47 and 107.02 MiB respectively,
+within 1 MiB of each baseline. Both repeated the result on the second cycle.
+This does not bound RSS while applications retain buffers or write every copy.
+
+The original ZIPs, job metadata, samples and validation script are in
+`target/mac-reclaim-cow/`. Archive SHA-256 values in attempt order are
+`04b896a169e08fac9c9a2e690cde740421b7ea735e1ebe59cceaa1e9f5f498cc`
+and `d29de21801560945d462d224cf562e7f06b03e6f5db0160523eb170a48d8142d`.
+
+## macOS verification of 3707c4c
+
+**2026-12-15. Blocked for A4.** [Focused run 49389101496](https://github.com/valerypopoff/ndarx/actions/runs/49389101496)
+used workflow-only commit `0f6012e7937484f5fca7d632645687ab0a4af5bf`.
+Both standard macOS 15 ARM64 runners checked out the exact [A3 source](#a3-successor-3707c4c)
+on Node 24.23.0. Both jobs failed. The final gate checks trial outcomes
+because the workflow continues after failures to collect diagnostics.
+
+| Rapid-copy trials | Passed | Peak RSS, MiB | Largest growth, MiB |
+| --- | ---: | ---: | ---: |
+| Debug ordinary | 1/6 | 553.38 | 275.41 |
+| Debug instrumented | 1/6 | 498.77 | 220.48 |
+| Optimized ordinary | 0/6 | 496.86 | 220.22 |
+| Optimized instrumented | 0/6 | 496.97 | 220.38 |
+
+All 36 other trials and all four mutation and lifetime checks passed.
+All 600 RSS samples stayed below 768 MiB. The 22 failures exceeded
+128 MiB growth from sample three to ten. Each instrumented copy batch
+registered four wrappers and one physical backing. In all six optimized
+traces, live backings dropped from six to one at batch seven. In trial
+one, RSS remained near 497 MiB through batch ten despite the release.
+Distinguish delayed finalization from page residency after release before
+selecting a repair. The logs alone cannot identify the allocator responsible.
+
+Local evidence under `target/mac-cow-3707c4c/` includes run and job
+metadata, parsed samples and `49389101496.zip` with SHA-256
+`72f6624a6b7a0e2c496df9a15634aea76812de8119e0fabd6b59db3dcef65a0e`.
+
+## A3 successor 3707c4c
+
+**2026-12-15. Clean local A3 passed.** The detached checkout of
+`codex/p61-cow` matched `3707c4c8cd4200dde615f11636bc4140f052b145`,
+tree `da759b544ecb4ad19e0256bed73a8b03f356c198`. The review covered
+704 paths and 23 changes from [c1c239d](#a3-successor-c1c239d).
+The [copy-on-write change](native-memory-ownership.md#successor-review)
+subsequently failed the [macOS growth gate](#macos-verification-of-3707c4c).
+
+### Native memory on the clean successor
+
+Each row aggregates 24 fresh processes. Windows x64 used Node 22.22.3
+and 24.15.0 optimized. Debian x64 used Node 22.23.5, 24.22.3 and 24.23.0
+in debug and optimized builds. Each combination ran three times.
+All ten samples per process stayed below 768 MiB. Growth from the
+third to the tenth sample stayed below 128 MiB. Maxima are independent.
+
+| Control | Highest RSS, MiB | Largest growth, MiB |
+| --- | ---: | ---: |
+| Ordinary composition | 374.61 | 0.25 |
+| Serial marking | 375.44 | 0.19 |
+| Serial with a live JS graph | 469.14 | 9.53 |
+| Serial rapid copies | 453.31 | 57.78 |
+
+The [earlier macOS failure](#a4-run-49313036898) occurred on the last
+control. Matching its Node version on Linux leaves the platform question
+open. The separate diagnostic that synchronously writes every copy can
+still exceed 768 MiB. These controls do not bound arbitrary workloads.
+
+### Source, consumers and health
+
+- Rust 1.95.0 passed 831 default, 828 no-default and 10 native accounting
+  tests. Both Windows majors passed 5,568 native tests with one skip,
+  5,459 scalar Wasm tests with 110 skips and backend parity. Debian
+  passed all 5,569 debug tests and 31 focused optimized tests per major,
+  plus 41 focused tests in each profile on Node 24.23.0.
+- The packed native and root-only installs passed, including all three
+  Wasm flavors, upgrade, rollback and removal. Installed applications
+  passed 139,776 Windows and 34,944 Linux numerical comparisons.
+  Fixture regeneration left both checkouts clean. Both npm audits found
+  zero vulnerabilities. RustSec passed with the two existing exceptions.
+- All four Windows checkout health reports passed, including allocation
+  rejection. The 30 separate application controls passed their 1 GiB
+  peak and 128 MiB growth limits. Their maxima were 804.21 MiB and
+  91.04 MiB. Keep the three [source dispositions](alpha-candidate-preparation.md#45-implemented-source-dispositions--2026-09-12)
+  for reduction dispatch, buffer pooling and borrowed metadata. Their
+  performance questions remain open.
+
+The private evidence folder `target/p61-cow-a3/` contains
+`qualification.md`, `a3-index.json`, `commands.json`, `logs/locks.csv`,
+`logs/09-memory-*.json`, `composition-index.json` and the Linux logs.
+The 100 successful indexed Windows checks took 101 attempts. An external
+verifier expected 699 paths from the previous revision. The replacement
+checked all 704 paths and hashes against the original inventory before
+and after the memory runs. Both logs remain in the archive. No candidate
+files or limits changed.
+
+Rechecked 446 entries in `private-local-a3-3707c4c.zip`.
+SHA-256 `ba223dd1e04e3489363d814298e684ad14960fc1b3c9c14ce5c948415cecb026`. No push, workflow run, tag or publication occurred.
+
+## A3 successor c1c239d
+
+**2026-12-14. Clean local A3 passed.** The local branch
+`codex/p61-native-reclaim` holds `c1c239d27ad8425c88c7e17ff11ef127bc743119`,
+tree `45023f67ef27f9af5b9aa305d1ee2ca1447ef9a7`. The source review compared
+699 paths with [the parent](#a3-successor-483a86d). Only the accounting
+schedule, its tests, testing notes and generated inventory changed.
+The original [Release #19 failure](#a4-run-49289608828) passed in the
+next executed debug suite. [Release #21](#a4-run-49313036898) exposed
+a separate failure in the rapid-copy control.
+
+### Serial marking investigation
+
+Debian x64 matched Node 24.23.0 and V8 13.6.233.17-node.66. The original
+million-row computation passed locally on the parent and successor. In
+both debug and optimized diagnostic builds each sample showed 256,001,152
+live backing bytes. Nine wrappers finalized between successive samples.
+The failed macOS job recorded RSS and JS memory only. Its samples cannot
+establish how many native backings were still live.
+
+A faster workload imported a 900,000-by-8 Float64 array and copied it
+three times. The old optimized addon under GC tracing reached 338.22,
+557.73 and 777.30 MiB in three batches. The ledger showed 4, 8 and 12 live
+backings with zero finalized wrappers. A separate debug run without GC
+tracing grew 219.30 MiB between samples three and ten. This reproduces
+delayed finalization locally. Allocator retention on macOS remains possible.
+
+The original 448 MiB threshold left seven of the first eight copies and
+imports at a single positive adjustment. The [new schedule](testing.md#native-memory-controls)
+starts splitting the fifth backing at 320 MiB of external memory. In
+the Node 22 sweep, 8 KiB and 4 KiB steps still allowed growth failures.
+The 2 KiB step passed the tested bursts at 900,000, 1,050,000 and 1,110,000
+rows on both majors. It increases N-API calls for large allocations under
+pressure. Reported bytes, view sharing, the 128 KiB fast path, rollback
+and finalizer ownership are unchanged. No explicit collection or extra
+event-loop turns were added. In repaired Node 24 copy traces, both builds
+held four live backings at every boundary.
+
+### Uninstrumented native controls
+
+Each cell gives the maximum across three fresh ten-batch processes per
+case and runtime. The last row includes all four cases on Windows x64
+Node 22.22.3 and 24.15.0 optimized, and Debian x64 Node 22.23.5, 24.22.3
+and 24.23.0 in both profiles. It includes the preceding rows. All samples
+must stay below 768 MiB and growth from sample three to ten below 128 MiB.
+
+| Workload | Processes | Peak RSS | Largest growth |
+| --- | ---: | ---: | ---: |
+| Original serial, Node 24.23.0 debug | 3 | 374.36 MiB | 0.03125 MiB |
+| Original serial, Node 24.23.0 optimized | 3 | 371.90 MiB | 0.03125 MiB |
+| All ordinary compositions | 24 | 377.27 MiB | 0.57 MiB |
+| All serial compositions | 24 | 376.53 MiB | 0.18 MiB |
+| Serial with a live JS graph | 24 | 467.01 MiB | 9.26 MiB |
+| Serial copy burst | 24 | 542.07 MiB | 0.56 MiB |
+| All controls | 96 | 542.07 MiB | 9.26 MiB |
+
+The extra exact-version debug replay initially omitted an imported worker
+module and stopped before measurement. The complete replay used that
+module from the frozen tree and the SHA-256-checked A3 debug addon. The
+ordinary loader omits diagnostic counters. A separate replay read the
+diagnostic binaries directly and checked every ledger balance. Keep
+diagnostic data separate from the 96 runs. Direct confirmation in both
+macOS ARM64 profiles is still required.
+
+### Clean qualification results
+
+- Windows passed 99 commands in 99 attempts. On each Node major, native
+  passed 5,567 tests with one skip, Wasm passed 5,459 with 109 skips and
+  backend parity passed. Rust passed 827 default and 824 scalar checks
+  plus eight native accounting tests. The packed native and root-only
+  consumers passed install, upgrade, rollback and removal checks.
+- All four pinned Linux builds embedded the commit. Both fixture
+  regenerations reproduced the 96 reviewed files. Debian passed 5,568
+  debug and 30 focused optimized tests per major, 30 sequential worker
+  exits per major and 571 benchmark tooling tests. The exact Node 24.23.0
+  optimized run passed 40 focused tests.
+- Windows passed 139,776 bounded application comparisons and all four
+  memory reports. The same root tarball on Debian passed 79 application
+  tests and 34,944 comparisons. Windows also passed all 30 ordinary
+  controls under their separate 1 GiB peak and 128 MiB growth limits.
+  The 12 CSV runs peaked at 649.56 MiB and the four batch runs at
+  801.22 MiB. The largest growth across the 30 was 78.56 MiB on an
+  export. Ten exports and four soak runs are included in the total.
+
+The private archive `target/p61-native-reclaim/private-local-a3-c1c239d.zip`
+includes the raw diagnostic failures, the extra replay and the clean A3
+receipts. All 752 files were rechecked. SHA-256
+`12d3cdc8a974e55f7744b575e653c3fae68ece9d757f8d4ee6eab85812ede5ed`.
+The [campaign](qualification-campaign.md) review covered 50 hosted jobs
+and seven revision checks. No transfer, dispatch or publication occurred.
+
+### Pre-dispatch review on December 14
+
+Rechecked the A3 archive and clean candidate. The [installed comparison](node-readiness-2026-12-14.md#installed-comparison-preflight)
+used separate local probes and left the receipts intact. At 17:57 Tbilisi
+time the public repository had Actions enabled, no Release conflict and
+no remote candidate branch. Release #19 was still the latest at 18:04.
+This review has no run ID of its own.
+
+- The 91 live cache entries totaled 10,927,356,451 bytes, above the
+  configured 10 GB cap even using binary units. Recheck storage against
+  the [campaign budget](qualification-campaign.md#runner-inventory-and-budget)
+  before dispatch. The discrepancy alone establishes no charge.
+- Windows 11 build 26300 and the local Debian 12.15 x64 image with glibc
+  2.36 and Node 24.22.3 are available. Reserve the two fresh blind sessions
+  for [A5](application-evidence.md). The host was busy during preflight.
+- GitHub returned zero repository environments. Configure and verify
+  `npm-publication` and its protection before [promotion](releasing.md).
+  That is an A6 prerequisite. The rehearsal never publishes.
+
+## A4 run 49313036898
+
+**2026-12-14. A4 blocked on rapid copies.** [Release #21](https://github.com/valerypopoff/ndarx/actions/runs/49313036898)
+attempt 1 ran from 18:46:27 to 18:52:03 Tbilisi time. The existing
+`codex/p61-native-reclaim` branch, dispatch input and resolved source
+matched [A3 at `c1c239d`](#a3-successor-c1c239d). Both macOS jobs
+acquired runners. The [macOS 15 ARM64 Node 24 job](https://github.com/valerypopoff/ndarx/actions/runs/49313036898/job/151735570500)
+failed at 18:51:37 in the debug JavaScript suite. Cancellation was requested
+at 18:51:42. GitHub confirmed 12 successes, one failure, 15 cancellations
+and zero artifacts. No second job failed. The optimized macOS binding,
+packaged SPDX checks and finalization remain unverified. No A5 input exists.
+
+The suite recorded 5,474 passes, one skip and one failure. The ordinary
+and serial compositions and serial live-graph control passed, including
+the case that blocked [#19](#a4-run-49289608828). The [rapid-copy control](https://github.com/valerypopoff/ndarx/blob/c1c239d27ad8425c88c7e17ff11ef127bc743119/tests/spec/native-memory.test.ts#L81)
+failed on Node 24.23.0, V8 13.6.233.17-node.66, with
+`--no-concurrent-marking` and no explicit GC.
+
+| Batch | RSS bytes | RSS MiB | Increase MiB |
+| --- | ---: | ---: | ---: |
+| 1 | 348,913,664 | 332.75 | — |
+| 2 | 579,682,304 | 552.83 | 220.08 |
+| 3 | 810,254,336 | 772.72 | 219.89 |
+
+The third sample exceeded the strict 768 MiB peak limit by 4,947,968
+bytes. The separate 128 MiB growth check from batch three to ten was
+never reached. Each [batch](https://github.com/valerypopoff/ndarx/blob/c1c239d27ad8425c88c7e17ff11ef127bc743119/tests/support/native-memory-child.mjs#L182)
+imports a 900,000 × 8 Float64 input and copies it three times. Those four
+backings total 230,400,000 bytes (219.73 MiB). The increments match that
+scale while JS heap use stayed below 6 MiB. RSS alone cannot distinguish
+delayed finalization from allocator retention. Use a [focused macOS replay](qualification-campaign.md#before-another-full-attempt)
+before another full campaign.
+
+The private archive `target/a4-c1c239d-r21/local-evidence-49313036898-1.zip`
+contains 27 verified inputs including the 258-entry log ZIP, the check
+annotations and the three samples matched to both sources. SHA-256
+`671f3c25af7c9ab968f2d227a1eb01e4d0ba9c51f128535b586fd7635421972f`.
 
 ### Focused investigation after Release 21
 
-The earlier pressure schedule did not resolve the failure. Both builds
-need evidence on macOS. Keep the original 768 MiB RSS and 128 MiB
-warm-growth limits, including three turns and all ten samples.
+**2026-12-14. Initial capacity failures.** The [macOS 15 run](https://github.com/valerypopoff/ndarx/actions/runs/49316651421)
+at `5879eb9` (attempts 1 and 2) and the [macOS 26 fallback](https://github.com/valerypopoff/ndarx/actions/runs/49323422350)
+at `7a3a680` (attempt 1) each ended in failure. All six jobs were
+cancelled with runner ID zero and zero steps after 15 minutes and one
+second each. GitHub recorded both a failure to acquire a hosted runner
+and a macOS ARM64 capacity notice on every job. See the check annotations
+for [attempt 1](https://github.com/valerypopoff/ndarx/actions/runs/49316651421/job/151748392377)
+and [attempt 2](https://github.com/valerypopoff/ndarx/actions/runs/49316651421/job/151760431937).
+The workflow's 30-minute job timeout never came into play. Both commits retain
+`c1c239d`'s native implementation. The [diagnostic workflow](testing.md#focused-macos-memory-investigation)
+separates ordinary controls from ownership tracing.
+
+The local baseline passed 15 ordinary Windows debug trials on Node
+24.15.0. It also passed 15 debug and 15 release trials on Linux x64
+using the failing job's Node 24.23.0 and V8 13.6.233.17-node.66.
+Linux peak RSS was 560.18 and 561.29 MiB respectively. Maximum warm
+growth was 54.94 and 54.93 MiB. These results cannot close A4.
+
+**Isolated experiment.** One initial variant kept the 320 MiB start
+and shortened adjustments from 2 KiB to 512 bytes above 448 MiB.
+One of 32 Windows debug size probes failed at 600,000 rows. RSS grew
+146.34 MiB between batches three and ten. Live backings rose from three
+to seven, accounting for 146.48 MiB. That identifies outstanding owners
+in this probe only. The rapid rise in #21 remains consistent with both
+delayed finalization and retained pages.
+
+A second variant started pacing at 256 MiB and selected the next step
+from the counter returned by each adjustment. Small arrays, shared
+views, charge totals and finalizer semantics stayed unchanged. The
+following maxima in MiB are independent across 15 uninstrumented trials
+per row. All passed the original strict peak and growth checks. No
+extra turns, explicit GC or retries of failed trials enter these totals.
+
+| Host and Node | Profile | Peak RSS | Growth from batch 3 to 10 |
+| --- | --- | ---: | ---: |
+| Windows x64 22.22.3 | Debug | 535.94 | 9.59 |
+| Windows x64 22.22.3 | Release | 535.72 | 9.45 |
+| Windows x64 24.15.0 | Debug | 542.95 | 0.43 |
+| Windows x64 24.15.0 | Release | 542.89 | 0.23 |
+| Linux x64 24.23.0 | Debug | 562.98 | 0.34 |
+| Linux x64 24.23.0 | Release | 560.27 | 0.12 |
+
+Separate Node 24 ownership runs passed 60 trials across both hosts
+and profiles. All 80 additional 600,000- and 900,000-row probes and
+32 Windows debug size probes passed. Both hosts passed nine Rust
+accounting tests, including pressure changes and partial rollback.
+Windows passed 22 optimized native memory tests on each Node major.
+
+The first Windows CSV setup resolved to the parent checkout. Exclude
+all 12 of those runs. A separate consumer package scope verified the
+resolved entry, native binary hash and each worker's reported entry.
+Three fresh optimized processes per major and dtype each ran ten
+million-row iterations. Across these 12 runs the 20 ms sampler saw
+at most 830.62 MiB against 1 GiB, with at most 30.72 MiB warm growth
+against 128 MiB. This local package layout does not qualify a tarball.
+
+**Keep the prototype separate.** Windows Node 24 debug rapid copies
+peaked at 542.95 MiB versus 323.74 MiB at baseline. Separate traces
+showed eight live backings at batch three versus four. The smaller
+steps also add N-API calls whose throughput cost is unmeasured.
+
+The private archive `target/mac-memory-21/focused-21.zip` contains
+72 verified entries, including original and experimental sources,
+job metadata, raw measurements, the failed probe and checksums.
+SHA-256 `17ad5b149b77ebedaab09ab512cc1b5705d678566e880bcfebe894994bbad9ed`.
+
+#### macOS 15 baseline and repair comparison
+
+[Attempt 3](https://github.com/valerypopoff/ndarx/actions/runs/49316651421/attempts/3)
+ran both profiles on ARM64 with Node 24.23.0 and V8 13.6.233.17-node.66.
+The [debug job](https://github.com/valerypopoff/ndarx/actions/runs/49316651421/job/151859324350)
+failed four of six ordinary rapid-copy trials at batch seven or eight
+(maximum 772.94 MiB). The [optimized job](https://github.com/valerypopoff/ndarx/actions/runs/49316651421/job/151859323713)
+failed all six at batch three (maximum 770.97 MiB). All 18 ordinary
+composition trials passed. The second authorized baseline retry was unused.
+
+In the separate builds with ownership tracing, three of twelve copy
+trials failed. Each had eight live backings at the sample immediately
+before the failure. By the failing sample eight wrappers had finalized
+since the previous sample and only four backings (219.73 MiB) remained
+live. RSS still rose by about 220 MiB. The 57,600,000-byte buffers exceed
+the [pool's 8 MiB limit](../crates/core/src/pool.rs). This links the
+observed spikes to late finalization followed by elevated resident
+memory. [V8's external memory handling](https://github.com/nodejs/node/blob/v24.23.0/deps/v8/src/heap/heap.cc#L1323-L1373)
+can advance incremental marking without finishing collection. The
+binding reports capacity after allocating the backing. Its adjustments
+cannot prevent the memory cost of the allocation just made. On Darwin,
+[libuv reads process residency](https://github.com/nodejs/node/blob/v24.23.0/deps/uv/src/unix/darwin.c#L145-L160).
+The samples cannot identify the allocator's page policy or establish
+the exact timing of releases in uninstrumented runs.
+
+[Verification](https://github.com/valerypopoff/ndarx/actions/runs/49351185073)
+used [`f8f13a3`](https://github.com/valerypopoff/ndarx/commit/f8f13a368b8821a640aeac4f8c6fdb98544abcbf)
+on `codex/mac-memory-21`. Only `src/external_memory.rs` and
+`docs/testing.md` differ from `5879eb9`. Both runs used the same
+workflow, ten batches, three event-loop turns, serial copy workload
+and strict RSS limits of 768 MiB peak and 128 MiB growth from batch
+three to ten. A peak failure stops that trial immediately.
+
+**Verification failed.** All ordinary and traced composition trials
+passed on both revisions. Only rapid copies exceeded the peak limit.
+The table counts fresh processes that completed all ten copy batches.
+
+| Revision and build | Ordinary passes | Ordinary peak MiB | Traced passes | Traced peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline debug | 2/6 | 772.94 | 5/6 | 773.08 |
+| Baseline optimized | 0/6 | 770.97 | 4/6 | 771.39 |
+| [Prototype debug](https://github.com/valerypopoff/ndarx/actions/runs/49351185073/job/151872605081) | 0/6 | 773.17 | 1/6 | 773.19 |
+| [Prototype optimized](https://github.com/valerypopoff/ndarx/actions/runs/49351185073/job/151872604351) | 1/6 | 771.23 | 2/6 | 771.67 |
+
+Across both runs, 12 of 12 traced copy transitions starting with eight
+live backings exceeded the peak limit at the next sample. Zero of 142
+transitions starting with four or fewer did. These are adjacent samples
+within 24 processes, not 154 independent trials. At every failure RSS
+increased by 219.62–219.95 MiB, almost exactly the 219.73 MiB allocated
+by one batch. In 11 cases the subsequent ownership snapshot showed four
+live backings. In prototype debug trial six, batch five reached 773.16 MiB
+and the snapshot showed **zero** live backings. All 20 wrappers had
+finalized and all 1,152,000,000 registered bytes had been released.
+RSS and ownership are sampled consecutively, so they do not establish
+the exact instant at which the allocator received each buffer.
+
+The observed failure is a process memory peak after two batches of
+native copies survived to a batch boundary. The accounting totals
+reconcile. The trial stops at the peak, so recovery time is unknown.
+Earlier pressure did not reliably prevent the overlap. Do
+not promote `f8f13a3` or repeat A4. Follow the
+[within-batch investigation](qualification-campaign.md#before-another-full-attempt)
+before selecting another change.
+
+The private archive `target/mac-memory-21/macos15-comparison.zip`
+contains 31 verified entries including the job annotations, both
+executed log archives, per-trial samples, comparison scripts and hashes.
+SHA-256 `313ec646f3e3d5867c491c111abe1dfbdd8349e72a6f676d1924f50643de08ef`.
 
 #### Within-batch allocation and mapped copies
 
-The [baseline trace](https://github.com/valerypopoff/ndarx/actions/runs/49353541639)
-saw twelve simultaneous buffers before the first release. The
-[mapped-copy experiment](https://github.com/valerypopoff/ndarx/actions/runs/49362158502)
-returned copy pages promptly after release but grew by 164.89 MiB
-in the optimized ledger trial. Four backings remained at sample three
-and eight at sample ten. Preserve both findings when reviewing the
-[Windows comparison](native-memory-ownership.md#development-checkout-validation).
+**2026-12-14. Verification failed the growth limit.** The
+[allocation tracer](https://github.com/valerypopoff/ndarx/commit/84bd7dc916e299a907fbd996cb9e37308475ee55)
+used the original pressure schedule. Run #4 first received no runners.
+The two retries produced one [debug trace job](https://github.com/valerypopoff/ndarx/actions/runs/49353541639/job/151897494787)
+and one [optimized trace job](https://github.com/valerypopoff/ndarx/actions/runs/49353541639/job/151909007343).
+The third attempt inherited the debug result. Count it only once.
+
+Each child used the same 900,000 × 8 Float64 import and three deep
+copies, serial marking, three turns, and strict 768 MiB peak and 128 MiB
+growth checks. A bounded native trace captured RSS at reservation, fill,
+charging, deallocation and batch boundaries. The diagnostic build perturbs
+timing, so its pass rate cannot establish ordinary reliability.
+
+| Trace | Passed | Max simultaneous buffers | Highest event RSS (MiB) | Copies with immediate RSS fall over 50 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline debug | 12/12 | 8 | 554.14 | 0/324 |
+| Baseline optimized | 11/12 | 12 | 771.34 | 0/303 |
+| Mapped optimized | 12/12 | 8 | 552.20 | 324/324 |
+
+Baseline optimized trial ten filled twelve separate buffers before
+the first release. RSS reached 771.22 MiB on the last fill and remained
+at 771.34 MiB after eight releases. The passing trials reused eight
+addresses each. Across the baseline, none of the 841 buffer releases
+immediately lowered RSS. The peak therefore preceded deallocation, and
+the process retained resident pages after ownership ended.
+
+[Run #5](https://github.com/valerypopoff/ndarx/actions/runs/49362158502)
+tested [`a649ad3`](https://github.com/valerypopoff/ndarx/commit/a649ad3c4198082053219bf8c4f067ba4d06820a).
+It uses private anonymous mappings for macOS deep copies larger than
+8 MiB. The [optimized job](https://github.com/valerypopoff/ndarx/actions/runs/49362158502/job/151911926923)
+showed a 54.92–54.94 MiB RSS decrease on each of 324 mapped copy
+releases. All 108 heap-backed import releases retained their pages at
+the immediate sample. None of those traces reproduced twelve simultaneous
+buffers, so the original within-batch peak remains a risk.
+
+All 789 optimized Rust unit tests and all 15 ordinary processes passed.
+Ordinary rapid copies peaked at 387.47 MiB. Across all ordinary controls
+the maximum peak was 623.63 MiB and maximum warm growth was 0.56 MiB.
+The separate ownership build passed 14 of 15 trials. In copy trial one,
+batch three had four live buffers and 387.03 MiB RSS. Batch ten had eight
+and 551.92 MiB RSS. The 164.89 MiB increase matches three additional
+resident copies. Mappings returned pages on release but could not reclaim
+buffers awaiting finalization. The final workflow check rejected the run.
+The [debug job](https://github.com/valerypopoff/ndarx/actions/runs/49362158502/job/151911926109)
+received no runner on attempt one. Cross-compilation does not qualify it.
+
+Keep this candidate isolated. The private archive
+`target/mac-memory-21/allocation-vs-mapping.zip` contains 30 verified
+entries, including job metadata, logs, parsed events and checksums.
+SHA-256 `39dbaab37ed4927407b911a493b176bb36424ef2dce5534568f519fc67b950a5`.
+
+## A4 run 49304969146
+
+**2026-12-14. Hosted capacity stop.** [Release #20](https://github.com/valerypopoff/ndarx/actions/runs/49304969146)
+attempt 1 ran from 18:07:41 to 18:23:46 Tbilisi time. The new public branch
+`codex/p61-native-reclaim`, rehearsal input and GitHub revision all matched
+[the A3 freeze](#a3-successor-c1c239d). The public default branch stayed at
+`5d1616b`. The cap remained 10 GB before transfer and at dispatch.
+[GitHub's billing policy](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+requires a higher configured limit for cache overage charges. The reported
+10.18 GiB did not require deleting caches or changing the limit.
+
+At 18:23:02 GitHub cancelled both macOS 15 ARM64 quality jobs,
+[Node 22](https://github.com/valerypopoff/ndarx/actions/runs/49304969146/job/151707096834)
+and [Node 24](https://github.com/valerypopoff/ndarx/actions/runs/49304969146/job/151707096963).
+Each waited 15 minutes and one second, acquired no runner and executed
+zero steps. Both checks reported capacity constraints. The remaining
+work was stopped at 18:23:29 under the [campaign rule](qualification-campaign.md#authorized-execution-only).
+
+GitHub confirmed 14 successes, 14 cancellations and zero artifacts.
+On each Node major, Ubuntu passed 5,476 tests and Windows passed 5,475
+with one skip. All four also passed 92 additional tests each. The other
+cancellations covered three running fuzz jobs and nine downstream entries.
+No test failed. Neither macOS memory profile nor packaged SPDX was tested.
+There was no A5 input. [Release #21](#a4-run-49313036898) reused the same
+commit and branch with fresh authorization and no inherited results.
+
+The private archive
+`target/a4-c1c239d-r20/local-evidence-49304969146-1.zip` contains 33
+verified inputs including both check annotations and the 236-entry run
+log ZIP. SHA-256
+`cae2d7097c7164ec405cfbcaf5f35cadbde4dfd5258be92d617aee2bf8c65ab6`.
+
+## A4 run 49289608828
+
+**2026-12-14. A4 blocked by native memory.** [Release #19](https://github.com/valerypopoff/ndarx/actions/runs/49289608828)
+attempt 1 ran from 16:47:10 to 16:50:18 Tbilisi time. The remote branch
+`codex/p61-spdx-repair`, reviewed input and resolved SHA matched the
+[A3 freeze](#a3-successor-483a86d). Both macOS jobs acquired runners.
+The [macOS 15 ARM64 Node 24 quality job](https://github.com/valerypopoff/ndarx/actions/runs/49289608828/job/151653401017)
+failed at 16:49:25 on the debug addon. The operator requested cancellation
+at 16:50:00 under the [stop rule](qualification-campaign.md#authorized-execution-only).
+GitHub confirmed eight successes, one failure and 19 cancellations, with
+zero artifacts. The downloaded-binding SPDX check and finalization remain
+open. No A5 package set exists.
+
+**Recurrent failure.** On Node 24.23.0 and V8 13.6.233.17-node.66,
+the [serial-marking composition](../tests/spec/native-memory.test.ts#L73)
+exceeded the strict 768 MiB RSS limit on the third batch. Each row below
+is a distinct failed process. Neither reached the ten-batch growth check.
+
+| macOS ARM64 Node 24 | Batch 1 RSS | Batch 2 RSS | Batch 3 RSS | JS heap used at batch 3 |
+| --- | ---: | ---: | ---: | ---: |
+| [Release #16](#a4-run-49181733061), optimized | 362.48 MiB | 545.67 MiB | 790.00 MiB | 4.75 MiB |
+| Release #19, debug | 364.53 MiB | 547.69 MiB | 792.03 MiB | 4.57 MiB |
+
+Release #19 sampled 830,504,960 bytes, 25,198,592 above the ceiling.
+The ordinary and additional live-graph tests both passed in that job.
+The [8 KiB reporting schedule](https://github.com/valerypopoff/ndarx/blob/483a86dd49155c8b29f8628063f39e1c0fbafa78/src/external_memory.rs#L159) passed
+[Release #17](#a4-run-49222420026) in both builds. The unchanged memory
+code also passed the debug suite in [Release #18](#a4-run-49284618898).
+Those passes do not establish reliable reclamation. The samples alone
+cannot distinguish live backings from retained allocator pages.
+
+The [successor investigation](#serial-marking-investigation) compares live
+backing bytes, external charges and RSS across both builds. Preserve the
+ordinary, live-graph, CSV and export controls, both original limits and
+the SPDX fix for the packaged suites.
+
+The private archive `target/a4-483a86d-r19/local-evidence-49289608828-1.zip`
+contains 26 verified inputs including the 246-entry GitHub log ZIP, exact
+samples, annotations, cancellation receipts and empty artifact inventory.
+SHA-256 `3730e8d8cdbcb6355b27f52fcc9928f9320a9e45662a8a5b893823a3e4f49201`.
+
+## A4 run 49284618898
+
+**2026-12-14. Hosted capacity stop.** [Release #18](https://github.com/valerypopoff/ndarx/actions/runs/49284618898)
+attempt 1 ran from 16:19:15 to 16:35:36 Tbilisi time. The branch
+`codex/p61-spdx-repair`, reviewed input and resolved commit all matched
+[the frozen A3 revision](#a3-successor-483a86d). GitHub cancelled the
+[macOS 15 Node 22 quality job](https://github.com/valerypopoff/ndarx/actions/runs/49284618898/job/151636036279)
+at 16:34:27 after 15 minutes and one second with no assigned runner and
+zero steps. The check annotations reported failed runner acquisition and
+macOS ARM64 capacity constraints. The operator stopped the remaining jobs
+at 16:35:07 under the [campaign stop rule](qualification-campaign.md#authorized-execution-only).
+
+GitHub recorded 15 successes, 13 cancellations and no failed jobs.
+Windows and Ubuntu passed the JavaScript suites on both Node majors.
+The macOS Node 24 source suite also passed. Three fuzz jobs and nine
+downstream entries were cancelled along with the unassigned prerequisite.
+No release binaries, observations or candidate bundle were produced.
+The downloaded-binding SPDX regression from [Release #17](#a4-run-49222420026)
+remains untested on the hosted repair. A4 and A5 remain open.
+
+The capacity stop allowed a fresh run on the same source. [Release #19](#a4-run-49289608828)
+supersedes that retry decision. Do not combine partial results. The Windows and Debian offline
+dependency probes used no candidate packages and give no A5 credit.
+
+The private archive `target/a4-483a86d-r18/local-evidence-49284618898-1.zip`
+retains 25 verified inputs including the 251-entry log ZIP, runner
+annotations, cancellation receipts and empty artifact inventory. SHA-256
+`47587be38ef04a5d2da1860dcccc4da2040b61efe80a26a40484c3d49df3f837`.
+
+## A3 successor 483a86d
+
+**2026-12-14. Local A3 passed with a recorded retry.** Branch
+`codex/p61-spdx-repair` at `483a86dd49155c8b29f8628063f39e1c0fbafa78`,
+tree `c0eb9be2205393218b12c3558280c720c70e74ef`, changes five files
+relative to [the Release #17 source](#a3-successor-dd583da). All 699
+files were checked. Development optimizations and the Pyodide harness
+are outside this freeze. A4 remains open.
+
+With empty Windows caches, pinned Rust activation took 20,054 ms,
+locked fetching took 12,275 ms and offline metadata took 166 ms.
+This reproduces a setup cost exceeding 30 seconds. The original macOS
+log cannot apportion that time. Both downloaded-binding suites now
+[prepare sources before testing](releasing.md#ci-release-sequence).
+The two independent generations, license reads, byte comparisons and
+30-second deadline remain intact. Require the hosted macOS check.
+
+- Windows passed all 99 commands in 100 attempts. A Node 24 Git status
+  test took 5,617 ms against 5,000 ms while other builds ran. After those
+  builds ended, the isolated test took 2,726 ms and the SPDX test 996 ms.
+  The full Node 24 native repeat passed at the original limits. Both Node
+  versions passed 5,566 native tests with one skip, 5,459 Wasm tests with
+  108 skips and parity. Rust passed 827 default and 824 scalar checks.
+- All four pinned Linux builds embedded the commit. Both fixture runs
+  matched. I started the first Linux diagnostic run before compiling
+  the loader and JS entry. Two tests failed on missing files. After the
+  build the full diagnostic run passed 571 tests. Debian passed 5,567
+  debug and 29 optimized checks per Node major, plus 30 worker exits each.
+- Windows passed 139,776 bounded comparisons, four memory reports and
+  30 ordinary controls. Peak RSS was 805.06 MiB and maximum growth was
+  68.93 MiB under the separate application limits. Debian passed 79
+  application tests and 34,944 comparisons. All 63 composition controls
+  stayed below 768 MiB peak and 128 MiB growth.
+
+The private archive `target/p61-spdx-a3/private-local-a3-483a86d.zip`
+includes the original failures. All 452 files were rechecked. SHA-256
+`a5b96db9d6bfb1ed410774d3d639bb8aa3377a3360fe4a49c3966a5c1499463f`.
+
+## A4 run 49222420026
+
+**2026-12-14. A4 blocked.** [Release #17](https://github.com/valerypopoff/ndarx/actions/runs/49222420026)
+attempt 1 ran from 09:50:21 to 10:17:41 Tbilisi time. The new branch
+`codex/p61-arm-repair`, dispatch input and run all matched the
+[A3 commit](#a3-successor-dd583da). The one authorized rehearsal ended
+with 42 successes, one failure and seven cancellations under the
+[stop rule](qualification-campaign.md#authorized-execution-only).
+Remote `main` stayed at `5d1616b`. Nothing was tagged or published.
+
+Both [Release #16 regressions](#a4-run-49181733061) passed in this run.
+All four Linux ARM64 runtime jobs used native ARM64 runners. The
+[Alpine Node 22 log](https://github.com/valerypopoff/ndarx/actions/runs/49222420026/job/151436616506)
+confirms the installed addon, 30 telemetry, 44 preprocessing and five
+finance tests, TypeScript and exit 0. On macOS ARM64 Node 24.23.0 the
+[debug](https://github.com/valerypopoff/ndarx/actions/runs/49222420026/job/151426984447)
+and [optimized](https://github.com/valerypopoff/ndarx/actions/runs/49222420026/job/151436616502)
+jobs passed all 21 memory tests including the three composition cases.
+Keep the 768 MiB peak and 128 MiB growth limits.
+
+**New blocker.** The optimized macOS ARM64 Node 24 job failed the
+[deterministic SPDX and notices test](../tests/spec/supply-chain.test.ts#L99).
+Vitest reported 43,841 ms against 30,000 ms. The same test took
+594 ms in the debug job. Each generation invokes
+[`cargo metadata --locked`](../scripts/generate-supply-chain.mjs#L281)
+and reads dependency licenses. The debug job installs Rust and builds
+locally first. The optimized job downloads the binding without that
+preparation. The log identifies a timeout, with no reported content
+mismatch or per-operation timings. Measure cold toolchain and dependency
+setup separately from generation before choosing a repair. Preserve
+both independent generations and the byte-for-byte comparisons.
+
+The 622-entry log archive, job and cancellation receipts, test timings
+and artifact ZIPs are retained in `target/a4-dd583da-r17/`. All eight
+package hashes match manifest SHA-256
+`addd556e2b1673f4f3c24461bd28a048cc48225104b976e4349594b072b73b98`.
+Only the fixed comparison and the inherited comparison's in-progress
+marker were uploaded. No finalized candidate exists for A5.
+The 32 files in `local-evidence-49222420026-1.zip` were rechecked.
+Its SHA-256 is `374d9e5e1b105f3a46579b0f5d1990e26167a47b8a263109eba57ed93af9ec84`.
+
+## A3 successor dd583da
+
+**2026-12-14. Clean local A3 passed.** The local branch
+`codex/p61-arm-repair` points to `dd583daa00e6e11ee38c3c39a1f65537112e6d7d`,
+tree `7ffd8eeb8984d63e266e675c29e44249567a4a8f`. After the
+[inventory stop](#a3-stopped-at-2191fed), the corrected source passed
+the inventory check before the freeze and again after packaging.
+All 699 files, lock hashes and the clean checkout were verified.
+The 12 separate Pyodide changes and this post-run entry are outside the
+freeze. This local result preceded [Release #17](#a4-run-49222420026).
+
+| Check | Local result on this revision |
+| --- | --- |
+| Windows | 99 commands passed from 09:20:17 to 09:45:09 Tbilisi time. Rust passed 827 default, 824 scalar and seven native accounting tests. Node 22.22.3 and 24.15.0 each passed 5,565 native tests with one Linux-only skip, 5,458 scalar Wasm tests with 108 skips and full backend parity. |
+| Linux | All four pinned builds embedded the commit. Two NumPy regenerations matched. Debian x64 Node 22.23.5 and 24.22.3 each passed 5,566 debug tests, 29 optimized checks and 30 sequential worker exits. Both ran the Linux shell failure cases. Process and cold-toolchain regressions passed. Linux diagnostics passed 571 tests. |
+| Applications | Windows passed 139,776 bounded comparisons, install recovery, four memory reports and 30 ordinary controls. Under the separate 1 GiB application limit, batch Float64 peaked at 804.18 MiB and maximum growth was 60.65 MiB in CSV Float64. Debian verified three Wasm flavors, 79 application tests and 34,944 bounded comparisons. |
+| Composition | All 63 extra processes kept the 768 MiB peak and 128 MiB growth limits. The 21 ordinary runs peaked at 375.89 MiB with 0.25 MiB growth, 21 serial runs at 537.44 MiB with 61.13 MiB growth, and 21 serial live-graph runs at 467.17 MiB with 9.59 MiB growth. |
+
+The composition totals include nine optimized Debian runs with the
+[failed macOS job's](#a4-run-49181733061) Node 24.23.0 and V8
+13.6.233.17-node.66. These peaked at 456.29 MiB with maximum growth
+0.12 MiB. That runtime also passed 39 focused tests. Only a hosted
+macOS ARM64 run can close the original platform failure.
+
+**Additional Alpine diagnostic.** The pinned ARM64 Alpine Node 22 image
+under local emulation loaded the new native addon using the matching
+root archive and the ARM64 musl build with SHA-256
+`ec55b8df4d645fe7a5838f2fbfad20f949919093823b80b00b3d4df2b64da5fd`.
+CommonJS, ESM and 30 telemetry, 44 preprocessing and five finance tests
+passed. A separate replay of the original eight archives exercised the
+new shell markers through exit 0. The logs preserve two local harness
+errors involving PowerShell line endings and Alpine tar member names.
+Neither replay establishes native ARM64 behavior or explains the hosted
+illegal instruction.
+
+**Private evidence.** The 446 files in
+`target/p61-arm2-a3/private-local-a3-dd583da.zip` were rechecked after
+archiving. ZIP SHA-256 is
+`d914423a19a94aed6a35676214386a67ec4a193e55b66933deb49fe258146c0a`.
+The separate `target/p61-arm-diagnosis/local-diagnostics-dd583da.zip`
+keeps the experiments, stopped controls and Alpine logs separate from A3.
+The [A4 rehearsal](#a4-run-49222420026) used this exact source.
 
 ## A3 stopped at 2191fed
 
@@ -1698,7 +3186,7 @@ between candidates.
 
 - [x] The repository owner, admin access and active release workflow are recorded. Campaign spending and dispatch require separate approval.
 - [x] The T/B/F cases, references, budgets and negative controls are frozen and rehearsed locally.
-- [ ] Windows 11 x64 and Linux, complementary Node majors, native and bounded fallback, and both isolated blind environments are prepared.
+- [x] Windows 11 x64 and Linux, complementary Node majors, native and bounded fallback, and both isolated blind environments are prepared.
 - [x] Local [P4.5 negative tests](developer-preview.md#p45-promotion-rehearsal) cover incomplete or mismatched evidence and the protected workflow wiring. The hosted decision remains open.
 - [ ] The repository/package ownership, visibility, protected-reviewer and credential prerequisites are directly checked.
 - [x] A2 records the exact included-source dispositions and explicit limitations; no focused blocking product defect was reproduced. A3 still owns clean-candidate health validation.
@@ -1717,9 +3205,10 @@ between candidates.
 - [x] The [worker repair](#a3-successor-521469b) passed A3 and both hosted Ubuntu suites. [Release #10](#a4-run-49113249557) failed during Linux packaging.
 - [x] The [Docker repair](#a3-successor-d7d8929) passed clean A3 and all hosted builds. [Release #11](#a4-run-49119329329) stopped during comparison and ARM64 checks.
 - [x] Local ARM64 musl telemetry and both full comparison schedules passed on the retained archives with revised tests and runner.
-- [ ] Repeat clean A3 on a new reviewed successor containing both repairs.
-- [ ] The hosted archive bundle and four observations are retained and validate together.
-- [ ] The complete A5 matrix and both blind tasks pass on that unexpired bundle. The approved report digest and decision are recorded.
+- [x] [Clean A3](#a3-successor-c3ed81b) and [Release #30](#a4-run-49722861977) passed on `c3ed81b`. Its hosted archive bundle and four observations validated together.
+- [x] The [recovery](#a3-successor-bc3f008) and [assisted publisher](#a3-successor-e518d17) successors each passed clean A3.
+- [x] Verified the independent A4 bundles and four observations for [#31](#a4-run-49745626665) and the preferred publisher [#32](#a4-run-49750877257).
+- [x] The complete A5 matrix and both blind tasks passed on #32. The [decision and sealed report digest](#a5-decision-for-release-32) apply only until record expiry.
 - [ ] Promotion, registry verification, incident ownership and seven monitored days pass. Track M7 separately for every release.
 
 Unknown access, unavailable required environments and expired bundles

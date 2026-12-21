@@ -1,10 +1,10 @@
 # Speed evidence and historical execution packets
 
-**Reconciled 2026-10-23:** current source has no accepted competitive speed
-percentage. [plan.md](../plan.md) and the [current performance plan](competitive-improvement-plan.md#performance-answer-and-optimization-rules)
-own execution. The historical packets below retain protocols and results;
-local installed-package decisions can proceed without a seven-platform A4 bundle,
-while protected/public release evidence still requires its original provenance.
+[The execution queue](../plan.md) sets priorities. The
+[performance rules](competitive-improvement-plan.md#performance-answer-and-optimization-rules)
+govern local comparisons. The dated protocols and results below preserve
+the original retry budgets. Public performance claims require separate
+review of comparable retained artifacts.
 
 ## Historical status at the September update
 
@@ -283,7 +283,7 @@ batch 50 repeatedly requested one additional 802,816-byte buffer and batch
 of N-API finalizer lag or Node throughput. Five example tests pass with and
 without default core features. Complete reports are in the ignored local
 `benchmarks/reports/local/2026-09-27-q3-core-allocation-v1/` directory.
-The same-binary Node A/A and core placement evidence in `../plan.md` still
+The same-binary Node A/A and core placement evidence in [plan history](../plan-history.md) still
 make a performance decision inconclusive. No safe disjoint facade, adapter,
 conversion or kernel fix was isolated; do not invent one to bypass Q2's
 latency/RSS gate. The 32 MiB production surplus allowance (within the separate total per-pool
@@ -396,11 +396,11 @@ predeclared baseline-MAD rule is too blunt for a candidate whose purpose is
 to remove that instability; any alternative stability-repair rule must be
 frozen **before fresh measurements** and keep the existing correctness,
 control, preservation and memory requirements. See the prospective Q1
-policy work in `../plan.md`; no v1–v3 report is grandfathered into acceptance.
+policy work in [plan history](../plan-history.md); no v1–v3 report is grandfathered into acceptance.
 The prospective rule is now implemented and tested, but the first fresh
 before/after sum pair also stopped: its 1M candidate stable row had 7.87%
 within-run MAD. The single-pair comparator is inconclusive. No later stages
-were run; the immutable v4 originals are listed in `../plan.md`. That pair
+were run; the immutable v4 originals are listed in [plan history](../plan-history.md). That pair
 also predates the final frozen rule timestamp and cannot be reused for a
 stability-repair acceptance decision. Q1 measured acceptance is now BLOCKED
 under the bounded-retry rule, with the guard retained provisionally and no
@@ -546,7 +546,7 @@ calibration details.
 | S1 — make the peer run artifact-bound | Add a report-only `workflow` mode to `scripts/benchmark-retained-package.mjs`, reusing its validated archive installer. Pass the installed root explicitly through `benchmarks/workflow-diagnostics.mjs` into every fresh child and owned worker; `benchmarks/workflow-adapters.mjs` must resolve `ndarx-stable` only below that root and reject fallback to checkout `dist/`. Bind report provenance to the same root-plus-seven manifest, installed entry bytes, selected backend and per-run receipt; retain `reportOnly`/`claimEligibility: false`. Cover CLI injection, path escape, missing install, backend drift, worker propagation and cleanup in the existing runner/workflow tests. No second installer or new canonical benchmark schema. | Source and focused fixture tests **DONE locally**. Full-profile exact-archive smoke **OPEN** until A4 archives exist. Any source edit here creates a new candidate SHA and reopens A3. |
 | S2 — freeze and assemble | Commit S1 plus its developer docs; run [A3's full ordered matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix) on that exact clean SHA. With the user's separate operator authorization, run hosted non-publishing A4 and retain its root plus seven native archives, four required observations, run/attempt identity and manifest digest. Verify the archive set before any timing. | **PARTIAL:** `ddac1b4`, `09e696e`, `8139a61`, `ecc1fc5` and `01a3a61` passed clean A3 but their authorized A4 runs failed. `f48e534` passed a new 51/51-command clean A3 and 12-artifact audit; no A4 has run for it. The newer output change requires its own A3/A4 if kept. No exact hosted archive/observation is accepted; no tag or publication was authorized. |
 | S3 — answer before optimizing | On a reserved quiet host, repeat the current NumPy 2.5.3 preflight and run three independent `bench:retained --suite comparison` reports plus `bench:alpha:floor` exactly as in [the current scorecard](benchmarking.md#current-alpha-scorecard). In a *separate* quiet window, run the S1 retained workflow full profile in at least three fresh processes per peer/case. Record idle/load, power/thermal and concurrent-work checks, CPU/OS/Node, compiler, BLAS identity and observed NumPy pool counts, ndarx/peer backend, raw rounds, setup/conversion, warm and cold task, RSS and failure receipts. Do not run builds, installs, tests or another benchmark during timed regions. | Per-case PASS/BELOW-FLOOR/INCONCLUSIVE/INVALID NumPy table; separate descriptive JS-peer and workflow table with provenance, correctness and process variation. **OPEN:** the 2026-09-27 externally idle-checked three-run NumPy scorecard and full three-process peer/workflow profile are checkout diagnostics only; their result table is above. Quiet-host *retained* NumPy and exact-archive peer packets, plus the retained floor evaluation, are still missing. A busy host or invalid provenance is not a slowdown. |
-| S4 — settle existing source decisions | Use the current-source applicability check and bounded Q1 reduction A/A + matched guard packet, then Q2 pool-policy latency/absolute-RSS packet in `../plan.md`; the old September matched pair cannot certify changed `js/stable-api.ts`, `js/loader.ts` or `src/lib.rs`. Do not reset the recorded retry budget. Keep safety fixes on both sides and choose keep/revise/reject/blocked with exact target and preservation cases. Run this in its own quiet window; it may finish before S2, but an accepted shipped-source edit then requires a fresh A3/A4 before S3 can describe that new source. | Explicit Q1 and Q2 decisions, not just new runner outputs. **OPEN**. Their historical 2.2.6 23-case comparison stays separate from S3's current 2.5.3 scorecard. S3's initial current-source answer does not mark Q1/Q2 or the post-Q2 scorecard DONE. |
+| S4 — settle existing source decisions | Use the current-source applicability check and bounded Q1 reduction A/A + matched guard packet, then Q2 pool-policy latency/absolute-RSS packet in [plan history](../plan-history.md); the old September matched pair cannot certify changed `js/stable-api.ts`, `js/loader.ts` or `src/lib.rs`. Do not reset the recorded retry budget. Keep safety fixes on both sides and choose keep/revise/reject/blocked with exact target and preservation cases. Run this in its own quiet window; it may finish before S2, but an accepted shipped-source edit then requires a fresh A3/A4 before S3 can describe that new source. | Explicit Q1 and Q2 decisions, not just new runner outputs. **OPEN**. Their historical 2.2.6 23-case comparison stays separate from S3's current 2.5.3 scorecard. S3's initial current-source answer does not mark Q1/Q2 or the post-Q2 scorecard DONE. |
 | S5 — one measured product improvement | Select the largest repeat-stable, user-relevant supported deficit from S3/S4. Before editing, state its owning cost (facade, conversion, allocation/finalization, reduction, GEMM or copy), baseline, falsifiable hypothesis and preservation rows. Inspect `js/stable-api.ts`, `src/lib.rs`, `crates/core/src/{ufunc,reduce,pool,linalg,blas}.rs` only as indicated by layer probes; change one owner at a time. Run focused semantic/alias/lifetime tests, native and forced-Wasm checks, exact workflow, retained memory and matched before/after timings. | Keep a change only with repeat-stable target improvement, no >10% preservation loss, passing correctness and acceptable *absolute* memory. Rebuild/re-freeze/repeat A3/A4 and S3 for any changed shipped source before a release-candidate claim. **OPEN**; optimization is not required to report an honest S3 result. |
 | S6 — publish the answer | Add a dated evidence table to `docs/performance-catch-up-plan.md` and the candidate evidence ledger: source/archive hashes, report paths, raw and accepted ratios, numerical/copy contract, host/thread/backend, variability, limitations, Q1/Q2 dispositions and next bottleneck. Update `../plan.md` and `../ROADMAP.md` statuses. For a public speed claim or beta performance gate, complete the separately reviewed controlled-host baseline, required native/Wasm and memory scopes, authenticated workflow and independent repetition under R5.1-B4. | A narrow, reproducible per-case answer or explicit UNKNOWN; no averaged "faster than NumPy" slogan from report-only/local evidence. **OPEN**. |
 

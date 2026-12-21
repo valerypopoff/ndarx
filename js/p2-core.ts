@@ -984,8 +984,9 @@ export {
 // ---------------------------------------------------------------------------
 
 export function nanToNum(a: NdArrayLike, nan = 0, posinf?: number, neginf?: number): NdArrayLike {
-  const pinf = posinf ?? 1.7976931348623157e+308;
-  const ninf = neginf ?? -1.7976931348623157e+308;
+  const limit = a.dtype === 'float32' ? 3.4028234663852886e38 : Number.MAX_VALUE;
+  const pinf = posinf ?? limit;
+  const ninf = neginf ?? -limit;
   return unaryMap(a, (x) => {
     if (Number.isNaN(x)) return nan;
     if (x === Number.POSITIVE_INFINITY) return pinf;

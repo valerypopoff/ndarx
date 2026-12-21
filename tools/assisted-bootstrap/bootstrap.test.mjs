@@ -10,7 +10,8 @@ import { DIRECT_PUBLISH_GUARD } from '../../scripts/package-contract.mjs';
 import { getPhysicalTemporaryDirectory } from '../../scripts/physical-temporary-directory.mjs';
 import { activeRun, execute, snapshot } from './registry.mjs';
 import { readFileSync, existsSync } from 'node:fs';
-import { runSession, npmArgs, isolated, prepare, claim } from './operator.mjs';
+import { isolated } from './environment.mjs';
+import { runSession, npmArgs, prepare, claim } from './operator.mjs';
 import { names, version, workflow, ref, repository, policy, toolkit, encode, hash, openHandoff,
   describe, seal, validateApproval, verifyStatement, statementType, slsa } from './handoff.mjs';
 
@@ -187,8 +188,10 @@ test('cancellation, ambiguous write and platform drift block further writes',asy
   }
 });
 test('npm login isolation, detached provenance and restricted commands',()=>{
-  const env=isolated(base,{...process.env,NODE_AUTH_TOKEN:'secret',NPM_CONFIG_PASSWORD:'secret',NODE_OPTIONS:'secret'});
+  const env=isolated(base,{...process.env,NODE_AUTH_TOKEN:'secret',NPM_CONFIG_PASSWORD:'secret',NODE_OPTIONS:'secret',
+    ComSpec:'secret',BROWSER:'secret',NPM_CONFIG_BROWSER:'secret'});
   assert.ok(!Object.values(env).includes('secret'));
+  assert.equal(env.npm_config_browser,'false');
   assert.equal(env.npm_config_ignore_scripts,'true');
   assert.equal(env.npm_config_fetch_retries,'0');
   const args=npmArgs('publish','ndarx',base);
@@ -247,7 +250,9 @@ test('interactive session preserves bytes, stops on uncertainty and always attem
         assert.equal(home,options.cwd);
         assert.equal(options.env.HOME,home);
         assert.equal(options.env.npm_config_fetch_retries,'0');
+        assert.equal(options.env.npm_config_browser,'false');
         const command=args[0];
+        if(command==='login') assert.deepEqual(args,['login','--auth-type=web']);
         commands.push(command);
         if(command==='publish') {
           const entry=handoff.entries[count++];

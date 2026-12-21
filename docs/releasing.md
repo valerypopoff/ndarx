@@ -1,19 +1,25 @@
 # Packaging and releasing
 
+**Beta preparation, 21 December 2026.** See [the release criteria](beta.md)
+and [read-only rehearsal](development.md#beta-rehearsal) for `0.1.0-beta.1`.
+The alpha procedures below are historical. They cannot publish the beta.
+Use local build, pack and consumer checks for [product development](../plan.md#execution-queue).
+The distribution procedures below remain for reference. Previous approvals
+do not authorize any new dispatch or registry write.
+
 This is the canonical distribution procedure for ndarx. Product readiness is governed by [`PRODUCT.md`](../PRODUCT.md) and the release gates in [`ROADMAP.md`](../ROADMAP.md). A working package assembly does not override those gates.
 
-The 2026-09-05 plan audit closed the R2.1-B/C source prerequisites in
-[`plan.md`](../plan.md). Schema-2 candidate records bind the required retained
-alpha observations, and recovery-alpha validation accepts `alpha.N` without
-weakening the separate alpha.1 bootstrap and later-alpha OIDC authority rules.
-The hosted rehearsal, A5 evaluation and approvals remain separate.
+Schema-2 candidate records bind the required retained alpha observations.
+The [lifecycle design](alpha-candidate-lifecycle-plan.md) separates
+`alpha.1` bootstrap from later `alpha.N` OIDC authority. Hosted rehearsal,
+A5 evaluation and publication approvals are independent.
 
 ### macOS ARM64 runner allocation
 
-The reusable CI job `js-test-macos-arm64` runs Node 22 then 24 on one
+The reusable CI job `js-test-macos-arm64` runs Node 22, 26 then 24 on one
 standard `macos-15` runner. Pushes and pull requests stop after the debug
 checks. Only the manual rehearsal passes the validated `release_revision`.
-After both debug checks succeed, the [ARM64 build](../.github/scripts/build-macos-arm64.sh)
+After all three debug checks succeed, the [ARM64 build](../.github/scripts/build-macos-arm64.sh)
 uses Node 24, pinned Rust, a new detached worktree, a fresh target directory
 and locked dependencies. It checks the dispatch mode, SHA, runtime, clean
 source and embedded binding identity. The upload contains only
@@ -31,17 +37,17 @@ Assembly requires successful quality, safety, the six remaining native
 builds and Wasm. A missing binding fails assembly. Never reuse intermediate
 artifacts across attempts. After assembly, the required
 `test-native-macos-arm64` job downloads the binding, Wasm output and release
-archives for that attempt. It runs both majors on a separate ARM64 runner.
+archives for that attempt. It runs all three majors on a separate ARM64 runner.
 Intel and publication jobs remain independent.
 
 Each setup selects the requested Node version. The [per-version script](../.github/scripts/test-macos-arm64.sh)
 checks Node, platform, architecture and revision, then uses a fresh detached
 worktree and `npm ci`. The release checks copy the inputs into each worktree,
-fetch locked license sources and run the native suite offline. Inspect both
-validation steps, including all four memory controls at the original strict
+fetch locked license sources and run the native suite offline. Inspect all three
+validation steps and each native memory control at the original strict
 768 MiB RSS and 128 MiB growth limits. Application limits also stay unchanged.
-A Node 22 failure leaves the job failed while Node 24 still runs when shared
-setup succeeded. Cancellation stops the pair. A failed Node setup cannot
+A failed leg leaves the job failed. Later legs still run after successful
+shared setup. Cancellation stops the remaining legs. A failed Node setup cannot
 fall back to the previous executable.
 
 The candidate record requires the ARM64 release job alongside the remaining
@@ -51,7 +57,13 @@ and candidate-record tests after changing either workflow.
 
 ### Application acceptance before publication
 
-Use `0.1.0-alpha.1` on `next` for the first public experimental release.
+**Historical alpha protocol.** [Release #31](alpha-candidate-evidence.md#a4-run-49745626665)
+tested the next-only recovery fix. [Release #32](development.md#candidate-status)
+did not complete publication. The local [assisted operator](assisted-bootstrap.md)
+includes the Windows login repair. Neither the old evidence nor local tests
+authorize a new release.
+
+The archived protocol targeted `0.1.0-alpha.1` on `next`.
 The local Windows ZIP stays outside the publishing path. No recruitment,
 external application quota or adoption is required. Follow the
 [checklist](alpha-release-checklist.md#a5-application-and-developer-experience-evidence).
@@ -107,7 +119,7 @@ Release CI uses:
 - Rust <!-- ndarx-claim: rust-toolchain-version -->`1.95.0`<!-- /ndarx-claim --> from `rust-toolchain.toml` for native and Wasm builds;
 - `Cargo.lock` with every Cargo command using `--locked`;
 - Node.js 24 for every JavaScript-based build, assembly, and publication stage;
-- the supported Node.js consumer matrix of 22 and 24; and
+- the supported Node.js consumer matrix of 22, 24 and 26; and
 - `wasm-pack` `0.13.1` for release Wasm artifacts.
 
 Linux build toolchains and target-runtime containers in the release workflow retain readable tags but are pinned by immutable registry digest. The Linux native-build containers invoke pinned Cargo directly and rename the resulting `cdylib`; they do not run the images' bundled Node/npm, so an older embedded Node binary cannot silently become release tooling below the supported floor. Host-side native builds and every other JavaScript-based release stage use Node 24. Every release action, including the Rust toolchain selector, is pinned to a reviewed commit SHA. Refresh a digest or action SHA only as an explicit dependency update: inspect the candidate, review its architecture/toolchain or action changes, replace every matching reference, and rerun the complete release workflow. A moving tag alone is not a reproducible release input.
@@ -218,7 +230,7 @@ The command validates every retained archive, starts digest-pinned Verdaccio 6.8
 
 Before publishing the retained candidate, the command seeds lightweight synthetic baseline versions for all eight package names under `latest`. It then publishes the retained platform archives first and root last under `next`, installs `ndarx@next` anonymously on the real host, runs the compact alpha workflow and diagnostics, and performs metadata-only root installs with explicit npm `os`, `cpu`, and `libc` overrides for all seven retained selector tuples. Every install must contain the requested root version and exactly one matching platform version.
 
-The same ephemeral registry rehearses recovery without altering retained archives. It removes the retained root's `next` tag first, removes all platform `next` tags, deprecates all eight retained versions, publishes synthetic forward-fix versions platform-first and root-last under a holding tag, then retargets `next` to the forward fix and removes the holding tag. Every state read is anonymous, and every step asserts that `latest` still points to the original baseline. Registry requests, child commands, log collection, and cleanup are bounded; Docker removal is checked before the temporary directory is deleted. Release CI runs this drill separately on Node 22 and 24 with a 30-minute job limit. This proves command shape and ordering without mutating npm; it does not replace a protected-environment review or a real post-publication check.
+The same ephemeral registry rehearses recovery without altering retained archives. It removes the retained root's `next` tag first, removes all platform `next` tags, deprecates all eight retained versions, publishes synthetic forward-fix versions platform-first and root-last under a holding tag, then retargets `next` to the forward fix and removes the holding tag. Every state read is anonymous, and every step asserts that `latest` still points to the original baseline. Registry requests, child commands, log collection, and cleanup are bounded; Docker removal is checked before the temporary directory is deleted. Release CI runs this drill separately on Node 22, 24 and 26 with a 30-minute job limit. This proves command shape and ordering without mutating npm; it does not replace a protected-environment review or a real post-publication check.
 
 ## Linux release builds
 
@@ -226,7 +238,7 @@ Run the packed and public-install checks on machines matching the
 container architecture. Both workflows select `ubuntu-24.04` for x64
 and [`ubuntu-24.04-arm` for ARM64](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories).
 Reject a runner mismatch before starting Docker. Preserve the pinned
-Debian and Alpine images, both Node majors and all eight runtime rows.
+Debian and Alpine images, all three Node majors and all twelve runtime rows.
 If a runner is unavailable, keep the gate open. Emulated runs are diagnostic.
 
 Use the last phase marker and the shell exit status to distinguish a
@@ -277,10 +289,10 @@ only consume the exact candidate artifact produced by a prior rehearsal.
 2. require the complete main-CI and safety workflows before assembly;
 3. build seven native artifacts with Rust 1.95.0 and locked dependencies, including the ARM64 macOS binding produced by the reusable CI job, and build scalar, SIMD, and relaxed-SIMD Node.js Wasm artifacts;
 4. download those build artifacts into one assembly job, verify the source layouts, generate the license allowlist report, SPDX SBOM, and notices, create the eight release archives once, write their checksum manifest, and upload the entire retained staging directory as one CI artifact;
-5. run the full native JS suite and retained native workflow on Node 22 and 24 across Linux x64 glibc, Windows x64 MSVC, macOS x64, and macOS arm64; the installed native smoke checks its binding build identity against the retained root sidecar;
-6. measure and assert the exact runtime target, distro identity, and libc family, plus dot-segment version prefixes, then run retained native smokes for both Node majors in digest-pinned Debian 12/glibc 2.36 and Alpine 3.24/musl 1.2.6 containers on Linux x64 and arm64;
-7. install the retained root archive on Node 22 and 24, run the complete forced-Wasm suite, then execute the compact alpha workflow through every shipped relaxed-SIMD, SIMD, and scalar flavor, checking each loaded binding's build identity against the retained root sidecar;
-8. on Node 22 and 24, publish the eight retained archives to authenticated digest-pinned Verdaccio, prove anonymous `ndarx@next` installs select each declared optional native package, run current-host diagnostics, and rehearse root-first withdrawal, deprecation, a synthetic forward fix, and `next` retargeting without moving a seeded `latest`;
+5. run the full native JS suite and retained native workflow on Node 22, 24 and 26 across Linux x64 glibc, Windows x64 MSVC, macOS x64, and macOS arm64; the installed native smoke checks its binding build identity against the retained root sidecar;
+6. measure and assert the exact runtime target, distro identity, and libc family, plus dot-segment version prefixes, then run retained native smokes for all three Node majors in digest-pinned Debian 12/glibc 2.36 and Alpine 3.24/musl 1.2.6 containers on Linux x64 and arm64;
+7. install the retained root archive on Node 22, 24 and 26, run the complete forced-Wasm suite, then execute the compact alpha workflow through every shipped relaxed-SIMD, SIMD, and scalar flavor, checking each loaded binding's build identity against the retained root sidecar;
+8. on Node 22, 24 and 26, publish the eight retained archives to authenticated digest-pinned Verdaccio, prove anonymous `ndarx@next` installs select each declared optional native package, run current-host diagnostics, and rehearse root-first withdrawal, deprecation, a synthetic forward fix, and `next` retargeting without moving a seeded `latest`;
 9. `candidate-observations` downloads only the current attempt's retained archives and seals the fixed `alpha-observations-v1` profile: full canonical NumPy comparisons at fixed and inherited thread policies, four native/Wasm pairs, and the native alpha memory report. After every prerequisite succeeds, `release.yml` creates a `candidate-evidence-<run-id>-<run-attempt>` artifact containing the unchanged eight-archive tree, `observations/`, and `candidate-record.json`, all retained for 30 days. Schema-2 record binds the repository, full SHA, workflow run ID/attempt, reviewed toolchain inputs, required success results, manifest digest, every archive identity, root archive JavaScript build identity, and observation-manifest digest. The attempt-qualified name prevents a retry from selecting an older artifact with the same display name;
 10. `publish-candidate.yml` validates the prior run ID, attempt, tag and both manifest and application digests. It derives the SHA from the checked-out tag, checks GitHub's run metadata for a successful manual `release.yml` rehearsal and revalidates the attempt-qualified artifact. It replays the approved A5 report before the protected environment and again after approval.
 11. only then does the [assisted maintainer](assisted-bootstrap.md) for alpha.1 or the protected OIDC job for later alphas publish those exact `.tgz` paths in platform-contract order with the root archive last. The workflow runs public registry verification and attaches the retained archives, manifest, checksums, notices, and SBOM to a GitHub prerelease that is never `latest`. The prerelease job rechecks the currently resolved tag against the retained record immediately before it creates that external release.
@@ -299,14 +311,50 @@ publication environment, npm credentials, public-registry verification, or
 GitHub-release step. Promotion accepts no current-run archive, rebuild, pack,
 or source-artifact fallback. A reproducible rebuild is still a different
 candidate and must start a new rehearsal; it cannot replace the retained bytes
-named by an existing record. This source-owned flow is the prerequisite for,
-not evidence of, a published <!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->.
+named by an existing record. A rehearsal cannot prove public delivery of <!-- ndarx-claim: planned-release-version -->`0.1.0-beta.1`<!-- /ndarx-claim -->.
 
 Every direct-host native job calls `scripts/assert-runtime-environment.mjs` with the package target before exercising an archive. Linux container jobs also name a structured floor from `scripts/package-contract.mjs`; the assertion reads `/etc/os-release` (falling back to `/usr/lib/os-release`), glibc from Node's runtime report, and musl from `ldd --version`. Target, distro ID, and libc family match exactly. Version claims use dot-segment prefixes, so `12.1` satisfies Debian `12`, while `120` and Debian `13` do not; the same boundary rule applies to glibc `2.36` and musl `1.2.6`. An empty or target-inconsistent matrix floor fails before package installation. The assertion is repeated in post-publication host and Linux jobs so labels cannot drift between retained-archive and registry evidence.
 
 The release, reusable main-CI, and reusable safety workflows use distinct concurrency prefixes. Do not collapse them to the same `${{ github.workflow }}-${{ github.ref }}` value: reusable workflows inherit caller context, and a called workflow with `cancel-in-progress` could otherwise cancel its own release run.
 
 Workflow permissions default to read-only repository access. The reusable main-CI quality job alone receives `checks: write`; the producer's finalizer has only `actions: read` in addition to repository read access; the protected promotion publish job alone receives `id-token: write`; and the GitHub-prerelease job alone receives `contents: write`. Candidate validation occurs before the protected environment and revalidates again after approval, so neither state transition can turn a rebuilt archive into a promotion input.
+
+### First alpha publication protection
+
+Publication remains on hold. The archived alpha route uses the signed handoff.
+No GitHub bootstrap token is accepted. See [operator recovery](assisted-bootstrap.md).
+
+**15 December 2026. Configured, no publication authority provisioned.**
+The [GitHub environment](https://github.com/valerypopoff/ndarx/settings/environments)
+`npm-publication` (30893389114) requires approval by `valerypopoff`.
+Administrator bypass is disabled. The sole maintainer may approve their own
+run. This provides a manual pause without independent review. The only
+deployment policy is a **tag** named exactly `v0.1.0-alpha.1`.
+[Ruleset 29612342](https://github.com/valerypopoff/ndarx/rules/29612342)
+blocks updates and deletion of that exact tag with no bypass list. It allows
+initial creation. The tag was absent at setup.
+
+Before adding any credentials or dispatching promotion:
+
+1. Recheck the environment, tag rules and who has write access. Stop on
+   drift. Require the repaired source's complete, unexpired A4 and accepted
+   A5, plus separate authorization. Never promote the earlier #30 source.
+2. Verify the intended tag target against the accepted commit **before**
+   creating it. Review the promotion workflow and all code it will execute.
+   Use the exact tag as both workflow dispatch ref and tag input. GitHub
+   [matches the workflow ref](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments),
+   independently of checkout. The audited main at `5d1616b` lacks
+   `application_sha256`. Stop if the selected workflow cannot accept all
+   five inputs. Never relax the environment to permit a branch.
+3. Review the immutable run ID, attempt, tag, manifest SHA-256 and application
+   SHA-256 against the actual candidate. Set the approved blob and provenance
+   only after acceptance. Test the approval boundary without credentials
+   before relying on it. A static workflow check cannot prove hosted behavior.
+4. Check account recovery, 2FA, the authorized owner and the status of the previous
+   temporary session. Require a fresh challenge and verified handoff.
+   Never move the existing protected tag. A future first version needs a new policy.
+
+### Publication and recovery
 
 For alpha.1 follow the [maintainer procedure](assisted-bootstrap.md). Direct
 `release:publish` rejects bootstrap credentials.
@@ -448,7 +496,7 @@ Use `--provenance private` only when repository visibility truthfully prevents p
 
 The verifier first revalidates the retained archives. It then checks all eight exact versions, the shared `next` tag, proves that `latest` does not point at the prerelease candidate, compares registry SHA-512/SHA-1 metadata and downloaded tarball bytes, verifies all seven exact optional dependencies, and checks available attestations. The temporary-registry rehearsal separately snapshots a seeded `latest` value and proves it remains byte-for-byte unchanged through publish and containment. The verifier removes auth-related environment and npm configuration before installing only `ndarx@next` in a new project, runs `npm audit signatures`, the CommonJS alpha workflow, an ESM named-import smoke, a strict TypeScript consumer, and `showRuntime()`/`show_runtime()` assertions. `--force-wasm` omits optional dependencies and verifies the public Wasm fallback.
 
-Release CI retains JSON reports for Node 22 and 24 on every declared native OS/architecture/libc class plus forced Wasm. A GitHub release cannot be created unless those public registry checks pass. Registry propagation gaps retry for about two minutes; integrity, identity, tag-downgrade, and cross-origin failures fail immediately.
+Release CI retains JSON reports for Node 22, 24 and 26 on every declared native OS/architecture/libc class plus forced Wasm. A GitHub release cannot be created unless those public registry checks pass. Registry propagation gaps retry for about two minutes; integrity, identity, tag-downgrade, and cross-origin failures fail immediately.
 
 The alpha report collection required by R2.1-B must bind observations to the
 candidate archives and enforce report validity and the existing alpha memory
@@ -467,14 +515,13 @@ npm package versions are immutable and a published release is not treated as tra
 2. stop discovery by removing or retargeting the root `next` tag first, then do the same for all seven platform packages;
 3. deprecate every exact package version with one concise message pointing to the issue and intended forward fix;
 4. edit the GitHub prerelease title and notes to begin with `WITHDRAWN`, retain its archives and checksums for auditability, and link the incident;
-5. create a new `alpha.N` version for all eight packages, repeat A3–A5 on the new retained evidence and publish through the normal authority path, and
-6. point `next` at the forward fix only after its full post-publication matrix passes. Never move `latest` during alpha containment.
+5. qualify a new version for all eight packages. Follow the [emergency procedure](npm-bootstrap.md#emergency-withdrawal) for a holding tag and isolated verification before exposing the fix. The frozen publisher writes directly to `next` and does not provide that sequence.
 
-Before executing against npm, print and peer-review the exact eight package names from `scripts/package-contract.mjs` and inspect the `dist-tags` field with a read-only GET of `https://registry.npmjs.org/<name>` for each package. The equivalent mutation shapes are `npm dist-tag rm <name> next` (or `npm dist-tag add <name>@<known-good> next`) and `npm deprecate <name>@<broken-version> "<message>"`. The protected `npm-publication` environment, not an ordinary development shell, owns real registry mutations. The temporary-registry rehearsal above exercises this order safely on every candidate.
+Use anonymous package metadata, including the full dist-tags object. A default-version lookup can be empty for a next-only package. Never infer absence from it. The [interruption table](npm-bootstrap.md#interrupted-bootstrap) separates a safe resume from containment. The local rehearsal exercises registry operations without authorizing live writes. Keep all mutations behind a reviewed protected path.
 
 ## Prerelease and stable-release gate
 
-The recovery line accepts only `0.1.0-alpha.N` versions starting at `alpha.1`; the checked-out source is synchronized at <!-- ndarx-claim: checkout-package-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->, but that source version is not proof of a hosted candidate, a protected promotion, or a published package. Only a tag at the exact recorded SHA and all alpha gates in [`PRODUCT.md`](../PRODUCT.md) and [`ROADMAP.md`](../ROADMAP.md) may enter `publish-candidate.yml`. `release:check-channel` and `release:publish` share the same strict policy implementation.
+The recovery line accepts only `0.1.0-alpha.N` versions starting at `alpha.1`; the checked-out source is synchronized at <!-- ndarx-claim: checkout-package-version -->`0.1.0-beta.1`<!-- /ndarx-claim -->, but that source version is not proof of a hosted candidate, a protected promotion, or a published package. Only a tag at the exact recorded SHA and all alpha gates in [`PRODUCT.md`](../PRODUCT.md) and [`ROADMAP.md`](../ROADMAP.md) may enter `publish-candidate.yml`. `release:check-channel` and `release:publish` share the same strict policy implementation.
 
 Candidate-record validation accepts the same narrow `0.1.0-alpha.N` recovery
 line as the shared channel policy, while retaining exact tag/archive equality

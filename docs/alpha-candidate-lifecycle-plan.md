@@ -1,10 +1,9 @@
-# Next implementation packet: alpha candidate lifecycle closure
+# Alpha candidate lifecycle implementation record
 
-Planned and implemented on 2026-09-05 against the reconciled working-tree
-[`plan.md`](../plan.md). **Status: DONE locally; hosted rehearsal evidence remains OPEN.**
-This is the detailed execution contract and completion record for R2.1-B/C; it does not
-supersede the product scope or release authority in [`ROADMAP.md`](../ROADMAP.md) and
-[`releasing.md`](releasing.md).
+This September 2026 record covers the R2.1-B/C source changes in
+[plan history](../plan-history.md). Its status labels refer to that
+revision. See [release progress](development.md#release-progress) for
+later rehearsals and [releasing](releasing.md) for distribution controls.
 
 ## Outcome and boundaries
 

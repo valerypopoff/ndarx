@@ -1,0 +1,101 @@
+name: Node 26 installed applications
+on:
+  push:
+    branches: [codex/node26-p0]
+permissions:
+  contents: read
+
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 26
+      - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
+        with:
+          targets: wasm32-unknown-unknown
+      - run: npm ci
+      - run: cargo install wasm-pack --locked --version 0.13.1
+      - run: npm run build:wasm
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scalar-node26
+          path: wasm-dist/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  installed:
+    needs: wasm
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            host: macos-15
+          - target: darwin-x64
+            host: macos-15-intel
+          - target: win32-x64-msvc
+            host: windows-2025
+          - target: linux-x64-gnu
+            host: ubuntu-24.04
+          - target: linux-arm64-gnu
+            host: ubuntu-24.04-arm
+          - target: linux-x64-musl
+            host: ubuntu-24.04
+          - target: linux-arm64-musl
+            host: ubuntu-24.04-arm
+    runs-on: ${{ matrix.host }}
+    env:
+      EXPECTED_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: scalar-node26
+          path: wasm-dist
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 26
+      - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
+        if: runner.os != 'Linux'
+      - name: Test Windows and macOS
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          npm ci
+          npm run build:debug
+          bash .github/scripts/node26-apps.sh
+      - name: Test on the declared Linux libc floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          case "$RUNNER_ARCH:$EXPECTED_TARGET" in
+            X64:linux-x64-*|ARM64:linux-arm64-*) ;;
+            *) exit 1 ;;
+          esac
+          image=$(node --input-type=module -e "import { RUNTIME_FLOORS } from './scripts/package-contract.mjs'; console.log(RUNTIME_FLOORS[process.env.EXPECTED_TARGET.endsWith('musl') ? 'musl' : 'glibc'].images[26]);")
+          docker run --rm -i -v "$GITHUB_WORKSPACE:/work" -w /work -e EXPECTED_TARGET "$image" sh -eu <<'LINUX'
+          if [ -e /etc/alpine-release ]; then
+            apk add --no-cache bash build-base curl git python3
+            export RUSTFLAGS="-C target-feature=-crt-static"
+          fi
+          git config --global --add safe.directory /work
+          curl -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh
+          sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain 1.95.0
+          . "$HOME/.cargo/env"
+          npm ci
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --target "$host"
+          cp "target/$host/debug/libndarx_node.so" "ndarx.$EXPECTED_TARGET.node"
+          npm run package:loader
+          npm run build:ts
+          bash .github/scripts/node26-apps.sh
+          LINUX

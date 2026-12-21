@@ -1,6 +1,7 @@
 import { parentPort, Worker, isMainThread } from 'node:worker_threads';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { conditionColumns } from './condition-columns.mjs';
 import {
   createPreprocessDemoSamples,
   PREPROCESS_COLUMN_COUNT as COLUMN_COUNT,
@@ -39,16 +40,13 @@ export const createDemoSamples = createPreprocessDemoSamples;
  */
 export const runPreprocessProjection = (samples, rowCount) => {
   requireInput(samples, rowCount);
+  return projectSnapshot(new Float64Array(samples), rowCount);
+};
+
+function projectSnapshot(snapshot, rowCount) {
   const np = require('ndarx');
-  for (let c = 0; c < COLUMN_COUNT; c++) {
-    let i = c + COLUMN_COUNT;
-    while (i < samples.length && samples[i] === samples[c]) i += COLUMN_COUNT;
-    if (i >= samples.length) throw new Error(`preprocess worker rejects constant column ${c}`);
-  }
-  // Preserve the caller's input and avoid rounding a large absolute center.
-  const source = np.fromFloat64Array(samples, [rowCount, COLUMN_COUNT]);
-  const origin = np.fromFloat64Array(samples.subarray(0, COLUMN_COUNT), [COLUMN_COUNT]);
-  const observations = np.subtract(source, origin);
+  conditionColumns(snapshot, COLUMN_COUNT, c => new Error(`preprocess worker rejects constant column ${c}`));
+  const observations = np.fromFloat64Array(snapshot, [rowCount, COLUMN_COUNT]);
   const centers = np.mean(observations, { axis: 0 });
   const scales = np.std(observations, { axis: 0 });
   const scaleValues = np.toTypedArray(scales);
@@ -61,14 +59,15 @@ export const runPreprocessProjection = (samples, rowCount) => {
   const weights = np.array(PROJECTION_WEIGHTS, [COLUMN_COUNT, PROJECTION_WIDTH], 'float64');
   const projected = np.matmul(standardized, weights);
   const standardizedMeans = np.toTypedArray(np.mean(standardized, { axis: 0 }));
-  const projectionValues = np.toTypedArray(projected);
+  // Export only the returned row, regardless of the batch size.
+  const firstProjection = np.toTypedArray(projected.getItem('0,:'));
 
   return {
     standardizedMeans: Array.from(standardizedMeans),
     projectionShape: [...projected.shape],
-    firstProjection: Array.from(projectionValues.subarray(0, PROJECTION_WIDTH)),
+    firstProjection: Array.from(firstProjection),
   };
-};
+}
 
 /**
  * Run the same workflow in an owned Node.js worker. Plain typed-array data is cloned
@@ -114,7 +113,12 @@ export const runPreprocessInWorker = (samples, rowCount, { signal } = {}) => {
 if (!isMainThread) {
   parentPort?.once('message', (message) => {
     try {
-      const result = runPreprocessProjection(message?.samples, message?.rowCount);
+      const { samples, rowCount } = message ?? {};
+      requireInput(samples, rowCount);
+      // postMessage already cloned ordinary backing storage. Shared memory
+      // still belongs to the sender, so never condition it in place.
+      const snapshot = samples.buffer instanceof ArrayBuffer ? samples : new Float64Array(samples);
+      const result = projectSnapshot(snapshot, rowCount);
       parentPort.postMessage({ ok: true, result });
     } catch (error) {
       parentPort.postMessage({ ok: false, error: errorMessage(error) });

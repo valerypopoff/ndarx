@@ -12,7 +12,7 @@ candidate SHA, expiry time, and an issue/report location. Verify the manifest
 digest before installing. Do not substitute a source checkout, a rebuilt tarball,
 or an archive from another candidate.
 
-Use the candidate paths in [Getting started](getting-started.md#alpha-candidate-installation-paths):
+Use the candidate paths in [Getting started](getting-started.md#candidate-archive-installation):
 
 - A native archive exercise explicitly installs the root archive and the one
   matching platform archive with optional dependencies omitted. This demonstrates
@@ -32,7 +32,7 @@ independently check a result.
 Run this in a new empty project using the exact installed candidate:
 
 1. Verify CommonJS and ESM imports, and compile a small strict TypeScript file.
-2. Copy `preprocess-contract.mjs` beside the worker, then copy and run
+2. Copy `preprocess-contract.mjs` and `condition-columns.mjs` beside the worker, then copy and run
    `preprocess.mjs`, `preprocess-worker.mjs`, `interop.mjs`, and `matrix.mjs`
    from the candidate source bundle supplied by the operator. The worker
    example sends a JavaScript-owned `Float64Array` to an owned worker; it does

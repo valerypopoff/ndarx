@@ -6,9 +6,9 @@ and [original failures](../developer-preview.md#code-and-plan-review-2026-12-12)
 The steps below are regression requirements. Reproduce the old failures with
 the earlier archives, never by overwriting a retained installation.
 
-- `crates/core/src/accumulation.rs` now owns grouping and traversal for both
-  precisions. Non-fast-axis rounding remains compatible with the pinned
-  column examples. Applications address the mathematical error separately.
+- `crates/core/src/accumulation.rs` owns grouping and traversal for both
+  precisions. The December 16 correction below supersedes the original
+  column rounding policy. Preserve the example-level safeguards.
 - `gen_reduction_recipes` in `tests/crossval/generate_crossval.py` emits
   `reduction-recipes.json`. Its 17 cases run through the supported root in
   `tests/spec/reductions.test.ts`, independently of the 257 promoted cases.
@@ -16,6 +16,108 @@ the earlier archives, never by overwriting a retained installation.
   and the [ordinary controls](../developer-preview.md#numerical-repair-2026-12-12).
   Reuse the cases for P5.3. A passing translated Float32 signal test does
   not qualify a Float32 CSV or batch worker.
+
+## Column statistics
+
+On 16 December 2026 the [Node comparison](../node-landscape-2026-12-16.md#accuracy-can-change-the-choice)
+exposed a case where reproducing NumPy's answer gave constant columns a
+nonzero scale. The supported root now prioritizes the represented inputs
+for `mean`, `nanmean`, `variance` and `std`. These are deliberate, documented
+exceptions to the NumPy reference in [Tier 1](../tier1-compatibility.json).
+
+| Input to a direct column reduction | Before | Corrected |
+| --- | ---: | ---: |
+| Population std, 100,000 copies of Float64 `1e16` | 26,848 | 0 |
+| Population std, 10,000 copies of Float32 `1e8` | 6,807.609375 | 0 |
+| Population std, Float64 `[1e16, 1e16 + 2]` | 1.41421356 | 1 |
+| Population std, Float32 `[1e8, 1e8 + 8]` | 5.65685415 | 4 |
+| Population std, 100,000 Float32 values of `1e6 + (i % 7) / 8` | 442.69019 | 0.24999844 |
+| Mean, 250,000 cycles of Float32 `[94, 46, 62, 78]` | 71.04130554 | 70 |
+
+Every axis uses the pairwise tree for these four statistics. Let `a` be
+the first reading. If `a` is nonzero, all readings are finite and every
+`abs(x - a) <= abs(a) / 2`, `shifted_center` sums the small differences
+and divides by the count.
+`nanmean` skips NaNs, including leading NaNs, and divides by the valid
+count. If the shifted sum overflows, the helper divides each difference
+before summing. Variance keeps the origin and mean difference separate
+while squaring deviations. This preserves midpoints that would round
+away in the public mean. This shifted path keeps the input precision.
+The [optimized reader](../benchmarking.md#column-means-after-optimization)
+checks up to eight positions starting at the first usable reading. This
+lets common mixed-scale inputs reject translation immediately. Otherwise
+each pairwise block checks eligibility while adding the differences.
+Count missing entries only during this traversal. If a later value fails,
+finish its block, discard the translated result and use the original
+unshifted reduction over the entire line. A finite line whose residual
+sum overflows still gets the separate divide-before-add pass.
+
+The [Rust tests](../../crates/core/src/accumulation.rs) include an outlier
+on the final reading, missing entries spanning block boundaries and an
+overflowing shifted sum with a finite mean. Keep the [read budgets](../../crates/core/src/reduce.rs)
+for both precisions. The 100K offset case now allows three full traversals
+and sixteen initial reads for a mean and population variance together.
+This bound applies to the specified fixture. Leading NaNs, late rejection
+and residual overflow have different costs.
+
+### Exceptional means and sample grids
+
+Other inputs first use unshifted arithmetic with pairwise grouping.
+When the sum is nonfinite, [finish_mean](../../crates/core/src/accumulation.rs)
+rereads that line once. Divide each value by the next power of two at
+least as large as the valid count, accumulate with a compensated Float64
+sum and rescale before rounding to the input dtype. This bounds partial
+sums without allocating a second array. It recovers zero after cleaning
+two positive and two negative infinities to the largest finite values.
+Real infinities still propagate, opposing infinities yield NaN, and only
+`nanmean` skips NaNs. Apply the same rule to column centers and projected
+energies. A projected value whose square itself overflows can still yield
+infinite energy.
+
+For `linspace` keep both finite endpoints exact when there are at least
+two samples. If the span overflows, weight both endpoints independently.
+When both endpoints are within twice the smallest positive normal Float64
+of zero, compute integer weights in units of the smallest subnormal and
+round exact halfway results to the even index. For tiny steps farther from
+zero, rescale the span to avoid rounding the step prematurely. The [regression cases](../../tests/spec/finite-means.test.ts)
+cover both directions and an off-center zero crossing.
+
+Sums
+and NaN-skipping sums keep their own layout-specific order. Consequently
+`mean(x)` can differ from `sum(x) / x.size`. Extremely small or large
+squared deviations can still underflow or overflow. The public mean
+still rounds to the input dtype, so normalization should keep the
+[application conditioning](../development.md#preprocessing-at-extreme-scales).
+
+Keep the 17 NumPy recipes, including the original slow-axis values.
+The independent center and spread use Python `math.fsum` on differences
+between the represented readings. For two identical maximum finite
+Float32 inputs the six affected mean and spread fixtures retain NumPy's
+infinity under `numpyExpected` and require the finite constant or zero.
+The unmodified NumPy reference remains in `float32-kernel-reference.json`.
+Exercise the [focused commands](#focused-implementation-gate) and the
+[precision controls](../testing.md#application-precision-controls).
+Also run the batch proof with `direct` in place of `conditioned` to test
+the original slow axis without the application's transpose or translation.
+
+**Windows checks on December 16.** Node 22.22.3 and 24.15.0 each passed
+the direct batch, conditioned batch and conditioned CSV controls with one
+million rows on native and scalar Wasm. In a separate Node 22 native
+diagnostic, subtracting the unconditioned Float32 CSV mean still missed
+61,501 checks. The maximum standardized-value error was about 2.42e-6,
+versus 3.45e-7 with conditioning. Keep the conditioned workflow.
+The probes use fresh processes and provide no repeated Wasm memory guarantee.
+
+The [installed smoke](../../scripts/alpha-workflow-smoke.mjs) checks a
+constant column next to one alternating between adjacent represented
+values. The expected population scales are zero and half the step. For
+100,000 values of `1e12 + i % 7`, compute the variance from 14,285 full
+cycles of offsets 0 through 6 and a tail of 0 through 4. The old fixture
+used deviations from a rounded absolute mean. The independent result is
+3.9999499975 with the same absolute tolerance of 1e-12. The corrected smoke
+passed on the local Windows packages under Node 22.22.3 and 24.15.0 with
+native, scalar Wasm, SIMD and relaxed SIMD. Preserve these cases when
+[reducing the cost of the extra scans](../development.md#cost-of-column-statistics).
 
 ## Decide what each test measures
 

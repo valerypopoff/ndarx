@@ -27,10 +27,12 @@ struct Totals {
     bytes_registered: u64,
     bytes_released: u64,
     finalized_wrappers: u64,
+    finalizer_nanos: u64,
 }
 
 struct Owner {
     wrappers: usize,
+    write_requested: bool,
     bytes: i64,
     allocation: Option<AllocationId>,
 }
@@ -60,6 +62,7 @@ impl Allocations {
             key,
             Owner {
                 wrappers: 1,
+                write_requested: false,
                 bytes,
                 allocation,
             },
@@ -84,8 +87,9 @@ impl Allocations {
         }
     }
 
-    fn shared(&self, key: Key) -> Option<(AllocationId, i64)> {
-        let entry = self.entries.get(&key)?;
+    fn begin_write(&mut self, key: Key) -> Option<(AllocationId, i64)> {
+        let entry = self.entries.get_mut(&key)?;
+        entry.write_requested = true;
         let id = entry.allocation?;
         (self.owners[&(key.0, id)] > 1).then_some((id, entry.bytes))
     }
@@ -173,6 +177,7 @@ impl Allocations {
             snapshot.bytes_registered = totals.bytes_registered as f64;
             snapshot.bytes_released = totals.bytes_released as f64;
             snapshot.finalized_wrappers = totals.finalized_wrappers as f64;
+            snapshot.finalizer_nanos = totals.finalizer_nanos as f64;
         }
         snapshot
     }
@@ -188,6 +193,8 @@ pub struct MemorySnapshot {
     pub live_wrappers: f64,
     pub live_backings: f64,
     pub live_bytes: f64,
+    /// Thread-local idle capacity, separate from live environment charges.
+    pub pooled_bytes: f64,
     pub wrapper_registrations: f64,
     pub wrapper_releases: f64,
     pub backing_registrations: f64,
@@ -195,11 +202,16 @@ pub struct MemorySnapshot {
     pub bytes_registered: f64,
     pub bytes_released: f64,
     pub finalized_wrappers: f64,
+    /// Elapsed time dropping charged wrappers and updating the ledger,
+    /// excluding the V8 adjustment which can invoke other finalizers.
+    pub finalizer_nanos: f64,
 }
 
 #[cfg(feature = "benchmark-diagnostics")]
 pub(crate) fn native_memory_snapshot(env: Env) -> MemorySnapshot {
-    ALLOCATIONS.with(|entries| entries.borrow().snapshot(env.raw() as usize))
+    let mut snapshot = ALLOCATIONS.with(|entries| entries.borrow().snapshot(env.raw() as usize));
+    snapshot.pooled_bytes = ndarx_core::pool::pooled_bytes() as f64;
+    snapshot
 }
 
 thread_local! {
@@ -224,6 +236,18 @@ const PRESSURE_START: i64 = 320 * 1024 * 1024;
 const SINGLE_CHARGE_MAX: i64 = 128 * 1024;
 const PRESSURE_STEP: i64 = 2 * 1024;
 
+// On Linux several medium-sized products can overlap before finalizers
+// run. Start pacing this burst after six 16 MiB groups. Leave smaller
+// buffers and the large composition/copy schedule on their usual path.
+fn pressure_start(bytes: i64) -> i64 {
+    const MIB: i64 = 1024 * 1024;
+    if cfg!(target_os = "linux") && bytes > 8 * MIB && bytes <= 16 * MIB {
+        96 * MIB
+    } else {
+        PRESSURE_START
+    }
+}
+
 fn register_backing(
     key: Key,
     bytes: i64,
@@ -247,7 +271,9 @@ fn charge(delta: i64, mut adjust: impl FnMut(i64) -> Result<i64>) -> Result<()> 
         // A zero adjustment reads V8's counter without changing it. Skip the
         // query for views and small, single-charge backings.
         let mut limit = if delta > SINGLE_CHARGE_MAX {
-            PRESSURE_START.saturating_sub(adjust(0)?).max(PRESSURE_STEP)
+            pressure_start(delta)
+                .saturating_sub(adjust(0)?)
+                .max(PRESSURE_STEP)
         } else {
             delta
         };
@@ -270,6 +296,37 @@ fn charge(delta: i64, mut adjust: impl FnMut(i64) -> Result<i64>) -> Result<()> 
 }
 
 impl NdArray {
+    // A scoped import can be refilled only when no view or independent
+    // copy-on-write snapshot still observes the backing. No JS calls
+    // between this check and the synchronous write.
+    pub(crate) fn can_refill(&self) -> bool {
+        self.charge.as_ref().is_some_and(|token| {
+            ALLOCATIONS.with(|entries| {
+                let ledger = entries.borrow();
+                ledger.entries.get(&token.key).is_some_and(|owner| {
+                    owner.wrappers == 1
+                        && owner
+                            .allocation
+                            .is_none_or(|id| ledger.owners.get(&(token.key.0, id)) == Some(&1))
+                })
+            })
+        })
+    }
+
+    // Views have the same ledger key. Avoid retaining a pair of old input
+    // buffers per saved sum in workloads that rewrite either operand.
+    pub(crate) fn can_snapshot_for_add(&self) -> bool {
+        self.charge.as_ref().is_some_and(|token| {
+            ALLOCATIONS.with(|entries| {
+                entries
+                    .borrow()
+                    .entries
+                    .get(&token.key)
+                    .is_some_and(|owner| owner.wrappers == 1 && !owner.write_requested)
+            })
+        })
+    }
+
     /// Reserve the possible first-write charge before entering core. No N-API
     /// call spans a lock or registry borrow. A rejected or no-op operation,
     /// or finalization of the last sibling during pressure, refunds the charge.
@@ -297,7 +354,7 @@ fn with_charge<T>(
     mut adjust: impl FnMut(i64) -> Result<i64>,
     operation: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    let shared = ALLOCATIONS.with(|entries| entries.borrow().shared(key));
+    let shared = ALLOCATIONS.with(|entries| entries.borrow_mut().begin_write(key));
     let Some((old, bytes)) = shared else {
         return operation();
     };
@@ -355,12 +412,23 @@ impl ToNapiValue for ArrayOutput {
 impl ObjectFinalize for NdArray {
     fn finalize(mut self, mut env: Env) -> Result<()> {
         let charge = self.charge.take();
+        #[cfg(feature = "benchmark-diagnostics")]
+        let started = std::time::Instant::now();
         // Release Rust ownership before reporting reclaimed bytes. The bounded
         // byte pool may retain storage within its existing bounded capacity.
         drop(self);
         if let Some(charge) = charge {
             debug_assert_eq!(charge.key.0, env.raw() as usize);
-            let bytes = ALLOCATIONS.with(|entries| entries.borrow_mut().finalize(charge.key));
+            let bytes = ALLOCATIONS.with(|entries| {
+                let mut entries = entries.borrow_mut();
+                let bytes = entries.finalize(charge.key);
+                #[cfg(feature = "benchmark-diagnostics")]
+                {
+                    let totals = entries.totals.entry(charge.key.0).or_default();
+                    totals.finalizer_nanos += started.elapsed().as_nanos() as u64;
+                }
+                bytes
+            });
             if bytes != 0 {
                 env.adjust_external_memory(-bytes)?;
             }
@@ -473,6 +541,26 @@ mod tests {
         assert_eq!(delta, 0);
         assert!(array.allocation_info().1 == id);
         ALLOCATIONS.with(|cell| assert_eq!(cell.borrow_mut().finalize((79, 1)), bytes));
+        Ok(())
+    }
+
+    #[test]
+    fn group_pressure_preserves_totals_and_large_copy_schedule() -> napi::Result<()> {
+        const MIB: i64 = 1024 * 1024;
+        for bytes in [8 * MIB, 8 * MIB + 1, 16_000_000, 16 * MIB, 16 * MIB + 1] {
+            let start = if cfg!(target_os = "linux") && (8 * MIB + 1..=16 * MIB).contains(&bytes) {
+                96 * MIB
+            } else {
+                PRESSURE_START
+            };
+            let mut steps = Vec::new();
+            let current = start - bytes + PRESSURE_STEP + 1;
+            super::charge(bytes, |step| {
+                steps.push(step);
+                Ok(current)
+            })?;
+            assert_eq!(steps, [0, bytes - PRESSURE_STEP - 1, PRESSURE_STEP, 1]);
+        }
         Ok(())
     }
 

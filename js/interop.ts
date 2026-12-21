@@ -25,9 +25,13 @@ import {
 type NdArrayLike = INdArray;
 
 import {
+  fromFloat32Array as nativeFromFloat32Array,
   fromFloat64Array as nativeFromFloat64Array,
   fromInt32Array as nativeFromInt32Array,
   array as nativeArray,
+  invokeStableBackendMethod,
+  isTrustedNdArray,
+  readStableBackendProperty,
 } from './loader.js';
 
 export type SupportedTypedArray =
@@ -306,6 +310,13 @@ function toNodeBuffer(input: Buffer | ArrayBufferLike | ArrayBufferView): Buffer
  * Data is currently copied from native memory into JS memory.
  */
 export function toTypedArray(a: NdArrayLike): SupportedTypedArray {
+  // Only the native and Wasm exporters guarantee an independent typed
+  // copy. A contiguous NdArrayLite can return its actual backing array.
+  if (isTrustedNdArray(a)) {
+    const dtype = readStableBackendProperty(a, 'dtype');
+    if (dtype === 'float32') return invokeStableBackendMethod(a, 'toF32TypedArray') as Float32Array;
+    if (dtype === 'float64') return invokeStableBackendMethod(a, 'toF64TypedArray') as Float64Array;
+  }
   const flat = a.toF64Array();
   const dtype: string = a.dtype;
 
@@ -357,7 +368,11 @@ export function fromTypedArray(
     );
   }
 
-  // Fast paths for common exact matches.
+  // Preserve the existing admission limits above, but avoid staging
+  // already represented Float32 samples in a full JS number array.
+  if (targetDtype === 'float32' && inferred === 'float32') {
+    return nativeFromFloat32Array(data as Float32Array, normalizedShape);
+  }
   if (targetDtype === 'float64' && inferred === 'float64') {
     return nativeFromFloat64Array(data as Float64Array, normalizedShape);
   }

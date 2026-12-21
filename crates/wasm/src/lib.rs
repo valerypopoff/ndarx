@@ -251,7 +251,7 @@ fn one_bytes(dtype: DType) -> Vec<u8> {
 }
 
 // ---------------------------------------------------------------------------
-// NdArray — wasm-bindgen wrapper around the core Rust NdArray
+// NdArray вЂ” wasm-bindgen wrapper around the core Rust NdArray
 // ---------------------------------------------------------------------------
 
 #[wasm_bindgen]
@@ -457,6 +457,21 @@ impl NdArray {
             .map_err(to_js_err)
     }
 
+    // wasm-bindgen consumes wrappers in Vec<NdArray>. Only their handles
+    // need to be disposable. Retain packing for layouts that cannot be
+    // copied in runs, including strided stacks after axis insertion.
+    #[wasm_bindgen(js_name = "joinInput")]
+    pub fn join_input(&self, allow_rows: bool) -> Result<NdArray, JsError> {
+        if self.inner.is_c_contiguous() || (allow_rows && concat::has_contiguous_rows(&self.inner))
+        {
+            Ok(NdArray {
+                inner: self.inner.view(),
+            })
+        } else {
+            self.copy()
+        }
+    }
+
     #[wasm_bindgen]
     pub fn copy(&self) -> Result<NdArray, JsError> {
         self.inner
@@ -553,12 +568,65 @@ impl NdArray {
             .map_err(to_js_err)
     }
 
+    #[wasm_bindgen(js_name = "filterRows")]
+    pub fn filter_rows(
+        &self,
+        mask: &NdArray,
+        columns: Option<Vec<f64>>,
+    ) -> Result<NdArray, JsError> {
+        let columns = columns
+            .map(|values| {
+                values
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, v)| parse_js_integer(v, &format!("columns[{i}]")))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+        self.inner
+            .filter_rows(&mask.inner, columns.as_deref())
+            .map(|inner| NdArray { inner })
+            .map_err(to_js_err)
+    }
+
     #[wasm_bindgen(js_name = "booleanMask")]
     pub fn boolean_mask(&self, mask: &NdArray) -> Result<NdArray, JsError> {
         self.inner
             .boolean_mask(&mask.inner)
             .map(|arr| NdArray { inner: arr })
             .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "stableArgsort")]
+    pub fn stable_argsort(&self, axis: Option<f64>, descending: bool) -> Result<NdArray, JsError> {
+        let axis = match axis {
+            Some(ax) => Some(normalize_axis(
+                parse_js_integer(ax, "axis")?,
+                self.inner.ndim(),
+            )?),
+            None => None,
+        };
+        sort::stable_argsort(&self.inner, axis, descending)
+            .map(|inner| NdArray { inner })
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "gatherIndices")]
+    pub fn gather_indices(
+        &self,
+        indices: &NdArray,
+        axis: f64,
+        along: bool,
+    ) -> Result<NdArray, JsError> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        sort::gather_indices(&self.inner, &indices.inner, axis, along)
+            .map(|inner| NdArray { inner })
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "toI32TypedArray")]
+    pub fn to_i32_typed_array(&self) -> Result<Vec<i32>, JsError> {
+        sort::index_values(&self.inner).map_err(to_js_err)
     }
 
     #[wasm_bindgen]
@@ -636,20 +704,117 @@ impl NdArray {
         Ok(data.iter().map(|&v| JsValue::from(v)).collect())
     }
 
+    /// Fill a fresh host allocation. Keep the same snapshot boundary as
+    /// toF64TypedArray when another handle can mutate the source.
+    #[wasm_bindgen(js_name = toF64TypedArrayInto)]
+    pub fn to_f64_typed_array_into(
+        &mut self,
+        output: &js_sys::Float64Array,
+    ) -> Result<(), JsError> {
+        if output.length() as usize != self.inner.size() {
+            return Err(JsError::new("invalid Float64 destination length"));
+        }
+        if let Some(values) = self.inner.unique_f64_export_slice() {
+            output.copy_from(values);
+        } else {
+            output.copy_from(&self.inner.to_f64_vec().map_err(to_js_err)?);
+        }
+        Ok(())
+    }
+
+    /// Gather a pair without exporting the entire table. Shared and
+    /// strided views use the facade's general path.
+    #[wasm_bindgen(js_name = "finiteColumnPair")]
+    pub fn finite_column_pair(
+        &mut self,
+        x: usize,
+        fallback_x: usize,
+        y: usize,
+        fallback_y: usize,
+    ) -> Result<JsValue, JsError> {
+        let [_, width] = *self.inner.shape() else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        if [x, fallback_x, y, fallback_y].iter().any(|&i| i >= width) {
+            return Ok(JsValue::UNDEFINED);
+        }
+        let Some(data) = self.inner.unique_f64_export_slice() else {
+            return Ok(JsValue::UNDEFINED);
+        };
+
+        // Count complete rows first so both JS buffers have their final size.
+        // A fixed pair of tiles avoids allocating two more full columns in Wasm.
+        let select = |row: &[f64]| {
+            let a = if row[x].is_finite() {
+                row[x]
+            } else {
+                row[fallback_x]
+            };
+            let b = if row[y].is_finite() {
+                row[y]
+            } else {
+                row[fallback_y]
+            };
+            (a.is_finite() && b.is_finite()).then_some((a, b))
+        };
+        let kept = data.chunks_exact(width).filter_map(select).count() as u32;
+        let left = js_sys::Float64Array::new_with_length(kept);
+        let right = js_sys::Float64Array::new_with_length(kept);
+        const TILE: usize = 128;
+        let mut xs = [0.; TILE];
+        let mut ys = [0.; TILE];
+        let mut offset = 0;
+        for batch in data.chunks(width.saturating_mul(TILE)) {
+            let mut n = 0;
+            for (a, b) in batch.chunks_exact(width).filter_map(select) {
+                xs[n] = a;
+                ys[n] = b;
+                n += 1;
+            }
+            if n > 0 {
+                let end = offset + n as u32;
+                left.subarray(offset, end).copy_from(&xs[..n]);
+                right.subarray(offset, end).copy_from(&ys[..n]);
+                offset = end;
+            }
+        }
+        let result = js_sys::Array::new();
+        result.push(&left);
+        result.push(&right);
+        Ok(result.into())
+    }
+
     /// Return an owned JS copy rather than a view into growable Wasm memory.
     #[wasm_bindgen(js_name = "toF64TypedArray")]
-    pub fn to_f64_typed_array(&self) -> Result<js_sys::Float64Array, JsError> {
+    pub fn to_f64_typed_array(&mut self) -> Result<js_sys::Float64Array, JsError> {
+        if let Some(values) = self.inner.unique_f64_export_slice() {
+            return Ok(js_sys::Float64Array::from(values));
+        }
         let data = self.inner.to_f64_vec().map_err(to_js_err)?;
         Ok(js_sys::Float64Array::from(data.as_slice()))
     }
 
+    #[wasm_bindgen(js_name = "toUint8ClampedArray")]
+    pub fn to_uint8_clamped_array(&self) -> Result<js_sys::Uint8ClampedArray, JsError> {
+        let mut bytes =
+            ndarx_core::shape::try_zeroed_vec::<u8>(self.inner.size(), "toUint8ClampedArray")
+                .map_err(to_js_err)?;
+        self.inner
+            .copy_u8_clamped_into(&mut bytes)
+            .map_err(to_js_err)?;
+        Ok(js_sys::Uint8ClampedArray::from(bytes.as_slice()))
+    }
+
     /// Independent JS copy, not a view into growable Wasm memory.
     #[wasm_bindgen(js_name = "toF32TypedArray")]
-    pub fn to_f32_typed_array(&self) -> Result<js_sys::Float32Array, JsError> {
+    pub fn to_f32_typed_array(&mut self) -> Result<js_sys::Float32Array, JsError> {
         if self.inner.dtype() != DType::Float32 {
             return Err(JsError::new(
                 "[NDARX_E_DTYPE] toF32TypedArray requires float32",
             ));
+        }
+        if let Some(values) = self.inner.unique_f32_export_slice() {
+            return Ok(js_sys::Float32Array::from(values));
         }
         let data = self.inner.to_f32_vec().map_err(to_js_err)?;
         Ok(js_sys::Float32Array::from(data.as_slice()))
@@ -791,6 +956,68 @@ impl NdArray {
             .map_err(to_js_err)
     }
 
+    #[wasm_bindgen(js_name = "sensorEnergy")]
+    pub fn sensor_energy(&self, center: &[f64], weights: &[f64]) -> Result<Vec<f64>, JsError> {
+        ndarx_core::reduce::sensor_energy(&self.inner, center, weights).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "sensorMeans")]
+    pub fn sensor_means(&self, square: bool) -> Result<Vec<f64>, JsError> {
+        ndarx_core::reduce::snapshot_means(&self.inner, square).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "sensorScores")]
+    pub fn sensor_scores(&self, center: &[f64], weights: &[f64]) -> Result<Vec<f64>, JsError> {
+        ndarx_core::blas::centered_product(&self.inner, center, weights).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "normAll")]
+    pub fn norm_all(&self) -> Result<f64, JsError> {
+        stats::magnitude_all(&self.inner, false).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "normAxis")]
+    pub fn norm_axis(&self, axis: f64, keepdims: bool) -> Result<NdArray, JsError> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        stats::magnitude_axis(&self.inner, axis, keepdims, false)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "rmsAll")]
+    pub fn rms_all(&self) -> Result<f64, JsError> {
+        stats::magnitude_all(&self.inner, true).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "rmsAxis")]
+    pub fn rms_axis(&self, axis: f64, keepdims: bool) -> Result<NdArray, JsError> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        stats::magnitude_axis(&self.inner, axis, keepdims, true)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "nanSpreadAll")]
+    pub fn nan_spread_all(&self, ddof: f64, std: bool) -> Result<f64, JsError> {
+        let ddof = parse_optional_nonnegative_usize(Some(ddof), "ddof")?.unwrap_or(0);
+        stats::nan_spread_all(&self.inner, ddof, std).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "nanSpreadAxis")]
+    pub fn nan_spread_axis(
+        &self,
+        axis: f64,
+        ddof: f64,
+        keepdims: bool,
+        std: bool,
+    ) -> Result<NdArray, JsError> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        let ddof = parse_optional_nonnegative_usize(Some(ddof), "ddof")?.unwrap_or(0);
+        stats::nan_spread_axis(&self.inner, axis, ddof, keepdims, std)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
+    }
+
     #[wasm_bindgen(js_name = "stdAll")]
     pub fn std_all(&self, ddof: Option<f64>) -> Result<f64, JsError> {
         let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
@@ -808,6 +1035,14 @@ impl NdArray {
         let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
         stats::std_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
             .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen]
+    pub fn diff(&self, axis: f64, n: f64) -> Result<NdArray, JsError> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        stats::diff(&self.inner, axis, parse_js_nonnegative_usize(n, "n")?)
+            .map(|inner| NdArray { inner })
             .map_err(to_js_err)
     }
 
@@ -1002,8 +1237,179 @@ pub fn from_float64_array(data: Vec<f64>, shape: Vec<f64>) -> Result<NdArray, Js
         )));
     }
 
-    CoreNdArray::from_f64_vec(&data, &shape_usize, DType::Float64)
+    CoreNdArray::try_from_f64_contiguous_output(data, shape_usize)
         .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+// wasm-bindgen copies the snapshot into a private Vec. Each pass rounds
+// independently and the allocation returns to the allocator on export.
+#[wasm_bindgen(js_name = scalarVector)]
+pub fn scalar_vector(
+    mut data: Vec<f64>,
+    ops: &str,
+    scalars: Vec<f64>,
+) -> Result<Vec<f64>, JsError> {
+    checked_nbytes(&[data.len()], 8, "scalarVector").map_err(to_js_err)?;
+    if ops.len() != scalars.len() || ops.len() > 8 {
+        return Err(JsError::new("invalid scalar vector operations"));
+    }
+    // Centered affine transforms can share a traversal. Keep both shifts
+    // on each side of the multiply separate (no reassociation or FMA).
+    if let ("--*++", [x0, mx, slope, my, y0]) = (ops, scalars.as_slice()) {
+        for x in &mut data {
+            *x = (((*x - x0) - mx) * slope + my) + y0;
+        }
+        return Ok(data);
+    }
+    for (op, scalar) in ops.bytes().zip(scalars) {
+        match op {
+            b'+' => data.iter_mut().for_each(|x| *x += scalar),
+            b'-' => data.iter_mut().for_each(|x| *x -= scalar),
+            b'*' => data.iter_mut().for_each(|x| *x *= scalar),
+            b'/' => data.iter_mut().for_each(|x| *x /= scalar),
+            _ => return Err(JsError::new("invalid scalar vector operation")),
+        }
+    }
+    Ok(data)
+}
+
+// Copy to a host-allocated destination without an intermediate JS slice.
+#[wasm_bindgen(js_name = scalarVectorInto)]
+pub fn scalar_vector_into(
+    data: Vec<f64>,
+    ops: &str,
+    scalars: Vec<f64>,
+    output: &js_sys::Float64Array,
+) -> Result<(), JsError> {
+    if output.length() as usize != data.len() {
+        return Err(JsError::new("invalid scalar vector destination length"));
+    }
+    output.copy_from(&scalar_vector(data, ops, scalars)?);
+    Ok(())
+}
+
+// A private, single-owner import. Reads borrow it until either the facade
+// requests its ordinary handle or a derived matrix needs a host snapshot.
+#[wasm_bindgen]
+pub struct DenseSource(Option<NdArray>);
+
+#[wasm_bindgen(js_name = denseSource)]
+pub fn dense_source(data: Vec<f64>, shape: Vec<f64>) -> Result<DenseSource, JsError> {
+    from_float64_array(data, shape).map(|matrix| DenseSource(Some(matrix)))
+}
+
+#[wasm_bindgen(js_name = denseSnapshot)]
+pub fn dense_snapshot(source: &mut DenseSource) -> Result<js_sys::Float64Array, JsError> {
+    let matrix = source
+        .0
+        .as_mut()
+        .ok_or_else(|| JsError::new("empty dense source"))?;
+    let values = matrix
+        .inner
+        .unique_f64_slice()
+        .ok_or_else(|| JsError::new("expected an exclusive Float64 import"))?;
+    let snapshot = js_sys::Float64Array::from(values);
+    source.0 = None;
+    Ok(snapshot)
+}
+
+#[wasm_bindgen(js_name = denseRead)]
+pub fn dense_read(
+    source: &mut DenseSource,
+    operation: &str,
+    ddof: u32,
+    keepdims: bool,
+) -> Result<NdArray, JsError> {
+    if operation == "matrix" {
+        return source
+            .0
+            .take()
+            .ok_or_else(|| JsError::new("empty dense source"));
+    }
+    let matrix = source
+        .0
+        .as_ref()
+        .ok_or_else(|| JsError::new("empty dense source"))?;
+    dense_result(&matrix.inner, operation, ddof, keepdims)
+}
+
+/// wasm-bindgen gives this call its own allocation. Apply row operations
+/// there, preserving both IEEE rounding steps, then transfer it into core.
+/// A reduction or Gram product drops the large owner before returning.
+#[wasm_bindgen(js_name = denseFloat64)]
+pub fn dense_float64(
+    mut data: Vec<f64>,
+    width: u32,
+    center: Vec<f64>,
+    scale: Vec<f64>,
+    operation: &str,
+    ddof: u32,
+    keepdims: bool,
+) -> Result<NdArray, JsError> {
+    let width = width as usize;
+    if width == 0
+        || data.is_empty()
+        || !data.len().is_multiple_of(width)
+        || (!center.is_empty() && center.len() != width)
+        || (!scale.is_empty() && scale.len() != width)
+    {
+        return Err(JsError::new("invalid dense Float64 matrix dimensions"));
+    }
+    let shape = vec![data.len() / width, width];
+    checked_nbytes(&shape, 8, "denseFloat64").map_err(to_js_err)?;
+    if !center.is_empty() || !scale.is_empty() {
+        for row in data.chunks_exact_mut(width) {
+            for (value, offset) in row.iter_mut().zip(&center) {
+                *value -= offset;
+            }
+            for (value, divisor) in row.iter_mut().zip(&scale) {
+                *value /= divisor;
+            }
+        }
+    }
+    let inner = CoreNdArray::try_from_f64_contiguous_output(data, shape).map_err(to_js_err)?;
+    if operation == "matrix" {
+        return Ok(NdArray { inner });
+    }
+    dense_result(&inner, operation, ddof, keepdims)
+}
+
+fn dense_result(
+    inner: &CoreNdArray,
+    operation: &str,
+    ddof: u32,
+    keepdims: bool,
+) -> Result<NdArray, JsError> {
+    let result = match operation {
+        "transposeCopy" => inner.transpose().try_copy(),
+        "gram" => blas::matmul(&inner.transpose(), inner),
+        "mean" => reduce(
+            ReduceOp::Mean,
+            inner,
+            &ReduceOptions {
+                axis: Some(vec![0]),
+                keepdims,
+                dtype: None,
+            },
+        ),
+        "std" => stats::std_axis(inner, 0, ddof as usize, keepdims),
+        "variance" => stats::var_axis(inner, 0, ddof as usize, keepdims),
+        _ => return Err(JsError::new("unsupported dense Float64 operation")),
+    };
+    result.map(|inner| NdArray { inner }).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "fromUint8Array")]
+pub fn from_uint8_array(data: Vec<u8>, shape: Vec<f64>, single: bool) -> Result<NdArray, JsError> {
+    let shape = parse_js_shape(shape, "fromUint8Array shape")?;
+    let dtype = if single {
+        DType::Float32
+    } else {
+        DType::Float64
+    };
+    CoreNdArray::from_u8_as_float(&data, shape, dtype)
+        .map(|inner| NdArray { inner })
         .map_err(to_js_err)
 }
 
@@ -1076,6 +1482,18 @@ pub fn add_scalar(a: &NdArray, scalar: f64) -> Result<NdArray, JsError> {
 pub fn add_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray, JsError> {
     binary_ufunc_scalar_left(BinaryOp::Add, scalar, &b.inner)
         .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[cfg(feature = "benchmark-diagnostics")]
+#[wasm_bindgen(js_name = "__ndarxNormalizeColumns")]
+pub fn normalize_columns(
+    matrix: &NdArray,
+    means: &NdArray,
+    scales: &NdArray,
+) -> Result<NdArray, JsError> {
+    ndarx_core::normalization::normalize_columns(&matrix.inner, &means.inner, &scales.inner)
+        .map(|inner| NdArray { inner })
         .map_err(to_js_err)
 }
 
@@ -1249,6 +1667,30 @@ pub fn log(a: &NdArray) -> Result<NdArray, JsError> {
         .map_err(to_js_err)
 }
 
+// Share native unary dispatch, including dtype promotion and strided traversal.
+macro_rules! unary_kernel {
+    ($name:ident, $js:ident, $op:ident) => {
+        #[wasm_bindgen(js_name = $js)]
+        pub fn $name(a: &NdArray) -> Result<NdArray, JsError> {
+            unary_ufunc(UnaryOp::$op, &a.inner)
+                .map(|inner| NdArray { inner })
+                .map_err(to_js_err)
+        }
+    };
+}
+
+unary_kernel!(kernel_log2, kernelLog2, Log2);
+unary_kernel!(kernel_log10, kernelLog10, Log10);
+unary_kernel!(kernel_log1p, kernelLog1p, Log1p);
+unary_kernel!(kernel_expm1, kernelExpm1, Expm1);
+unary_kernel!(kernel_sin, kernelSin, Sin);
+unary_kernel!(kernel_cos, kernelCos, Cos);
+unary_kernel!(kernel_tan, kernelTan, Tan);
+unary_kernel!(kernel_floor, kernelFloor, Floor);
+unary_kernel!(kernel_ceil, kernelCeil, Ceil);
+unary_kernel!(kernel_trunc, kernelTrunc, Trunc);
+unary_kernel!(kernel_round, kernelRound, Round);
+
 // -- Comparison ufuncs --
 
 #[wasm_bindgen]
@@ -1311,9 +1753,109 @@ pub fn matmul(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
         .map_err(to_js_err)
 }
 
+// Keep the widened input local. Neither the source nor a clamped-only
+// product needs a wasm-bindgen handle awaiting JS finalization.
+#[wasm_bindgen(js_name = matmulUint8)]
+pub fn matmul_uint8(data: Vec<u8>, rows: u32, weights: &NdArray) -> Result<NdArray, JsError> {
+    if weights.inner.ndim() != 2 || weights.inner.dtype() != DType::Float64 {
+        return Err(JsError::new("expected a Float64 weight matrix"));
+    }
+    let shape = vec![rows as usize, weights.inner.shape()[0]];
+    let input = CoreNdArray::from_u8_as_float(&data, shape, DType::Float64).map_err(to_js_err)?;
+    drop(data);
+    blas::matmul(&input, &weights.inner)
+        .map(|inner| NdArray { inner })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = matmulUint8Clamped)]
+pub fn matmul_uint8_clamped(
+    data: Vec<u8>,
+    rows: u32,
+    weights: &NdArray,
+) -> Result<js_sys::Uint8ClampedArray, JsError> {
+    matmul_uint8(data, rows, weights)?.to_uint8_clamped_array()
+}
+
 // ---------------------------------------------------------------------------
 // Ternary where & clip
 // ---------------------------------------------------------------------------
+
+#[wasm_bindgen(js_name = "logicalAnd")]
+pub fn logical_and(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
+    ndarx_core::ufunc::logical_mask(&a.inner, &b.inner, true)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "logicalOr")]
+pub fn logical_or(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
+    ndarx_core::ufunc::logical_mask(&a.inner, &b.inner, false)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "logicalNot")]
+pub fn logical_not(a: &NdArray) -> Result<NdArray, JsError> {
+    ndarx_core::ufunc::unary_mask(&a.inner, true)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "channelSpread32")]
+pub fn channel_spread_32(data: &[f32], width: f64) -> Result<Vec<f64>, JsError> {
+    stats::channel_spread(data, parse_js_nonnegative_usize(width, "width")?).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "channelSpread64")]
+pub fn channel_spread_64(data: &[f64], width: f64) -> Result<Vec<f64>, JsError> {
+    stats::channel_spread(data, parse_js_nonnegative_usize(width, "width")?).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "isclose")]
+pub fn isclose(
+    a: &NdArray,
+    b: &NdArray,
+    rtol: f64,
+    atol: f64,
+    equal_nan: bool,
+) -> Result<NdArray, JsError> {
+    ndarx_core::ufunc::isclose(&a.inner, &b.inner, rtol, atol, equal_nan)
+        .map(|inner| NdArray { inner })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "allclose")]
+pub fn allclose(
+    a: &NdArray,
+    b: &NdArray,
+    rtol: f64,
+    atol: f64,
+    equal_nan: bool,
+) -> Result<bool, JsError> {
+    ndarx_core::ufunc::allclose(&a.inner, &b.inner, rtol, atol, equal_nan).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "nanToNum")]
+pub fn nan_to_num(a: &NdArray, nan: f64, pos: f64, neg: f64) -> Result<NdArray, JsError> {
+    ndarx_core::ufunc::nan_to_num(&a.inner, nan, pos, neg)
+        .map(|inner| NdArray { inner })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "infinityMask")]
+pub fn infinity_mask(a: &NdArray, sign: i32) -> Result<NdArray, JsError> {
+    ndarx_core::ufunc::infinity_mask(&a.inner, sign)
+        .map(|inner| NdArray { inner })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "isfinite")]
+pub fn isfinite(a: &NdArray) -> Result<NdArray, JsError> {
+    ndarx_core::ufunc::unary_mask(&a.inner, false)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
 
 #[wasm_bindgen(js_name = "where")]
 pub fn where_arrays(condition: &NdArray, x: &NdArray, y: &NdArray) -> Result<NdArray, JsError> {
@@ -1553,10 +2095,109 @@ pub fn linalg_qr(a: &NdArray) -> Result<Vec<NdArray>, JsError> {
     Ok(vec![NdArray { inner: q }, NdArray { inner: r }])
 }
 
+#[wasm_bindgen(js_name = "percentileVector")]
+pub fn percentile_vector(
+    values: Vec<f64>,
+    levels: Vec<f64>,
+    keep: bool,
+    list: bool,
+) -> Result<NdArray, JsError> {
+    stats::percentile_vector(values, &levels, keep, list)
+        .map(|inner| NdArray { inner })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linearPercentile")]
+pub fn linear_percentile(
+    a: &NdArray,
+    levels: Vec<f64>,
+    axis: i32,
+    keep: bool,
+    list: bool,
+) -> Result<NdArray, JsError> {
+    stats::percentile(
+        &a.inner,
+        &levels,
+        (axis != -1).then_some(axis as usize),
+        keep,
+        list,
+    )
+    .map(|arr| NdArray { inner: arr })
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "filterRealFrame")]
+pub fn filter_real_frame(
+    mut samples: Vec<f64>,
+    gain: &NdArray,
+    output: &js_sys::Float64Array,
+) -> Result<(), JsError> {
+    if output.length() as usize != samples.len() {
+        return Err(JsError::new("invalid filter output length"));
+    }
+    ndarx_core::fft::filter_real_frame(&mut samples, &gain.inner).map_err(to_js_err)?;
+    output.copy_from(&samples);
+    Ok(())
+}
+
+#[wasm_bindgen(js_name = "inverseRealSpectrum")]
+pub fn inverse_real_spectrum(
+    real: &NdArray,
+    imag: &NdArray,
+    length: f64,
+) -> Result<NdArray, JsError> {
+    ndarx_core::fft::inverse_real_spectrum(&real.inner, &imag.inner, length)
+        .map(|inner| NdArray { inner })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "realSpectrum")]
+pub fn real_spectrum(real: &NdArray) -> Result<Vec<NdArray>, JsError> {
+    let (r, i) = ndarx_core::fft::real_spectrum(&real.inner).map_err(to_js_err)?;
+    Ok(vec![NdArray { inner: r }, NdArray { inner: i }])
+}
+
+#[wasm_bindgen(js_name = "fourierTransform")]
+pub fn fourier_transform(
+    real: &NdArray,
+    imag: &NdArray,
+    complex: bool,
+    inverse: bool,
+) -> Result<Vec<NdArray>, JsError> {
+    let (r, i) = ndarx_core::fft::transform(&real.inner, complex.then_some(&imag.inner), inverse)
+        .map_err(to_js_err)?;
+    Ok(vec![NdArray { inner: r }, NdArray { inner: i }])
+}
+
+#[wasm_bindgen(js_name = "linalgCorrcoef")]
+pub fn linalg_corrcoef(a: &NdArray) -> Result<NdArray, JsError> {
+    linalg::corrcoef(&a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgCov")]
+pub fn linalg_cov(a: &NdArray) -> Result<NdArray, JsError> {
+    linalg::cov(&a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
 #[wasm_bindgen(js_name = "linalgCholesky")]
 pub fn linalg_cholesky(a: &NdArray) -> Result<NdArray, JsError> {
     linalg::cholesky(&a.inner)
         .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgLstsqDiagnostics")]
+pub fn linalg_lstsq_diagnostics(
+    a: &NdArray,
+    b: &NdArray,
+    report: &mut [f64],
+) -> Result<NdArray, JsError> {
+    linalg::lstsq_diagnostics(&a.inner, &b.inner, report)
+        .map(|inner| NdArray { inner })
         .map_err(to_js_err)
 }
 

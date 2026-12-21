@@ -719,6 +719,155 @@ def gen_dot():
     return cases
 
 
+def gen_order_stats(op):
+    cases = []
+    a = np.array([[1, -2, 8, 3], [5, 5, 0, 9], [3, 8, -1, -2]], dtype=np.float64)
+    for name, data, axis, keep, q in [
+        ("all", a, None, False, 97.5),
+        ("rows", a, -1, True, [100, 50, 0, 50]),
+        ("columns", a, 0, False, 25),
+        ("cube", a.reshape(2, 3, 2), 1, False, [0, 10, 30, 95, 100]),
+    ]:
+        opts = {} if axis is None else {"axis": axis, "keepdims": keep}
+        if op == "percentile":
+            opts["q"] = q
+        value = getattr(np, op)(data, **opts)
+        cases.append({"id": op + "_" + name, "op": op, "args": {
+            "a": to_list(data), "a_shape": list(data.shape), **opts},
+            "expected": scalar_result(value) if np.isscalar(value) else arr_result(value)})
+    return cases
+
+
+def gen_qr():
+    return matrix_cases("qr", lambda a: np.abs(np.linalg.qr(a, mode="reduced")[1]), [
+        ("tall", [[1, 2], [4, 3], [0, 7], [-2, 1]]),
+        ("wide", [[1, 2, 0, 1], [-1, 3, 4, 7]]),
+        ("deficient", [[1, 2], [2, 4], [-1, -2]]),
+        ("repeated", [[0, 3], [3, 0]]),
+    ])
+
+
+def gen_svd():
+    return matrix_cases("svd", lambda a: np.linalg.svd(a, full_matrices=False)[1], [
+        ("tall", [[1, 2], [4, 3], [0, 7], [-2, 1]]),
+        ("wide", [[1, 2, 0, 1], [-1, 3, 4, 7]]),
+        ("deficient", [[1, 2], [2, 4], [-1, -2]]),
+        ("repeated", [[0, 3], [3, 0]]),
+    ])
+
+
+def gen_irfft():
+    cases = []
+    for name, n, real, imag in [
+        ("single", 1, [7], [10]),
+        ("even", 4, [1, -2, 3], [7, 4, 5]),
+        ("odd", 5, [1, -2, 3], [7, 4, 5]),
+    ]:
+        z = np.array(real) + 1j * np.array(imag)
+        cases.append({"id": "irfft_" + name, "op": "irfft",
+                      "args": {"a": real, "a_shape": [len(real)], "imag": imag, "n": n},
+                      "expected": arr_result(np.fft.irfft(z, n=n))})
+    return cases
+
+
+def gen_fourier(op):
+    cases = []
+    for name, real, imag in [
+        ("impulse", [0, 1, 0, 0], None),
+        ("dc", [3] * 8, None),
+        ("odd", [1, -2, 3, 4, 0], None),
+        ("complex", [1, 2, -3, 4, 5, 0], [-1, 3, 4, 0, 1, -2]),
+    ]:
+        if op == "rfft" and imag is not None:
+            continue
+        args = {"a": real, "a_shape": [len(real)]}
+        a = np.array(real, dtype=np.float64)
+        if imag is not None:
+            args["imag"] = imag
+            a = a + 1j * np.array(imag)
+        z = getattr(np.fft, op)(a)
+        if op == "rfft":
+            # The supported Fourier contract canonicalizes exact zeros to +0.
+            z.real[z.real == 0] = 0.0
+            z.imag[z.imag == 0] = 0.0
+        cases.append({"id": op + "_" + name, "op": op, "args": args,
+                      "expected": arr_result(np.stack([z.real, z.imag]))})
+    return cases
+
+
+def gen_corrcoef():
+    with np.errstate(invalid="ignore"):
+        return matrix_cases("corrcoef", lambda a: np.atleast_2d(np.corrcoef(a, rowvar=False)), [
+            ("columns", [[1, 3, -1], [4, 2, -4], [3, -2, -3], [0, 1, 0]]),
+            ("constant", [[2, 4, 1], [2, 1, -1], [2, 1, 3]]),
+            ("single", [[1], [4], [2]]),
+            ("offset", [[1e12, 1], [1e12+1, 3], [1e12-1, 5]]),
+        ])
+
+
+def gen_cov():
+    return matrix_cases("cov", lambda a: np.atleast_2d(np.cov(a, rowvar=False, ddof=1)), [
+        ("columns", [[1, 3], [4, 2], [3, -2], [0, 1]]),
+        ("constant", [[2, 4, 1], [2, 1, -1], [2, 1, 3]]),
+        ("single", [[1], [4], [2]]),
+        ("offset", [[1e12, 1], [1e12+1, 3], [1e12-1, 5]]),
+    ])
+
+
+def gen_cholesky():
+    return matrix_cases("cholesky", np.linalg.cholesky, [
+        ("single", [[9]]),
+        ("dense", [[4, 2, -2], [2, 10, 5], [-2, 5, 9]]),
+        ("scaled", [[1e20, 0.5], [0.5, 1e-20]]),
+        ("near", [[1, 1], [1, 1.000001]]),
+    ])
+
+
+def matrix_cases(op, fn, inputs):
+    cases = []
+    for name, values in inputs:
+        a = np.asarray(values, dtype=np.float64)
+        cases.append({"id": op + "_" + name, "op": op, "args": {
+            "a": to_list(a), "a_shape": list(a.shape)}, "expected": arr_result(fn(a))})
+    return cases
+
+
+def gen_solve():
+    cases = []
+    for name, matrix, targets in [
+        ("pivot", [[0, 2], [3, 1]], [4, 5]),
+        ("multi", [[4, -1, 0], [-1, 3, -1], [0, -1, 2]], [[1, 0], [0, 3], [1, -1]]),
+        ("column", [[-3]], [[6]]),
+        ("conditioned", [[1, 1], [1, 1.000001]], [1, 0.999999]),
+        ("empty", np.empty((0, 0)), np.empty((0, 2))),
+    ]:
+        a = np.asarray(matrix, dtype=np.float64)
+        b = np.asarray(targets, dtype=np.float64)
+        cases.append({"id": "solve_" + name, "op": "solve", "args": {
+            "a": to_list(a), "a_shape": list(a.shape), "b": to_list(b), "b_shape": list(b.shape)},
+            "expected": arr_result(np.linalg.solve(a, b))})
+    return cases
+
+
+def gen_lstsq():
+    cases = []
+    for name, design, targets in [
+        ("tall", [[1, 0], [1, 1], [1, 2], [1, 3]], [1, 4, 4, 8]),
+        ("wide", [[1, 1, 0], [0, 1, 1]], [1, 3]),
+        ("duplicate", [[1, 0, 1], [0, 1, 0], [1, 1, 1]], [2, 3, 5]),
+        ("multi", [[1, 0], [0, 1], [1, 1]], [[1, 3], [2, 4], [3, 7]]),
+        ("conditioned", [[1, 1], [1, 1.0000001], [1, 0.9999999]], [1, 0.9999999, 1.0000001]),
+        ("zero", [[0, 0], [0, 0]], [3, 4]),
+    ]:
+        a = np.asarray(design, dtype=np.float64)
+        b = np.asarray(targets, dtype=np.float64)
+        x = np.linalg.lstsq(a, b, rcond=None)[0]
+        cases.append({"id": "lstsq_" + name, "op": "lstsq", "args": {
+            "a": to_list(a), "a_shape": list(a.shape), "b": to_list(b), "b_shape": list(b.shape)},
+            "expected": arr_result(x)})
+    return cases
+
+
 def gen_matmul():
     """Matmul operations."""
     cases = []
@@ -800,6 +949,9 @@ def gen_indexing():
     cases.append({"id": "getitem_step", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "::2"}, "expected": arr_result(a[::2])})
     cases.append({"id": "getitem_scalar", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "1, 2"}, "expected": arr_result(a[1, 2])})
     cases.append({"id": "getitem_col_slice", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": ":, 1:3"}, "expected": arr_result(a[:, 1:3])})
+    cases.append({"id": "getitem_nested", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4],
+                  "layout": [{"kind": "slice", "index": ":,1:4"}], "index": "2:0:-1,::-2"},
+                  "expected": arr_result(a[:, 1:4][2:0:-1, ::-2])})
     cases.append({"id": "getitem_ellipsis", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "..., 0"}, "expected": arr_result(a[..., 0])})
     cases.append({"id": "getitem_neg_step", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "::-1"}, "expected": arr_result(a[::-1])})
 
@@ -835,6 +987,9 @@ def gen_take():
     a = np.arange(12, dtype=np.float64).reshape(3, 4)
     cases.append({"id": "take_axis0", "op": "take", "args": {"data": list(range(12)), "shape": [3, 4], "indices": [2, 0], "axis": 0}, "expected": arr_result(np.take(a, [2, 0], axis=0))})
     cases.append({"id": "take_axis1", "op": "take", "args": {"data": list(range(12)), "shape": [3, 4], "indices": [3, 1, 0], "axis": 1}, "expected": arr_result(np.take(a, [3, 1, 0], axis=1))})
+    cases.append({"id": "take_feature_window", "op": "take", "args": {"data": list(range(12)), "shape": [3, 4],
+                  "layout": [{"kind": "slice", "index": "::-1,1::2"}], "indices": [-1, 0, 0], "axis": 1},
+                  "expected": arr_result(np.take(a[::-1, 1::2], [-1, 0, 0], axis=1))})
     cases.append({"id": "take_dup", "op": "take", "args": {"data": list(range(12)), "shape": [3, 4], "indices": [0, 0, 0], "axis": 0}, "expected": arr_result(np.take(a, [0, 0, 0], axis=0))})
     cases.append({"id": "take_neg", "op": "take", "args": {"data": list(range(12)), "shape": [3, 4], "indices": [-1], "axis": 0}, "expected": arr_result(np.take(a, [-1], axis=0))})
 
@@ -856,6 +1011,24 @@ def gen_boolean_mask():
     b = np.arange(6, dtype=np.float64).reshape(2, 3)
     mask2 = np.array([[True, False, True], [False, True, False]])
     cases.append({"id": "bmask_2d", "op": "booleanMask", "args": {"data": list(range(6)), "shape": [2, 3], "mask": [1,0,1,0,1,0], "mask_shape": [2, 3]}, "expected": arr_result(b[mask2])})
+
+    table = np.arange(20, dtype=np.float64).reshape(4, 5)
+    keep = np.array([True, False, True, False])
+    columns = [-1, 0, 0]
+    cases.append({"id": "bmask_features", "op": "booleanMask", "args": {
+        "data": list(range(20)), "shape": [4, 5], "mask": keep.astype(int).tolist(),
+        "mask_shape": [4], "columns": columns, "layout": [{"kind": "slice", "index": ":,1::2"}]},
+        "expected": arr_result(table[:, 1::2][keep][:, columns])})
+    for name, bits, index, view in [
+        ("rows", [1, 0, 1, 1], ":,1:4", table[:, 1:4]),
+        ("reverse", [0, 1, 0, 1], "::-1,3:0:-2", table[::-1, 3:0:-2]),
+        ("labels", [1, 0, 1, 1], ":,-1", table[:, -1]),
+        ("empty_rows", [0, 0, 0, 0], ":,:", table),
+    ]:
+        cases.append({"id": "bmask_" + name, "op": "booleanMask", "args": {
+            "data": list(range(20)), "shape": [4, 5], "mask": bits, "mask_shape": [4],
+            "layout": [{"kind": "slice", "index": index}]},
+            "expected": arr_result(view[np.array(bits, dtype=bool)])})
 
     # All true
     mask_all = np.ones(5, dtype=bool)
@@ -1801,6 +1974,13 @@ def gen_float32_kernels():
                       "op": "float32Kernel", "args": {**reference["args"], "kernel": reference["op"]},
                       "expected": expected,
                       "comparison": {**reference["comparison"], "signedZeroExact": True, "nanEqual": True}})
+        # Two identical finite maxima have a finite mean and no spread.
+        # Preserve NumPy's overflowing answer and the raw reference corpus.
+        if reference["op"] in {"mean", "nanmean", "variance", "std"} and "_overflow" in reference["id"]:
+            a = reference["args"]["a"]
+            assert a == [float(np.finfo(np.float32).max)] * 2 and expected["value"] == "Inf"
+            cases[-1]["numpyExpected"] = expected
+            cases[-1]["expected"] = {"scalar": True, "value": a[0] if reference["op"] in {"mean", "nanmean"} else 0.0}
     source = np.array([[1., 3., 7.], [2., 8., 4.], [4., 5., 10.], [8., 11., 12.]], dtype=np.float32)
     def extra(name, kernel, origin, expected, **args):
         cases.append({"id": f"float32_kernel_{name}", "op": "float32Kernel",
@@ -1869,6 +2049,7 @@ def reduction_recipe(dtype, size, origin, step, columns=False):
     case = dict(dtype=dtype, size=size, origin=origin, step=step,
                 total=float(x.sum()), mean=float(x.mean()), variance=float(x.var()),
                 std=float(x.std()), sample=float(x.var(ddof=1)),
+                centeredMean=float(x.dtype.type(float(x[0]) + center)),
                 centeredVariance=math.fsum((delta - center) ** 2) / size)
     if columns:
         slow = np.repeat(x[:, None], 8, axis=1)
@@ -1909,6 +2090,19 @@ def main():
         ("nan_reductions", gen_nan_reductions),
         ("dot", gen_dot),
         ("matmul", gen_matmul),
+        ("lstsq", gen_lstsq),
+        ("solve", gen_solve),
+        ("median", lambda: gen_order_stats("median")),
+        ("percentile", lambda: gen_order_stats("percentile")),
+        ("corrcoef", gen_corrcoef),
+        ("qr", gen_qr),
+        ("svd", gen_svd),
+        ("fft", lambda: gen_fourier("fft")),
+        ("irfft", gen_irfft),
+        ("rfft", lambda: gen_fourier("rfft")),
+        ("ifft", lambda: gen_fourier("ifft")),
+        ("cov", gen_cov),
+        ("cholesky", gen_cholesky),
         ("indexing", gen_indexing),
         ("take", gen_take),
         ("boolean_mask", gen_boolean_mask),

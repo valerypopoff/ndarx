@@ -452,7 +452,7 @@ function runIndexing(c: Case) {
 
   switch (c.op) {
     case 'getItem':
-      return { result: a.getItem(args.index as string) };
+      return { result: fixtureView(a, args.layout).getItem(args.index as string) };
     case 'sliceAxis': {
       const axis = args.axis as number;
       const start = (args.start as number | undefined) ?? null;
@@ -470,7 +470,7 @@ function runIndexing(c: Case) {
 function runTake(c: Case) {
   const args = c.args;
   const a = makeArray(args.data as (number | string)[], args.shape as number[]);
-  return { result: a.take(args.indices as number[], args.axis as number) };
+  return { result: fixtureView(a, args.layout).take(args.indices as number[], args.axis as number) };
 }
 
 function runBooleanMask(c: Case) {
@@ -798,7 +798,9 @@ const FEATURE_SWEEP_OP_TO_NUMPY: Record<string, string> = {
 
 function assertCase(c: Case) {
   // Keep the supported-root layout interpreter and f32 tolerances in one place.
-  if (c.op === 'float32Kernel' || c.op === 'materialize') {
+  if (c.op === 'float32Kernel' || c.op === 'materialize' || c.op === 'lstsq' || c.op === 'solve'
+    || c.op === 'fft' || c.op === 'irfft' || c.op === 'rfft' || c.op === 'ifft' || c.op === 'qr' || c.op === 'svd' || c.op === 'corrcoef' || c.op === 'cov' || c.op === 'cholesky' || c.op === 'median' || c.op === 'percentile'
+      || (c.op === 'booleanMask' && c.args.layout !== undefined)) {
     expect(validateAlphaFixture(c, observeAlphaFixture(supportedApi, c))).toEqual([]);
     return;
   }

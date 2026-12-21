@@ -30,6 +30,7 @@ use ndarx_core::{DType, NdArray as CoreNdArray};
 
 mod external_memory;
 mod module_lifetime;
+mod projection;
 use external_memory::{ArrayOutput, MemoryCharge};
 
 const BUILD_IDENTITY: Option<&str> = option_env!("NDARX_BUILD_IDENTITY");
@@ -80,6 +81,18 @@ pub fn benchmark_data_placement(
     })
 }
 
+#[cfg(feature = "benchmark-diagnostics")]
+#[napi(js_name = "__ndarxNormalizeColumns", ts_return_type = "NdArray")]
+pub fn normalize_columns(
+    matrix: &NdArray,
+    means: &NdArray,
+    scales: &NdArray,
+) -> Result<ArrayOutput> {
+    ndarx_core::normalization::normalize_columns(&matrix.inner, &means.inner, &scales.inner)
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 /// Local-only owner counters. Absent from ordinary builds and the public facade.
 #[cfg(feature = "benchmark-diagnostics")]
 #[napi(js_name = "__ndarxNativeMemorySnapshot")]
@@ -116,7 +129,7 @@ fn try_byte_buffer(shape: &[usize], itemsize: usize, context: &str) -> Result<Ve
 }
 
 // ---------------------------------------------------------------------------
-// NdArray — napi-rs wrapper around the core Rust NdArray
+// NdArray РІР‚вЂќ napi-rs wrapper around the core Rust NdArray
 // ---------------------------------------------------------------------------
 
 /// N-dimensional array exposed to JavaScript.
@@ -192,7 +205,7 @@ impl NdArray {
             .map(|&s| {
                 u32::try_from(s).map_err(|_| {
                     Error::from_reason(format!(
-                        "dimension size {s} exceeds u32::MAX — array too large for JS"
+                        "dimension size {s} exceeds u32::MAX РІР‚вЂќ array too large for JS"
                     ))
                 })
             })
@@ -208,7 +221,7 @@ impl NdArray {
             .map(|&s| {
                 i32::try_from(s).map_err(|_| {
                     Error::from_reason(format!(
-                        "element stride {s} exceeds i32 range — array too large for JS"
+                        "element stride {s} exceeds i32 range РІР‚вЂќ array too large for JS"
                     ))
                 })
             })
@@ -480,7 +493,7 @@ impl NdArray {
     ///
     /// Supports: integer indices, slices (start:stop:step), ellipsis ("..."),
     /// newaxis ("newaxis"/"None").
-    /// Returns a view — no data is copied.
+    /// Returns a view РІР‚вЂќ no data is copied.
     #[napi(js_name = "getItem", ts_return_type = "NdArray")]
     pub fn get_item(&self, index_str: String) -> Result<ArrayOutput> {
         self.inner
@@ -506,7 +519,24 @@ impl NdArray {
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Boolean mask indexing — select elements where mask is True.
+    #[napi(js_name = "filterRows", ts_return_type = "NdArray")]
+    pub fn filter_rows(&self, mask: &NdArray, columns: Option<Vec<f64>>) -> Result<ArrayOutput> {
+        let columns = columns
+            .map(|values| {
+                values
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, v)| parse_js_integer_indexed(v, "columns", i))
+                    .collect::<Result<Vec<_>>>()
+            })
+            .transpose()?;
+        self.inner
+            .filter_rows(&mask.inner, columns.as_deref())
+            .map(|inner| ArrayOutput { inner })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Boolean mask indexing РІР‚вЂќ select elements where mask is True.
     ///
     /// Returns a 1-D copy of the selected elements.
     /// The mask must be Bool dtype and its shape must match the array's shape.
@@ -516,6 +546,61 @@ impl NdArray {
             .boolean_mask(&mask.inner)
             .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "stableArgsort", ts_return_type = "NdArray")]
+    pub fn stable_argsort(&self, axis: Option<f64>, descending: bool) -> Result<ArrayOutput> {
+        let axis = match axis {
+            Some(ax) => Some(normalize_axis(
+                parse_js_integer(ax, "axis")?,
+                self.inner.ndim(),
+            )?),
+            None => None,
+        };
+        sort::stable_argsort(&self.inner, axis, descending)
+            .map(|inner| ArrayOutput { inner })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "gatherIndices", ts_return_type = "NdArray")]
+    pub fn gather_indices(&self, indices: &NdArray, axis: f64, along: bool) -> Result<ArrayOutput> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        sort::gather_indices(&self.inner, &indices.inner, axis, along)
+            .map(|inner| ArrayOutput { inner })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "toI32TypedArray")]
+    pub fn to_i32_typed_array(&self, env: Env) -> Result<Int32Array> {
+        let bytes = checked_nbytes(self.inner.shape(), 4, "index readback")
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let mut buffer = env.create_arraybuffer(bytes)?;
+        sort::copy_index_bytes(&self.inner, buffer.as_mut())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let typed = buffer
+            .value
+            .into_typedarray(TypedArrayType::Int32, self.inner.size(), 0)?;
+        // SAFETY: the JS-owned Int32Array above remains rooted in this handle scope.
+        unsafe { Int32Array::from_napi_value(env.raw(), typed.raw()) }
+    }
+
+    #[napi(js_name = "readRowsF64", ts_return_type = "Float64Array")]
+    pub fn read_rows_f64(&self, env: Env, indices: &NdArray) -> Result<napi::JsTypedArray> {
+        if self.inner.ndim() != 2 || indices.inner.ndim() != 1 {
+            return Err(Error::from_reason("expected a matrix and index vector"));
+        }
+        let bytes = checked_nbytes(
+            &[indices.inner.size(), self.inner.shape()[1]],
+            8,
+            "readRows",
+        )
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+        let mut buffer = env.create_arraybuffer(bytes)?;
+        sort::read_rows_f64(&self.inner, &indices.inner, buffer.as_mut())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        buffer
+            .value
+            .into_typedarray(TypedArrayType::Float64, bytes / 8, 0)
     }
 
     /// Take elements along an axis using an array of integer indices (fancy indexing).
@@ -711,6 +796,76 @@ impl NdArray {
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
+    // Internal scoped-import fast path. The loader validates the shape and
+    // snapshots shared inputs. Only copy into an unaliased native owner.
+    #[napi(js_name = "refillF64", strict)]
+    pub fn refill_f64(&self, values: Float64Array) -> Result<bool> {
+        if self.inner.is_view() || !self.can_refill() {
+            return Ok(false);
+        }
+        self.inner
+            .assign_contiguous_f64(values.as_ref())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(true)
+    }
+
+    #[napi(js_name = "snapshotForAdd", ts_return_type = "NdArray | null")]
+    pub fn snapshot_for_add(&self) -> Result<Option<ArrayOutput>> {
+        if !self.can_snapshot_for_add() {
+            return Ok(None);
+        }
+        self.inner
+            .try_add_snapshot()
+            .map(|snapshot| snapshot.map(|inner| ArrayOutput { inner }))
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    // Strict N-API validation excludes shared buffers. Keep the borrow inside
+    // the synchronous kernel, with no JS callbacks or retained destination.
+    #[napi(js_name = "copyF64Into", strict)]
+    pub fn copy_f64_into(&self, output: napi::JsArrayBuffer, byte_offset: f64) -> Result<()> {
+        let start = parse_js_nonnegative_usize(byte_offset, "byteOffset")?;
+        let bytes = checked_nbytes(self.inner.shape(), 8, "copyF64Into")
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        if output.is_detached()? || !start.is_multiple_of(8) {
+            return Err(Error::from_reason("Invalid Float64 destination"));
+        }
+        let end = start
+            .checked_add(bytes)
+            .ok_or_else(|| Error::from_reason("Float64 destination overflow"))?;
+        let mut buffer = output.into_value()?;
+        let destination = buffer
+            .as_mut()
+            .get_mut(start..end)
+            .ok_or_else(|| Error::from_reason("Float64 destination out of bounds"))?;
+        self.inner
+            .copy_f64_into(destination)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "addIntoF64", strict)]
+    pub fn add_into_f64(&self, other: &NdArray, output: napi::JsArrayBuffer) -> Result<()> {
+        if output.is_detached()? {
+            return Err(Error::from_reason("Detached addition output"));
+        }
+        let mut buf = output.into_value()?;
+        ndarx_core::ufunc::add_f64_vector_into(&self.inner, &other.inner, buf.as_mut())
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "addToF64", ts_return_type = "Float64Array")]
+    pub fn add_to_f64(&self, env: Env, other: &NdArray) -> Result<napi::JsTypedArray> {
+        let bytes = checked_nbytes(self.inner.shape(), 8, "vector addition")
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        // Allocate before acquiring either read lock. No native storage escapes.
+        let mut buffer = env.create_arraybuffer(bytes)?;
+        ndarx_core::ufunc::add_f64_vector_into(&self.inner, &other.inner, buffer.as_mut())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        buffer
+            .value
+            .into_typedarray(TypedArrayType::Float64, self.inner.size(), 0)
+    }
+
     /// Return an independent, transferable JS-owned Float64Array without boxing
     /// every element as a JS number or exposing native array storage.
     #[napi(js_name = "toF64TypedArray")]
@@ -735,6 +890,19 @@ impl NdArray {
         // remains rooted in this N-API handle scope. Rewrap its JS-owned
         // buffer in the bindgen type so generated declarations stay precise.
         unsafe { Float64Array::from_napi_value(env.raw(), typed.raw()) }
+    }
+
+    #[napi(js_name = "toUint8ClampedArray", ts_return_type = "Uint8ClampedArray")]
+    pub fn to_uint8_clamped_array(&self, env: Env) -> Result<napi::JsTypedArray> {
+        let size = checked_nbytes(self.inner.shape(), 1, "toUint8ClampedArray")
+            .map_err(|error| Error::from_reason(error.to_string()))?;
+        let mut buffer = env.create_arraybuffer(size)?;
+        self.inner
+            .copy_u8_clamped_into(buffer.as_mut())
+            .map_err(|error| Error::from_reason(error.to_string()))?;
+        buffer
+            .value
+            .into_typedarray(TypedArrayType::Uint8Clamped, size, 0)
     }
 
     /// Return an independent JS-owned Float32 copy; no Float64 staging.
@@ -1039,6 +1207,69 @@ impl NdArray {
         stats::var_all(&self.inner, ddof).map_err(|e| Error::from_reason(e.to_string()))
     }
 
+    #[napi(js_name = "sensorEnergy")]
+    pub fn sensor_energy(
+        &self,
+        center: Float64Array,
+        weights: Float64Array,
+    ) -> Result<Float64Array> {
+        ndarx_core::reduce::sensor_energy(&self.inner, &center, &weights)
+            .map(Float64Array::from)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "normAll")]
+    pub fn norm_all(&self) -> Result<f64> {
+        stats::magnitude_all(&self.inner, false).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "normAxis", ts_return_type = "NdArray")]
+    pub fn norm_axis(&self, axis: f64, keepdims: bool) -> Result<ArrayOutput> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        stats::magnitude_axis(&self.inner, axis, keepdims, false)
+            .map(|arr| ArrayOutput { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "rmsAll")]
+    pub fn rms_all(&self) -> Result<f64> {
+        stats::magnitude_all(&self.inner, true).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "rmsAxis", ts_return_type = "NdArray")]
+    pub fn rms_axis(&self, axis: f64, keepdims: bool) -> Result<ArrayOutput> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        stats::magnitude_axis(&self.inner, axis, keepdims, true)
+            .map(|arr| ArrayOutput { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// NaN-skipping variance or standard deviation of all elements.
+    #[napi(js_name = "nanSpreadAll")]
+    pub fn nan_spread_all(&self, ddof: f64, std: bool) -> Result<f64> {
+        let ddof = parse_optional_nonnegative_usize(Some(ddof), "ddof")?.unwrap_or(0);
+        stats::nan_spread_all(&self.inner, ddof, std).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// NaN-skipping variance or standard deviation along an axis.
+    #[napi(js_name = "nanSpreadAxis", ts_return_type = "NdArray")]
+    pub fn nan_spread_axis(
+        &self,
+        axis: f64,
+        ddof: f64,
+        keepdims: bool,
+        std: bool,
+    ) -> Result<ArrayOutput> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        let ddof = parse_optional_nonnegative_usize(Some(ddof), "ddof")?.unwrap_or(0);
+        stats::nan_spread_axis(&self.inner, axis, ddof, keepdims, std)
+            .map(|arr| ArrayOutput { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
     /// Standard deviation of all elements.
     #[napi(js_name = "stdAll")]
     pub fn std_all(&self, ddof: Option<f64>) -> Result<f64> {
@@ -1075,6 +1306,14 @@ impl NdArray {
         let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
         stats::std_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
             .map(|arr| ArrayOutput { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi(js_name = "diff", ts_return_type = "NdArray")]
+    pub fn diff(&self, axis: f64, n: f64) -> Result<ArrayOutput> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        stats::diff(&self.inner, axis, parse_js_nonnegative_usize(n, "n")?)
+            .map(|inner| ArrayOutput { inner })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
@@ -1150,7 +1389,7 @@ impl NdArray {
 }
 
 // ---------------------------------------------------------------------------
-// Array creation functions — np.* namespace
+// Array creation functions РІР‚вЂќ np.* namespace
 // ---------------------------------------------------------------------------
 
 /// Parse a dtype string into a DType enum. Defaults to float64.
@@ -1214,7 +1453,7 @@ pub fn ones(shape: Vec<f64>, dtype: Option<String>) -> Result<ArrayOutput> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-/// Create an empty (uninitialized — actually zero-filled for safety) array.
+/// Create an empty (uninitialized РІР‚вЂќ actually zero-filled for safety) array.
 #[napi(ts_return_type = "NdArray")]
 pub fn empty(shape: Vec<f64>, dtype: Option<String>) -> Result<ArrayOutput> {
     // For safety, we zero-fill. NumPy's empty returns uninitialized memory.
@@ -1275,6 +1514,20 @@ pub fn from_float64_array(data: Float64Array, shape: Vec<f64>) -> Result<ArrayOu
     )
     .map(|inner| ArrayOutput { inner })
     .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Convert the selected byte view without an intermediate JS float array.
+#[napi(ts_return_type = "NdArray")]
+pub fn from_uint8_array(data: Uint8Array, shape: Vec<f64>, single: bool) -> Result<ArrayOutput> {
+    let shape = parse_js_shape(shape, "fromUint8Array shape")?;
+    let dtype = if single {
+        DType::Float32
+    } else {
+        DType::Float64
+    };
+    CoreNdArray::from_u8_as_float(data.as_ref(), shape, dtype)
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|error| Error::from_reason(error.to_string()))
 }
 
 /// Copy Float32 input bytes directly into owned Float32 storage.
@@ -1396,7 +1649,7 @@ pub fn full(shape: Vec<f64>, fill_value: f64, dtype: Option<String>) -> Result<A
 }
 
 // ---------------------------------------------------------------------------
-// Ufunc free functions — np.add, np.subtract, etc.
+// Ufunc free functions РІР‚вЂќ np.add, np.subtract, etc.
 // ---------------------------------------------------------------------------
 
 /// Elementwise addition of two arrays (with broadcasting).
@@ -1519,7 +1772,7 @@ pub fn power_scalar_left(scalar: f64, b: &NdArray) -> Result<ArrayOutput> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-/// Unified binary ufunc dispatch — reduces FFI overhead by using a single
+/// Unified binary ufunc dispatch РІР‚вЂќ reduces FFI overhead by using a single
 /// entry point with a u8 op discriminant instead of per-op napi functions.
 #[napi(js_name = "binaryUfunc", ts_return_type = "NdArray")]
 pub fn binary_ufunc_dispatch(op: u8, a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
@@ -2126,18 +2379,18 @@ pub fn greater_equal(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
 }
 
 // ---------------------------------------------------------------------------
-// Linear algebra — np.dot, np.matmul
+// Linear algebra РІР‚вЂќ np.dot, np.matmul
 // ---------------------------------------------------------------------------
 
 /// Dot product of two arrays (NumPy-compatible).
 ///
-/// - 1D × 1D → scalar (inner product)
-/// - 2D × 1D → 1D (matrix-vector)
-/// - 1D × 2D → 1D (vector-matrix)
-/// - 2D × 2D → 2D (matrix multiply)
-/// - N-D × 1-D → N-1-D (contract last axis of `a` with axis 0 of `b`)
-/// - N-D × M-D (M>=2) → N+M-2-D (contract last axis of `a` with second-last of `b`)
-/// - 0-d × any → elementwise multiply
+/// - 1D Р“вЂ” 1D РІвЂ вЂ™ scalar (inner product)
+/// - 2D Р“вЂ” 1D РІвЂ вЂ™ 1D (matrix-vector)
+/// - 1D Р“вЂ” 2D РІвЂ вЂ™ 1D (vector-matrix)
+/// - 2D Р“вЂ” 2D РІвЂ вЂ™ 2D (matrix multiply)
+/// - N-D Р“вЂ” 1-D РІвЂ вЂ™ N-1-D (contract last axis of `a` with axis 0 of `b`)
+/// - N-D Р“вЂ” M-D (M>=2) РІвЂ вЂ™ N+M-2-D (contract last axis of `a` with second-last of `b`)
+/// - 0-d Р“вЂ” any РІвЂ вЂ™ elementwise multiply
 #[napi(js_name = "dot", ts_return_type = "NdArray")]
 pub fn dot_arrays(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     blas::dot(&a.inner, &b.inner)
@@ -2166,8 +2419,83 @@ pub fn linalg_backend_config() -> LinalgBackendConfig {
 }
 
 // ---------------------------------------------------------------------------
-// Ternary where — np.where(condition, x, y)
+// Ternary where РІР‚вЂќ np.where(condition, x, y)
 // ---------------------------------------------------------------------------
+
+#[napi(js_name = "logicalAnd", ts_return_type = "NdArray")]
+pub fn logical_and(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
+    ndarx_core::ufunc::logical_mask(&a.inner, &b.inner, true)
+        .map(|arr| ArrayOutput { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "logicalOr", ts_return_type = "NdArray")]
+pub fn logical_or(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
+    ndarx_core::ufunc::logical_mask(&a.inner, &b.inner, false)
+        .map(|arr| ArrayOutput { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "logicalNot", ts_return_type = "NdArray")]
+pub fn logical_not(a: &NdArray) -> Result<ArrayOutput> {
+    ndarx_core::ufunc::unary_mask(&a.inner, true)
+        .map(|arr| ArrayOutput { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "channelSpread32", strict)]
+pub fn channel_spread_32(data: Float32Array, width: f64) -> Result<Float64Array> {
+    stats::channel_spread(data.as_ref(), parse_js_nonnegative_usize(width, "width")?)
+        .map(Float64Array::from)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "channelSpread64", strict)]
+pub fn channel_spread_64(data: Float64Array, width: f64) -> Result<Float64Array> {
+    stats::channel_spread(data.as_ref(), parse_js_nonnegative_usize(width, "width")?)
+        .map(Float64Array::from)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "isclose", ts_return_type = "NdArray")]
+pub fn isclose(
+    a: &NdArray,
+    b: &NdArray,
+    rtol: f64,
+    atol: f64,
+    equal_nan: bool,
+) -> Result<ArrayOutput> {
+    ndarx_core::ufunc::isclose(&a.inner, &b.inner, rtol, atol, equal_nan)
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi]
+pub fn allclose(a: &NdArray, b: &NdArray, rtol: f64, atol: f64, equal_nan: bool) -> Result<bool> {
+    ndarx_core::ufunc::allclose(&a.inner, &b.inner, rtol, atol, equal_nan)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "nanToNum", ts_return_type = "NdArray")]
+pub fn nan_to_num(a: &NdArray, nan: f64, pos: f64, neg: f64) -> Result<ArrayOutput> {
+    ndarx_core::ufunc::nan_to_num(&a.inner, nan, pos, neg)
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "infinityMask", ts_return_type = "NdArray")]
+pub fn infinity_mask(a: &NdArray, sign: i32) -> Result<ArrayOutput> {
+    ndarx_core::ufunc::infinity_mask(&a.inner, sign)
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "isfinite", ts_return_type = "NdArray")]
+pub fn isfinite(a: &NdArray) -> Result<ArrayOutput> {
+    ndarx_core::ufunc::unary_mask(&a.inner, false)
+        .map(|arr| ArrayOutput { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
 
 /// Conditional element selection: where condition is true pick from x, else y.
 /// All three arrays are broadcast together. Condition must be Bool dtype.
@@ -2187,7 +2515,7 @@ pub fn clip_array(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> Result
 }
 
 // ---------------------------------------------------------------------------
-// Array creation — P2-D: eye, diag, tril, triu
+// Array creation РІР‚вЂќ P2-D: eye, diag, tril, triu
 // ---------------------------------------------------------------------------
 
 /// Create a 2-D identity/diagonal matrix.
@@ -2232,7 +2560,7 @@ pub fn triu_array(a: &NdArray, k: Option<f64>) -> Result<ArrayOutput> {
 }
 
 // ---------------------------------------------------------------------------
-// Sorting and searching — P2-B: sort, argsort, searchsorted
+// Sorting and searching РІР‚вЂќ P2-B: sort, argsort, searchsorted
 // ---------------------------------------------------------------------------
 
 /// Sort an array along an axis (or flattened if axis is null).
@@ -2269,7 +2597,7 @@ pub fn searchsorted_array(a: &NdArray, v: &NdArray, side: Option<String>) -> Res
 }
 
 // ---------------------------------------------------------------------------
-// Concatenation and stacking — P2-E
+// Concatenation and stacking РІР‚вЂќ P2-E
 // ---------------------------------------------------------------------------
 
 /// Concatenate arrays along an existing axis.
@@ -2370,7 +2698,7 @@ pub fn split_equal_array(
 }
 
 // ---------------------------------------------------------------------------
-// Linear algebra — P2-A: solve, inv, det, norm, svd, qr, cholesky, etc.
+// Linear algebra РІР‚вЂќ P2-A: solve, inv, det, norm, svd, qr, cholesky, etc.
 // ---------------------------------------------------------------------------
 
 /// Solve a linear system Ax = b.
@@ -2419,6 +2747,113 @@ pub fn linalg_qr(a: &NdArray) -> Result<Vec<ArrayOutput>> {
     Ok(vec![ArrayOutput { inner: q }, ArrayOutput { inner: r }])
 }
 
+#[napi(js_name = "percentileVector", ts_return_type = "NdArray")]
+pub fn percentile_vector(
+    data: Float64Array,
+    levels: Vec<f64>,
+    keep: bool,
+    list: bool,
+) -> Result<ArrayOutput> {
+    let mut values = try_vec_with_capacity(data.len(), "percentile snapshot")?;
+    values.extend_from_slice(data.as_ref());
+    stats::percentile_vector(values, &levels, keep, list)
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Linear percentiles over all values or one axis.
+#[napi(js_name = "linearPercentile", ts_return_type = "NdArray")]
+pub fn linear_percentile(
+    a: &NdArray,
+    levels: Vec<f64>,
+    axis: i32,
+    keep: bool,
+    list: bool,
+) -> Result<ArrayOutput> {
+    stats::percentile(
+        &a.inner,
+        &levels,
+        (axis != -1).then_some(axis as usize),
+        keep,
+        list,
+    )
+    .map(|arr| ArrayOutput { inner: arr })
+    .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "filterRealFrame", strict)]
+pub fn filter_real_frame(
+    samples: Float64Array,
+    gain: &NdArray,
+    output: napi::JsArrayBuffer,
+    byte_offset: f64,
+) -> Result<()> {
+    let n = samples.len();
+    let start = parse_js_nonnegative_usize(byte_offset, "byteOffset")?;
+    if !(1..=65536).contains(&n) || output.is_detached()? || !start.is_multiple_of(8) {
+        return Err(Error::from_reason("invalid filter destination"));
+    }
+    let end = start
+        .checked_add(n * 8)
+        .ok_or_else(|| Error::from_reason("filter destination overflow"))?;
+    let mut buffer = output.into_value()?;
+    // Check raw calls before taking any exclusive destination borrow.
+    let bytes: &[u8] = buffer.as_ref();
+    let input = bytemuck::cast_slice::<f64, u8>(samples.as_ref()).as_ptr_range();
+    let out = bytes.as_ptr_range();
+    if input.start < out.end && out.start < input.end {
+        return Err(Error::from_reason("filter requires separate buffers"));
+    }
+    let destination = buffer
+        .as_mut()
+        .get_mut(start..end)
+        .ok_or_else(|| Error::from_reason("filter destination out of bounds"))?;
+    core_fft::filter_real_frame_into(samples.as_ref(), &gain.inner, destination)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "inverseRealSpectrum", ts_return_type = "NdArray")]
+pub fn inverse_real_spectrum(real: &NdArray, imag: &NdArray, length: f64) -> Result<ArrayOutput> {
+    core_fft::inverse_real_spectrum(&real.inner, &imag.inner, length)
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Nonnegative frequencies of a real vector.
+#[napi(js_name = "realSpectrum", ts_return_type = "Array<NdArray>")]
+pub fn real_spectrum(real: &NdArray) -> Result<Vec<ArrayOutput>> {
+    let (r, i) =
+        core_fft::real_spectrum(&real.inner).map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![ArrayOutput { inner: r }, ArrayOutput { inner: i }])
+}
+
+#[napi(js_name = "fourierTransform", ts_return_type = "Array<NdArray>")]
+pub fn fourier_transform(
+    real: &NdArray,
+    imag: &NdArray,
+    complex: bool,
+    inverse: bool,
+) -> Result<Vec<ArrayOutput>> {
+    let (r, i) = core_fft::transform(&real.inner, complex.then_some(&imag.inner), inverse)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![ArrayOutput { inner: r }, ArrayOutput { inner: i }])
+}
+
+#[napi(js_name = "linalgCorrcoef", ts_return_type = "NdArray")]
+pub fn linalg_corrcoef(a: &NdArray) -> Result<ArrayOutput> {
+    linalg::corrcoef(&a.inner)
+        .map(|arr| ArrayOutput { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Sample covariance of feature columns.
+#[napi(js_name = "linalgCov", ts_return_type = "NdArray")]
+pub fn linalg_cov(a: &NdArray) -> Result<ArrayOutput> {
+    linalg::cov(&a.inner)
+        .map(|arr| ArrayOutput { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 /// Cholesky decomposition. Returns lower-triangular matrix L.
 #[napi(js_name = "linalgCholesky", ts_return_type = "NdArray")]
 pub fn linalg_cholesky(a: &NdArray) -> Result<ArrayOutput> {
@@ -2428,6 +2863,17 @@ pub fn linalg_cholesky(a: &NdArray) -> Result<ArrayOutput> {
 }
 
 /// Least-squares solution to Ax = b.
+#[napi(js_name = "linalgLstsqDiagnostics", ts_return_type = "NdArray")]
+pub fn linalg_lstsq_diagnostics(
+    a: &NdArray,
+    b: &NdArray,
+    mut report: Float64Array,
+) -> Result<ArrayOutput> {
+    linalg::lstsq_diagnostics(&a.inner, &b.inner, report.as_mut())
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 #[napi(js_name = "linalgLstsq", ts_return_type = "NdArray")]
 pub fn linalg_lstsq(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     linalg::lstsq(&a.inner, &b.inner)

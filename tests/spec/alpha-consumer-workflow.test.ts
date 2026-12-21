@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createDemoSamples,
   runPreprocessInWorker,
+  runPreprocessProjection,
 } from '../../examples/preprocess-worker.mjs';
 
 const COLUMN_COUNT = 8;
@@ -78,6 +79,31 @@ describe('alpha installed-consumer preprocessing workflow', () => {
     expect(referenceFirstProjection(x, rows)).toEqual(result.firstProjection);
     expect(x[0]).toBe(1e16);
   }, 30_000);
+
+  it('normalizes adjacent readings even when their squared distance is out of range', async () => {
+    const samples = Float64Array.from({ length: 4 * COLUMN_COUNT }, (_, i) => {
+      const exponent = i % 2 ? 600 : -600;
+      return 2 ** exponent + Math.floor(i / COLUMN_COUNT) * 2 ** (exponent - 52);
+    });
+    const result = await runPreprocessInWorker(samples, 4);
+    expect(result.standardizedMeans).toEqual(Array(COLUMN_COUNT).fill(0));
+    result.firstProjection.forEach((value: number, k: number) => {
+      const total = WEIGHTS.reduce((s, w, index) => index % 2 === k ? s + w : s, 0);
+      expect(value).toBeCloseTo(-3 * total / Math.sqrt(5), 12);
+    });
+  });
+
+  it('preserves direct inputs and shared worker inputs during in-place conditioning', async () => {
+    const rows = 32;
+    const original = createDemoSamples(rows);
+    const direct = original.slice();
+    const expected = runPreprocessProjection(direct, rows);
+    expect(direct).toEqual(original);
+    const shared = new Float64Array(new SharedArrayBuffer(original.byteLength));
+    shared.set(original);
+    expect(await runPreprocessInWorker(shared, rows)).toEqual(expected);
+    expect(shared).toEqual(original);
+  });
 
   it('copies JS-owned data into a worker and returns independently checked output', async () => {
     const samples = createDemoSamples(4);

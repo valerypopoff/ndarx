@@ -475,6 +475,13 @@ function runReduction(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const keepdims = args.keepdims as boolean | undefined;
 
   switch (op) {
+    case 'median':
+    case 'percentile': {
+      const options = axis === undefined ? undefined : { axis, keepdims };
+      const value = op === 'median' ? api.median(source, options)
+        : api.percentile(source, args.q as number | number[], options);
+      return typeof value === 'number' ? { scalar: value } : { result: value };
+    }
     case 'sumAll': return { scalar: api.sum(source) };
     case 'meanAll': return { scalar: api.mean(source) };
     case 'minAll': return { scalar: api.min(source) };
@@ -509,46 +516,68 @@ function runReduction(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   }
 }
 
-function runDotOrMatmul(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
+function runLinearAlgebra(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args, op } = fixtureCase;
   const left = makeAlphaOperand(api, args.a as Array<number | string>, args.a_shape as number[], args.a_layout);
+  if (op === 'irfft') {
+    const imag = makeAlphaOperand(api, args.imag as number[], args.a_shape as number[], undefined);
+    return { result: api.irfft({ real: left, imag }, args.n as number) };
+  }
+  if (op === 'fft' || op === 'ifft' || op === 'rfft') {
+    const input = args.imag === undefined ? left : {
+      real: left, imag: makeAlphaOperand(api, args.imag as number[], args.a_shape as number[], undefined),
+    };
+    const z = op === 'rfft' ? api.rfft(left) : api[op](input);
+    return { result: api.stack([z.real, z.imag]) };
+  }
+  if (op === 'qr') return { result: api.abs(api.qr(left)[1]) };
+  if (op === 'svd') return { result: api.svd(left)[1] };
+  if (op === 'corrcoef') return { result: api.corrcoef(left) };
+  if (op === 'cov') return { result: api.cov(left) };
+  if (op === 'cholesky') return { result: api.cholesky(left) };
   const right = makeAlphaOperand(api, args.b as Array<number | string>, args.b_shape as number[], args.b_layout);
+  if (op === 'solve') return { result: api.solve(left, right) };
+  if (op === 'lstsq') return { result: api.lstsq(left, right) };
   return { result: op === 'dot' ? api.dot(left, right) : api.matmul(left, right) };
 }
 
 function runGetItem(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args } = fixtureCase;
-  const source = makeFloatArray(
+  const source = makeAlphaOperand(
     api,
     args.data as Array<number | string>,
     args.shape as number[],
+    args.layout,
   );
   return { result: source.getItem(args.index as number | string) };
 }
 
 function runTake(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args } = fixtureCase;
-  const source = makeFloatArray(
+  const source = makeAlphaOperand(
     api,
     args.data as Array<number | string>,
     args.shape as number[],
+    args.layout,
   );
   return { result: api.take(source, args.indices as number[], args.axis as number) };
 }
 
 function runBooleanMask(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args } = fixtureCase;
-  const source = makeFloatArray(
+  const source = makeAlphaOperand(
     api,
     args.data as Array<number | string>,
     args.shape as number[],
+    args.layout,
   );
   const maskShape = args.mask_shape as number[];
   const mask = api.equal(
     api.array(args.mask as number[], maskShape),
     api.ones(maskShape),
   );
-  return { result: source.booleanMask(mask) };
+  return { result: args.columns === undefined ? source.booleanMask(mask)
+    : source.booleanMask(mask, args.columns as number[]) };
 }
 
 function runAstype(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
@@ -565,6 +594,9 @@ function runAstype(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   if (from === 'int32' && target === 'float64') {
     const source = api.fromInt32Array(new Int32Array(values), shape);
     return { result: source.astype('float64') };
+  }
+  if (from === 'float32' && target === 'float64') {
+    return { result: api.fromFloat32Array(new Float32Array(values), shape).astype('float64') };
   }
   if (from === 'uint32' && target === 'float32') {
     if (!values.every((value, index) => value === index)) {
@@ -704,14 +736,38 @@ function runAlphaFixture(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
     case 'binary_ufuncs': return runBinary(api, fixtureCase);
     case 'unary_ufuncs': return runUnary(api, fixtureCase);
     case 'comparison_ufuncs': return runComparison(api, fixtureCase);
+    case 'where': {
+      const { cond, cond_shape, x, x_shape, y, y_shape } = fixtureCase.args;
+      const mask = api.equal(makeFloatArray(api, cond as FixtureNumber[], cond_shape as number[]), 1);
+      return { result: api.where(mask, makeFloatArray(api, x as FixtureNumber[], x_shape as number[]),
+        makeFloatArray(api, y as FixtureNumber[], y_shape as number[])) };
+    }
+    case 'clip': {
+      const { data, shape, min, max } = fixtureCase.args;
+      const source = makeFloatArray(api, data as FixtureNumber[], shape as number[]);
+      return { result: api.clip(source, (min ?? null) as number | null, (max ?? null) as number | null) };
+    }
     case 'reductions':
+    case 'median':
+    case 'percentile':
     case 'reduction_keepdims_3d':
     case 'nan_reductions':
     case 'empty_arrays':
       return runReduction(api, fixtureCase);
     case 'dot':
     case 'matmul':
-      return runDotOrMatmul(api, fixtureCase);
+    case 'fft':
+    case 'irfft':
+    case 'rfft':
+    case 'ifft':
+    case 'qr':
+    case 'svd':
+    case 'corrcoef':
+    case 'cov':
+    case 'cholesky':
+    case 'solve':
+    case 'lstsq':
+      return runLinearAlgebra(api, fixtureCase);
     case 'indexing': return runGetItem(api, fixtureCase);
     case 'take': return runTake(api, fixtureCase);
     case 'boolean_mask': return runBooleanMask(api, fixtureCase);

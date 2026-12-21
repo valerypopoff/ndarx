@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## Unreleased
 
+## [0.1.0-beta.1] - 2026-12-21
+
+**Candidate review date. No npm release yet.** This first planned beta
+combines typed Float32 and Float64 array operations, masks, stable ranking,
+model diagnostics, signal filtering and scoped computations. It corrects
+overflow in finite means and extreme sample grids and adds Node 26.
+
+### Known limitations
+
+The [beta support policy](docs/beta.md) restricts repeated large jobs to
+native. The experimental entry point and unlisted dtype roles remain unstable.
+There is no earlier supported npm version to roll back to.
+
 - Native `copy()` can defer allocation for full, owned C-contiguous arrays
   larger than 8 MiB. Copies stay independent. The first mutation through
   an owner or its view can now require a full-buffer allocation and can

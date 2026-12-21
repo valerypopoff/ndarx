@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { assertRealPathBelow, resolveNdarxPackageRoot } from '../scripts/artifact-provenance.mjs';
 import { currentPlatformTarget, nativeBinaryName } from '../scripts/package-contract.mjs';
 import { snapshotLocalDiagnosticSource } from './local-diagnostic-runtime.mjs';
+import { conditionColumns } from '../examples/condition-columns.mjs';
 
 import {
   WORKFLOW_COLUMN_COUNT,
@@ -95,11 +96,11 @@ function assertFloat64Fixture(fixture) {
   return fixture;
 }
 
-export function validatePreprocessInput(samples, rows) {
+export function validatePreprocessInput(samples, rows, Type = Float64Array) {
   assert(Number.isSafeInteger(rows) && rows > 0, 'preprocess diagnostic requires a positive safe-integer row count');
-  assert(samples instanceof Float64Array, 'preprocess diagnostic requires Float64Array input');
+  assert(samples instanceof Type, `preprocess diagnostic requires ${Type.name} input`);
   assert(samples.length === rows * WORKFLOW_COLUMN_COUNT,
-    `preprocess diagnostic expected ${rows * WORKFLOW_COLUMN_COUNT} Float64 values`);
+    `preprocess diagnostic expected ${rows * WORKFLOW_COLUMN_COUNT} ${Type.name} values`);
   for (const value of samples) assert(Number.isFinite(value), 'preprocess diagnostic rejects NaN and infinite values');
   for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) {
     const first = samples[column];
@@ -150,6 +151,7 @@ function typedBatchOutput(projected, rows, mode) {
 function typedOperationRunner(fixture) {
   const { operation, size } = fixture.case;
   const { inputs } = fixture;
+  if (operation === 'roundtrip') return () => new Float64Array(inputs.source).slice();
   if (operation === 'add') return () => {
     const output = new Float64Array(inputs.left.length);
     for (let index = 0; index < output.length; index += 1) output[index] = inputs.left[index] + inputs.right[index];
@@ -182,15 +184,48 @@ function typedOperationRunner(fixture) {
   throw new Error(`TypedArray adapter does not support ${operation}`);
 }
 
+function conditionedSamples(fixture) {
+  const { samples } = fixture.inputs;
+  validatePreprocessInput(samples, fixture.case.rows);
+  const snapshot = fixture.ownsSamples ? samples : new Float64Array(samples);
+  conditionColumns(snapshot, WORKFLOW_COLUMN_COUNT, j => new Error('constant column ' + j));
+  return snapshot;
+}
+
+function conditionedPackageRunner(fixture, ops) {
+  const { rows, outputMode } = fixture.case;
+  return () => {
+    const handles = [];
+    const keep = value => { handles.push(value); return value; };
+    try {
+      const x = keep(ops.load(conditionedSamples(fixture), [rows, WORKFLOW_COLUMN_COUNT]));
+      const weights = keep(ops.load(Float64Array.from(WORKFLOW_PROJECTION_WEIGHTS),
+        [WORKFLOW_COLUMN_COUNT, WORKFLOW_PROJECTION_WIDTH]));
+      const mean = keep(ops.mean(x)), scale = keep(ops.std(x));
+      const centered = keep(ops.subtract(x, mean));
+      const standardized = keep(ops.divide(centered, scale));
+      const scores = keep(ops.matmul(standardized, weights));
+      if (outputMode === 'full') return ops.export(scores);
+      if (outputMode === 'summary') {
+        return concatenateSummary(['mean', 'std', 'min', 'max'].map(op => ops.export(keep(ops[op](scores)))));
+      }
+      return outputFromProjection(ops.export(keep(ops.mean(standardized))), ops.export(keep(ops.firstRow(scores))));
+    } finally {
+      for (let i = handles.length - 1; i >= 0; i--) ops.release(handles[i]);
+    }
+  };
+}
+
 function typedWorkflowRunner(fixture) {
   const { samples } = fixture.inputs;
   const { rows } = fixture.case;
-  validatePreprocessInput(samples, rows);
+  if (!fixture.case.conditioned) validatePreprocessInput(samples, rows);
+  const collectMeans = !fixture.case.conditioned || !fixture.case.outputMode;
   return () => {
     // The workflow compares JavaScript-owned input conversion, not just work
     // on a retained array. Keep the reference's owned Float64 workspace in
     // the same timed boundary as the two package adapters.
-    const observations = new Float64Array(samples);
+    const observations = fixture.case.conditioned ? conditionedSamples(fixture) : new Float64Array(samples);
     const centers = new Float64Array(WORKFLOW_COLUMN_COUNT);
     const scales = new Float64Array(WORKFLOW_COLUMN_COUNT);
     const standardizedMeans = new Float64Array(WORKFLOW_COLUMN_COUNT);
@@ -209,16 +244,22 @@ function typedWorkflowRunner(fixture) {
     for (let row = 0; row < rows; row += 1) {
       for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) {
         const standardized = (observations[(row * WORKFLOW_COLUMN_COUNT) + column] - centers[column]) / scales[column];
-        standardizedMeans[column] += standardized;
+        if (collectMeans) standardizedMeans[column] += standardized;
         for (let output = 0; output < WORKFLOW_PROJECTION_WIDTH; output += 1) {
           projected[(row * WORKFLOW_PROJECTION_WIDTH) + output] += standardized
             * WORKFLOW_PROJECTION_WEIGHTS[(column * WORKFLOW_PROJECTION_WIDTH) + output];
         }
       }
     }
-    for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) standardizedMeans[column] /= rows;
-    return fixture.case.task === 'batch-projection' ? typedBatchOutput(projected, rows, fixture.case.outputMode)
-      : outputFromProjection(standardizedMeans, projected);
+    if (collectMeans) {
+      for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) standardizedMeans[column] /= rows;
+    }
+    if (fixture.case.task === 'batch-projection') {
+      if (fixture.case.conditioned && fixture.case.outputMode === 'full') return projected;
+      return typedBatchOutput(projected, rows, fixture.case.outputMode);
+    }
+    const result = fixture.case.conditioned ? projected.subarray(0, WORKFLOW_PROJECTION_WIDTH) : projected;
+    return outputFromProjection(standardizedMeans, result);
   };
 }
 
@@ -227,7 +268,7 @@ function typedAdapter() {
     id: 'typedarray',
     label: 'TypedArray reference implementation',
     provenance: Object.freeze({ id: 'typedarray', package: null, runtime: { implementation: 'plain-javascript-float64' } }),
-    supports: () => null,
+    supports: benchmarkCase => benchmarkCase.dtype === 'float64' ? null : 'only Float64 cases are matched',
     createRunner(fixture) {
       assertFloat64Fixture(fixture);
       return fixture.case.kind === 'operation' ? typedOperationRunner(fixture) : typedWorkflowRunner(fixture);
@@ -243,26 +284,31 @@ function ndarxAdapter(library, packageRoot, resolvedEntry, nativeArtifact = null
     version: library.version ?? null,
     nativeArtifact,
   };
+  const importer = dtype => dtype === 'float32'
+    ? (data, shape) => library.fromFloat32Array(data, shape)
+    : (data, shape) => library.fromFloat64Array(data, shape);
   const operationRunner = (fixture) => {
     const { operation, size } = fixture.case;
     const { inputs } = fixture;
+    const importArray = importer(fixture.case.dtype);
+    if (operation === 'roundtrip') return () => library.toTypedArray(importArray(inputs.source, [size]));
     if (operation === 'add') {
-      const left = library.fromFloat64Array(inputs.left, [inputs.left.length]);
-      const right = library.fromFloat64Array(inputs.right, [inputs.right.length]);
+      const left = importArray(inputs.left, [inputs.left.length]);
+      const right = importArray(inputs.right, [inputs.right.length]);
       return () => library.toTypedArray(library.add(left, right));
     }
     if (operation === 'sum') {
-      const source = library.fromFloat64Array(inputs.source, [inputs.source.length]);
+      const source = importArray(inputs.source, [inputs.source.length]);
       return () => Float64Array.of(library.sum(source));
     }
     if (operation === 'concatenate') {
-      const left = library.fromFloat64Array(inputs.left, [1, inputs.left.length]);
-      const right = library.fromFloat64Array(inputs.right, [1, inputs.right.length]);
+      const left = importArray(inputs.left, [1, inputs.left.length]);
+      const right = importArray(inputs.right, [1, inputs.right.length]);
       return () => library.toTypedArray(library.concatenate([left, right], { axis: 0 }));
     }
     if (operation === 'matmul') {
-      const left = library.fromFloat64Array(inputs.left, [size, size]);
-      const right = library.fromFloat64Array(inputs.right, [size, size]);
+      const left = importArray(inputs.left, [size, size]);
+      const right = importArray(inputs.right, [size, size]);
       return () => library.toTypedArray(library.matmul(left, right));
     }
     throw new Error(`ndarx adapter does not support ${operation}`);
@@ -270,13 +316,16 @@ function ndarxAdapter(library, packageRoot, resolvedEntry, nativeArtifact = null
   const workflowRunner = (fixture) => {
     const { samples } = fixture.inputs;
     const { rows } = fixture.case;
-    validatePreprocessInput(samples, rows);
+    const single = fixture.case.dtype === 'float32';
+    const Type = single ? Float32Array : Float64Array;
+    const importArray = importer(fixture.case.dtype);
+    validatePreprocessInput(samples, rows, Type);
     return () => {
       // Match the documented recipe's JS-owned input/weight conversion on
       // every complete workflow invocation instead of retaining prebuilt
       // ndarx arrays outside the timed boundary.
-      const observations = library.fromFloat64Array(samples, [rows, WORKFLOW_COLUMN_COUNT]);
-      const weights = library.fromFloat64Array(Float64Array.from(WORKFLOW_PROJECTION_WEIGHTS),
+      const observations = importArray(samples, [rows, WORKFLOW_COLUMN_COUNT]);
+      const weights = importArray(Type.from(WORKFLOW_PROJECTION_WEIGHTS),
         [WORKFLOW_COLUMN_COUNT, WORKFLOW_PROJECTION_WIDTH]);
       const centers = library.mean(observations, { axis: 0 });
       const scales = library.std(observations, { axis: 0 });
@@ -287,7 +336,7 @@ function ndarxAdapter(library, packageRoot, resolvedEntry, nativeArtifact = null
         return concatenateSummary(['mean', 'std', 'min', 'max'].map(operation =>
           library.toTypedArray(library[operation](projected, { axis: 0 }))));
       }
-      // Match the example's full JS copy before it returns only the first row.
+      // Keep the historical full-export boundary identical across peers.
       return outputFromProjection(
         library.toTypedArray(library.mean(standardized, { axis: 0 })),
         library.toTypedArray(projected),
@@ -297,40 +346,64 @@ function ndarxAdapter(library, packageRoot, resolvedEntry, nativeArtifact = null
   return Object.freeze({
     id: 'ndarx-stable',
     label: 'ndarx stable facade',
+    projectionOps: {
+      load: importer('float64'),
+      mean: value => library.mean(value, { axis: 0 }),
+      std: value => library.std(value, { axis: 0 }),
+      min: value => library.min(value, { axis: 0 }),
+      max: value => library.max(value, { axis: 0 }),
+      firstRow: value => value.getItem('0,:'),
+      subtract: library.subtract, divide: library.divide, matmul: library.matmul,
+      export: value => library.toTypedArray(value),
+      release() {}, // Native handles are GC-managed.
+    },
     provenance: packageProvenance({
       id: 'ndarx-stable', packageRoot, manifest: rootManifest,
       resolvedEntry, runtime,
     }),
-    supports: (benchmarkCase) => benchmarkCase.dtype === 'float64' ? null : 'only Float64 cases are matched',
+    supports: () => null,
     createRunner(fixture) {
-      assertFloat64Fixture(fixture);
+      if (fixture.case.conditioned) return conditionedPackageRunner(fixture, this.projectionOps);
       return fixture.case.kind === 'operation' ? operationRunner(fixture) : workflowRunner(fixture);
     },
   });
 }
 
-function numpyTsAdapter(library, provenance) {
-  const convert = (value) => flatFloat64(library.tolist(value));
+export function numpyTsAdapter(library, provenance) {
+  // Pass the bounded ArrayBuffer span. In 1.7.0 array(typed) and even
+  // frombuffer(typed) materialize JS numbers before entering Wasm.
+  const fromTyped = values => library.frombuffer(values.buffer, 'float64', values.length, values.byteOffset);
+  // Avoid boxing every element through tolist(). tobytes() copies the logical
+  // result into an independent ArrayBuffer, including for matrix outputs.
+  const convert = (value) => {
+    try {
+      assert(value.dtype === 'float64', 'numpy-ts expected a Float64 result');
+      return new Float64Array(value.tobytes());
+    } finally {
+      value.dispose();
+    }
+  };
   const operationRunner = (fixture) => {
     const { operation, size } = fixture.case;
     const { inputs } = fixture;
+    if (operation === 'roundtrip') return () => convert(fromTyped(inputs.source));
     if (operation === 'add') {
-      const left = library.array(inputs.left, 'float64');
-      const right = library.array(inputs.right, 'float64');
+      const left = fromTyped(inputs.left);
+      const right = fromTyped(inputs.right);
       return () => convert(library.add(left, right));
     }
     if (operation === 'sum') {
-      const source = library.array(inputs.source, 'float64');
+      const source = fromTyped(inputs.source);
       return () => Float64Array.of(library.sum(source));
     }
     if (operation === 'concatenate') {
-      const left = library.reshape(library.array(inputs.left, 'float64'), [1, inputs.left.length]);
-      const right = library.reshape(library.array(inputs.right, 'float64'), [1, inputs.right.length]);
+      const left = library.reshape(fromTyped(inputs.left), [1, inputs.left.length]);
+      const right = library.reshape(fromTyped(inputs.right), [1, inputs.right.length]);
       return () => convert(library.concatenate([left, right], 0));
     }
     if (operation === 'matmul') {
-      const left = library.reshape(library.array(inputs.left, 'float64'), [size, size]);
-      const right = library.reshape(library.array(inputs.right, 'float64'), [size, size]);
+      const left = library.reshape(fromTyped(inputs.left), [size, size]);
+      const right = library.reshape(fromTyped(inputs.right), [size, size]);
       return () => convert(library.matmul(left, right));
     }
     throw new Error(`numpy-ts adapter does not support ${operation}`);
@@ -342,8 +415,8 @@ function numpyTsAdapter(library, provenance) {
     return () => {
       // Retain the same complete JS-input conversion boundary as ndarx and
       // the TypedArray reference; only package-specific work may differ.
-      const observations = library.reshape(library.array(samples, 'float64'), [rows, WORKFLOW_COLUMN_COUNT]);
-      const weights = library.reshape(library.array(Float64Array.from(WORKFLOW_PROJECTION_WEIGHTS), 'float64'),
+      const observations = library.reshape(fromTyped(samples), [rows, WORKFLOW_COLUMN_COUNT]);
+      const weights = library.reshape(fromTyped(Float64Array.from(WORKFLOW_PROJECTION_WEIGHTS)),
         [WORKFLOW_COLUMN_COUNT, WORKFLOW_PROJECTION_WIDTH]);
       const centers = library.mean(observations, 0);
       const scales = library.std(observations, 0);
@@ -359,12 +432,72 @@ function numpyTsAdapter(library, provenance) {
   };
   return Object.freeze({
     id: 'numpy-ts',
-    label: 'numpy-ts 1.7.0',
+    label: `numpy-ts ${provenance.package.version}`,
+    projectionOps: {
+      load(data, shape) {
+        const flat = fromTyped(data);
+        try { return library.reshape(flat, shape); } finally { flat.dispose(); }
+      },
+      mean: value => library.mean(value, 0),
+      std: value => library.std(value, 0),
+      min: value => library.min(value, 0),
+      max: value => library.max(value, 0),
+      firstRow: value => value.slice('0', ':'),
+      subtract: library.subtract, divide: library.divide, matmul: library.matmul,
+      export: value => new Float64Array(value.tobytes()),
+      release: value => value.dispose(),
+    },
     provenance,
     supports: (benchmarkCase) => benchmarkCase.dtype === 'float64' ? null : 'only Float64 cases are matched',
     createRunner(fixture) {
       assertFloat64Fixture(fixture);
+      if (fixture.case.conditioned) return conditionedPackageRunner(fixture, this.projectionOps);
       return fixture.case.kind === 'operation' ? operationRunner(fixture) : workflowRunner(fixture);
+    },
+  });
+}
+
+async function pyodideAdapter() {
+  const { loadBenchmarkNumpy } = await import('./pyodide-runtime.mjs');
+  const { py, source } = await loadBenchmarkNumpy();
+  py.runPython(readFileSync(join(HERE, 'pyodide-workflow.py'), 'utf8'));
+  const id = 'pyodide-numpy';
+  return Object.freeze({
+    id,
+    label: `Pyodide / NumPy ${source.runtime.numpyVersion}`,
+    provenance: packageProvenance({ id, ...source }),
+    supports: () => null,
+    createRunner(fixture) {
+      const { inputs, case: { kind, operation, size, rows, outputMode, dtype } } = fixture;
+      const Type = dtype === 'float32' ? Float32Array : Float64Array;
+      let callable, run;
+      if (kind === 'workflow') {
+        const { conditioned } = fixture.case;
+        if (!conditioned) validatePreprocessInput(inputs.samples, rows, Type);
+        const mode = conditioned && !outputMode ? 'first' : outputMode;
+        callable = py.globals.get('preprocess');
+        run = () => {
+          const samples = conditioned ? conditionedSamples(fixture) : inputs.samples;
+          const result = callable(samples, Type.from(WORKFLOW_PROJECTION_WEIGHTS), rows, mode);
+          if (outputMode === 'full') return result;
+          if (outputMode === 'summary') return concatenateSummary(result);
+          return outputFromProjection(...result);
+        };
+      } else if (operation === 'roundtrip') {
+        callable = py.globals.get('roundtrip');
+        run = () => callable(inputs.source);
+      } else {
+        const prepare = py.globals.get('prepare_operation');
+        try {
+          callable = prepare(operation, size, inputs.source ?? inputs.left, inputs.right);
+        } finally {
+          prepare.destroy();
+        }
+        run = operation === 'sum' ? () => Float64Array.of(callable()) : () => callable();
+      }
+      // All per-call results are JS-owned. Only the prepared function is a PyProxy.
+      run.dispose = () => callable.destroy();
+      return run;
     },
   });
 }
@@ -414,12 +547,16 @@ export async function createWorkflowAdapters({
     const numpyPackage = findPackageRoot(numpyEntry, 'numpy-ts');
     assert(pathIsBelow(join(WORKFLOW_DIAGNOSTIC_BENCHMARK_ROOT, 'node_modules'), numpyPackage.root),
       'numpy-ts must resolve from benchmarks/node_modules, never an ambient dependency');
+    assert(numpyPackage.parsed.version === JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8')).dependencies['numpy-ts'],
+      'numpy-ts version mismatch. Run npm run bench:install');
     const numpy = await import(pathToFileURL(numpyEntry).href);
     all.set('numpy-ts', numpyTsAdapter(numpy, packageProvenance({
       id: 'numpy-ts', packageRoot: numpyPackage.root, manifest: numpyPackage.manifest,
-      resolvedEntry: numpyEntry, runtime: { backend: 'package-selected', version: numpy.__version__ ?? null },
+      resolvedEntry: numpyEntry, runtime: { backend: 'package-selected', version: numpy.__version__ ?? null,
+        input: 'frombuffer-arraybuffer-span', output: 'owned-float64-tobytes' },
     })));
   }
+  if (include.includes('pyodide-numpy')) all.set('pyodide-numpy', await pyodideAdapter());
   if (include.includes('typedarray')) all.set('typedarray', typedAdapter());
   return include.map((id) => {
     const adapter = all.get(id);

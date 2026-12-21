@@ -1,87 +1,40 @@
 # A1.4/A2 completion record and A3 candidate-validation matrix
 
-**2026-12-14.** The [compiler probe repair at `b42992f`](alpha-candidate-evidence.md#a3-successor-b42992f)
-passed all 99 Windows commands, Linux gates and four pinned Linux builds
-in a fresh repeat. Finish the heavy Linux builds before running timed tests.
+The [ordered verification matrix](#52-ordered-verification-matrix)
+applies to a single frozen revision. See [release progress](development.md#release-progress)
+for past results and the [execution queue](../plan.md#execution-queue)
+for current work. Public distribution remains on hold.
+
+## Preparing the verification environment
+
+Finish heavy Linux builds before running timed tests.
 Use dedicated temporary storage for the Debian suites and keep failed logs.
 Keep `cargo test --locked -p ndarx-node external_memory --features benchmark-diagnostics`
-and all three [composition cases](testing.md#native-memory-controls) in the matrix.
+and all four [native memory controls](testing.md#native-memory-controls) in the matrix.
 Verify the Linux phase failure controls in a real POSIX shell and inspect
 the [native runner mapping](releasing.md#linux-release-builds) in both workflows.
-Keep the bounded-command tests on both Linux Node majors, including timeout
+Keep the bounded-command tests on all three Linux Node majors, including timeout
 and cancellation. Exercise the provenance fixture with a cold Rust
-toolchain on both majors. Require no automatic download, the existing
-10-second deadline and the full input digest. [Release #16](alpha-candidate-evidence.md#a4-run-49181733061)
-requires separate checks of the ARM64 Alpine Node 22 installation and
-macOS ARM64 Node 24 release-build composition with serial marking.
+toolchain on all three majors. Require no automatic download, the existing
+10-second deadline and the full input digest. Check the original composition
+under ordinary and serial marking, the live graph and the rapid copies in
+fresh processes on both debug and optimized builds. Require each sample
+below 768 MiB and growth from batch three to ten below 128 MiB. Record
+diagnostic ledger traces separately from those uninstrumented results.
+For downloaded bindings, activate
+the pinned Rust toolchain, fetch the locked dependency sources, then run
+the full suite with Cargo offline as described in [releasing](releasing.md#ci-release-sequence).
+Record cold setup separately. On Debian, build the loader, TypeScript and
+addon before the workflow diagnostics that resolve the local package.
+Keep competing compiler workloads out of timed Git and metadata checks.
 
-Commit reconciliation (updated 2026-09-23): A1.4/A2 is committed as
-`2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
-diagnostic source packet is committed as `b84eda531886d18fc14699c510cebc42bb3c21c4`.
-A3 passed historically on frozen `c641dcffbebee4750a731890abe424bf6374b7f2`, but
-later review found that failed Git probes could look clean in diagnostics and ambient
-`GIT_*` overrides could redirect build identities to another repository. The hardened
-`6dc20553c09c66e5426789218c4761cb625ee300` successor passed its own complete
-A3 matrix. The subsequent checkout-report attribution, shared Git/index-flag checks
-and Cargo-watch repair are included in `afbda2d9b4be863cc85403823f0e73d8f41a051e`,
-whose own complete A3 matrix is indexed in [the evidence ledger](alpha-candidate-evidence.md).
-Subsequent release-pack checkout matching and SBOM/regression-gate Git-probe
-repairs do not inherit that matrix. Their committed `b68396b` successor has
-its own complete clean-SHA A3 run in the evidence ledger. The later
-release-integrity hardening passed a separate clean-SHA run at `c247570`,
-also indexed there. The later package/publication snapshot repair and retained-workflow
-diagnostic changes passed their own clean-SHA A3 run at `8ab8eaa` on 2026-09-26.
-Its first hosted A4 attempt exposed lockfile, audit-install and macOS test
-portability failures. The corrective `ddac1b4` source passed a new complete
-clean-SHA A3; its replacement A4 found further product and CI failures. The
-`09e696e` successor passed another full clean-SHA A3, but its hosted A4 found
-an adjacent slice defect and portability/resource failures. The repaired
-`8139a61` source passed a separate 51-command clean-SHA A3 audit; its hosted
-A4 found two test-harness faults and did not produce an eligible bundle. The
-`ecc1fc5` repair passed a completely separate 51-command clean-SHA A3 retry;
-the first same-SHA worker-IPC failure is preserved, not merged into that pass.
-Its non-publishing A4 run `36242039532` found a real empty-view C-copy panic
-in extended fuzz. The `01a3a61` empty-copy repair passed a new 51-command
-clean-SHA A3 and 12-artifact audit. Its A4 run `36256516775` passed all three
-extended fuzz targets and archive assembly, but failed downstream packed tests,
-Linux archive identity, observations and Node 24 registry rehearsal. Those
-archives are diagnostic only. The `f48e534` downstream-gate repair later
-passed a separate 51/51-command clean A3 and 12-artifact audit, recorded under
-`target/a3-f48e534-logs/`. No A4 was run for that SHA. The later
-`5d1616b` source passed its own isolated 51-command local A3 and 12-artifact
-audit, but its hosted A4 run `36344595275` exposed stale generated
-compatibility-matrix counts and was canceled to limit paid minutes. That
-same-SHA A3 was incomplete against CI's freshness gate; it cannot be reused
-for a repaired source.
-`e5c2af6` first exposed a
-RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
-[forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
-real applications, current performance and the beta scope decision.
+## Reading historical results
 
-Planned and implemented locally 2026-09-14; `8ab8eaa` A3 run validated 2026-09-26.
-**Historical status: `5d1616b` passed the previous local A3 matrix, but A4 run
-`36344595275` found a missing compatibility-freshness gate. A4–A6 OPEN.** A1.4 and A2's
-source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
-transform failure, but its isolated A3 run found an API-reference CRLF/LF false
-failure. `9c604c8` repaired that checker, then its full native suite exposed an
-LF-only release-workflow fixture mutation in `runtime-support.test.ts`.
-`2050c9b` normalized that fixture but then exposed a benchmark-worker hashbang
-outside Vitest's prior `scripts/`-only transform. `cca93f7` widened that transform,
-and its snapshot-LF successor `e9984d2` passed both full backend suites, all three
-identity-bearing Wasm builds, package smokes and diagnostics. Its exact NumPy 2.2.6
-fixture-freshness run then marked two semantically unchanged LF JSON fixtures dirty in a
-Windows `core.autocrlf` checkout. `a3be8bc` pinned those paths and passed the local
-suite/build/package/harness/fixture rows, but its full development audit exposed two high stale
-transitive findings. All six immutable SHAs are ineligible. The inspected audit-lockfile
-successor `77deec0` has no complete candidate-specific evidence index. The later
-`e5c2af6` attempt is also ineligible as recorded above. None of their rows are spliced into
-the historical `c641dcf` record, and that record cannot validate the hardened source.**
-
-This is the implementation-level expansion of A1.4, A2's source review and A3 in
-[the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;
-[plan.md](../plan.md) owns priority; this document owns this packet's execution details.
-It adds no release framework, performance policy, public API or publishing authority.
-After completion, retain it as the packet's acceptance record, not another active queue.
+Use the [candidate ledger](alpha-candidate-evidence.md) for the exact SHA,
+attempt, failure logs and artifact audit. Never combine passes from
+different revisions. The [historical campaign](alpha-delivery-plan.md)
+explains the original sequence. The A1.4 and A2 sections below retain
+design decisions and regression requirements.
 
 ## 1. Outcome, boundaries and dependency order
 
@@ -134,6 +87,7 @@ A4 bundle and the [application protocol](implementation/08-application-acceptanc
 - [x] The native memory repair `73aa805` passed clean A3 and 36 additional composition runs with the original limits. Its macOS memory checks passed in Release #15.
 - [x] The process repair `24a09f1` passed clean A3 and all 570 Linux diagnostics. Release #15 stopped on the provenance fixture.
 - [x] The probe repair `b42992f` passed a fresh A3 repeat. Release #16 passed the four affected fixture assertions and exposed two ARM64 blockers.
+- [x] The inventory-corrected `dd583da` passed clean A3 and 63 extra composition checks. Both regressions passed in Release #17. The inventory timeout remains open.
 - [x] The handoff names the remaining hosted, operator and application gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by
@@ -506,7 +460,7 @@ On the frozen source, add the [native worker checks](testing.md#native-worker-te
 in a clean Linux x64 glibc checkout with the locked dependencies. Record
 the source, Node and toolchain versions, debug and release addon hashes,
 ELF flags, test results and clean diffs. Run the full native `npm run test:ci`
-on both Node majors in debug mode and the two affected suites in release
+on all three Node majors in debug mode and the two affected suites in release
 mode. The earlier Linux preflight exercised only the packed Wasm fallback
 and fixtures. Keep the hosted matrix intact.
 
@@ -522,7 +476,7 @@ did not run and keep its gate OPEN. Historical pass counts are not replacements.
 
 For the assisted successor also retain the [two release-tool audits and CLI
 checks](assisted-bootstrap.md#release-cli-and-dependency-review) on the exact
-source. Include the offline handoff tests on both Node versions. No login,
+source. Include the offline handoff tests on all three Node versions. No login,
 public signing or publication belongs in A3.
 
 The existing `.github/workflows/dependency-audit.yml` defines the production and full npm
@@ -576,7 +530,7 @@ application-tested promotion remain in the existing A4–A6 workflow.
 - Name the operator, reviewer and incident owner. Verify authorized access
   without recording private details. Preserve protected approval.
 - Rehearse the T/B/F acceptance matrix, independent references and failure
-  controls. Prepare Windows 11 x64 and Linux, both Node majors, bounded
+  controls. Prepare Windows 11 x64 and Linux, the two frozen A5 majors, bounded
   fallback, two blind sessions and hidden grading. Freeze budgets first.
 - Before A4, test the evidence binding and rejection paths locally. Reserve
   the actual A5 run for the unexpired hosted candidate. Keep optional

@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeF
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertCleanCompiledJavaScriptBuildIdentity, sha256File, snapshotRegularFiles } from '../../scripts/artifact-provenance.mjs';
-import { consumerSources, resolveNpmCli, run, runConsumerSuites } from '../../scripts/packed-consumer.mjs';
+import { consumerSources, resolveNpmCli, run, runRetainedPreviewSuites } from '../../scripts/packed-consumer.mjs';
 import { consumerLock, revision, verifyArchives } from '../../scripts/preview-feedback/run.mjs';
 import { readInstalledRuntime, snapshotLoadedRuntime } from '../../examples/preview-consumer/prepare-local.mjs';
 import { digest, fixtures, key, profile } from './application-cases.mjs';
@@ -26,6 +26,7 @@ const harness = [
   'tests/support/application-matrix.mjs', 'tests/support/application-process.mjs',
   'tests/support/application-exercise.mjs', 'tests/support/application-cases.mjs',
   'tests/support/application-reference.mjs', 'examples/preview-consumer/analyze.mjs',
+  'examples/preview-consumer/condition-columns.mjs', 'examples/condition-columns.mjs',
   'examples/preview-consumer/prepare-local.mjs', 'scripts/artifact-provenance.mjs',
   'scripts/packed-consumer.mjs', 'scripts/preview-feedback/run.mjs', 'scripts/preview-feedback/consumer-lock.json',
 ];
@@ -71,7 +72,7 @@ function install(archives, dir, tier) {
   const output = run(process.execPath, [npm, 'ci', '--offline', '--ignore-scripts', '--omit=optional',
     '--no-audit', '--no-fund', '--workspaces=false'], options);
   writeFileSync(join(dir, 'install.log'), output, { flag: 'wx' });
-  runConsumerSuites(cwd, env, (name, text) => writeFileSync(join(dir, name), text, { flag: 'wx' }));
+  runRetainedPreviewSuites(cwd, env, (name, text) => writeFileSync(join(dir, name), text, { flag: 'wx' }));
   return version;
 }
 

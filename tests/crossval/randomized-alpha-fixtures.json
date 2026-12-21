@@ -4,7 +4,7 @@
   "generator": "tests/crossval/generate_crossval.py",
   "rng": "PCG64",
   "seed_set": "alpha-random-v1",
-  "total_cases": 336,
+  "total_cases": 450,
   "cases": [
     {
       "id": "rnd-v1-array-empty-05",
@@ -10045,6 +10045,669 @@
       }
     },
     {
+      "id": "rnd-v1-clip-finite-01",
+      "api": "clip",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:16",
+      "draw": 1,
+      "group": "clip",
+      "op": "clip",
+      "args": {
+        "data": [
+          -2.75,
+          3.5,
+          4.25,
+          2.0,
+          3.5
+        ],
+        "shape": [
+          5
+        ],
+        "min": null,
+        "max": -0.0
+      },
+      "expected": {
+        "shape": [
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          -2.75,
+          "-0",
+          "-0",
+          "-0",
+          "-0"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-clip-finite-02",
+      "api": "clip",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:16",
+      "draw": 2,
+      "group": "clip",
+      "op": "clip",
+      "args": {
+        "data": [
+          2.25,
+          -1.75,
+          3.75,
+          -3.25,
+          -2.75,
+          -2.5
+        ],
+        "shape": [
+          2,
+          3
+        ],
+        "min": 0.0,
+        "max": null
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          2.25,
+          0.0,
+          3.75,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-clip-finite-03",
+      "api": "clip",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:16",
+      "draw": 3,
+      "group": "clip",
+      "op": "clip",
+      "args": {
+        "data": [
+          -0.25,
+          -1.25,
+          -3.25,
+          -1.75,
+          -3.75,
+          4.0
+        ],
+        "shape": [
+          2,
+          1,
+          3
+        ],
+        "min": 1.0,
+        "max": -1.0
+      },
+      "expected": {
+        "shape": [
+          2,
+          1,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-clip-finite-04",
+      "api": "clip",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:16",
+      "draw": 4,
+      "group": "clip",
+      "op": "clip",
+      "args": {
+        "data": [
+          -0.5
+        ],
+        "shape": [
+          1
+        ],
+        "min": 0.5,
+        "max": 0.5
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          0.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-clip-finite-05",
+      "api": "clip",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:16",
+      "draw": 5,
+      "group": "clip",
+      "op": "clip",
+      "args": {
+        "data": [],
+        "shape": [
+          0,
+          2
+        ],
+        "min": -1.0,
+        "max": 2.0
+      },
+      "expected": {
+        "shape": [
+          0,
+          2
+        ],
+        "dtype": "float64",
+        "values": []
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-clip-scalar-00",
+      "api": "clip",
+      "family": "elementwise",
+      "scenario": "scalar",
+      "seed_id": "alpha-random-v1:elementwise:16",
+      "draw": 0,
+      "group": "clip",
+      "op": "clip",
+      "args": {
+        "data": [
+          -0.25
+        ],
+        "shape": [],
+        "min": -1.5,
+        "max": 1.5
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float64",
+        "values": [
+          -0.25
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-clip-special-06",
+      "api": "clip",
+      "family": "elementwise",
+      "scenario": "special",
+      "seed_id": "alpha-random-v1:elementwise:16",
+      "draw": 6,
+      "group": "clip",
+      "op": "clip",
+      "args": {
+        "data": [
+          "-Inf",
+          "-0",
+          "Inf",
+          "NaN",
+          -2.5,
+          0.5,
+          -2.0
+        ],
+        "shape": [
+          7
+        ],
+        "min": -2.0,
+        "max": 2.0
+      },
+      "expected": {
+        "shape": [
+          7
+        ],
+        "dtype": "float64",
+        "values": [
+          -2.0,
+          "-0",
+          2.0,
+          "NaN",
+          -2.0,
+          0.5,
+          -2.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-where-finite-00",
+      "api": "where",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:17",
+      "draw": 0,
+      "group": "where",
+      "op": "where",
+      "args": {
+        "cond": [
+          0.0
+        ],
+        "cond_shape": [],
+        "x": [
+          5.5
+        ],
+        "x_shape": [],
+        "y": [
+          -4.5
+        ],
+        "y_shape": []
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float64",
+        "values": [
+          -4.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-where-finite-01",
+      "api": "where",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:17",
+      "draw": 1,
+      "group": "where",
+      "op": "where",
+      "args": {
+        "cond": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "cond_shape": [
+          6
+        ],
+        "x": [
+          8.5,
+          2.25,
+          -2.5,
+          1.25,
+          -7.25,
+          7.75
+        ],
+        "x_shape": [
+          6
+        ],
+        "y": [
+          4.0
+        ],
+        "y_shape": []
+      },
+      "expected": {
+        "shape": [
+          6
+        ],
+        "dtype": "float64",
+        "values": [
+          8.5,
+          4.0,
+          4.0,
+          4.0,
+          4.0,
+          7.75
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-where-finite-02",
+      "api": "where",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:17",
+      "draw": 2,
+      "group": "where",
+      "op": "where",
+      "args": {
+        "cond": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "cond_shape": [
+          3,
+          1
+        ],
+        "x": [
+          6.25,
+          -5.0,
+          -2.5,
+          -0.75
+        ],
+        "x_shape": [
+          1,
+          4
+        ],
+        "y": [
+          -0.75
+        ],
+        "y_shape": []
+      },
+      "expected": {
+        "shape": [
+          3,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          6.25,
+          -5.0,
+          -2.5,
+          -0.75,
+          -0.75,
+          -0.75,
+          -0.75,
+          -0.75,
+          -0.75,
+          -0.75,
+          -0.75,
+          -0.75
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-where-finite-03",
+      "api": "where",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:17",
+      "draw": 3,
+      "group": "where",
+      "op": "where",
+      "args": {
+        "cond": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cond_shape": [
+          2,
+          1,
+          3
+        ],
+        "x": [
+          3.25,
+          8.25,
+          -1.25
+        ],
+        "x_shape": [
+          3
+        ],
+        "y": [
+          4.25,
+          -7.75
+        ],
+        "y_shape": [
+          2,
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          1,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          3.25,
+          4.25,
+          4.25,
+          -7.75,
+          -7.75,
+          -7.75
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-where-finite-04",
+      "api": "where",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:17",
+      "draw": 4,
+      "group": "where",
+      "op": "where",
+      "args": {
+        "cond": [],
+        "cond_shape": [
+          0,
+          2
+        ],
+        "x": [
+          3.0,
+          1.25
+        ],
+        "x_shape": [
+          2
+        ],
+        "y": [
+          6.0
+        ],
+        "y_shape": []
+      },
+      "expected": {
+        "shape": [
+          0,
+          2
+        ],
+        "dtype": "float64",
+        "values": []
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-where-finite-05",
+      "api": "where",
+      "family": "elementwise",
+      "scenario": "finite",
+      "seed_id": "alpha-random-v1:elementwise:17",
+      "draw": 5,
+      "group": "where",
+      "op": "where",
+      "args": {
+        "cond": [
+          0.0
+        ],
+        "cond_shape": [
+          1
+        ],
+        "x": [
+          -2.25,
+          -1.75,
+          3.5,
+          1.75
+        ],
+        "x_shape": [
+          4
+        ],
+        "y": [
+          8.25,
+          4.75,
+          -5.0,
+          6.5
+        ],
+        "y_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          8.25,
+          4.75,
+          -5.0,
+          6.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-where-special-06",
+      "api": "where",
+      "family": "elementwise",
+      "scenario": "special",
+      "seed_id": "alpha-random-v1:elementwise:17",
+      "draw": 6,
+      "group": "where",
+      "op": "where",
+      "args": {
+        "cond": [
+          0.0,
+          1.0,
+          1.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "cond_shape": [
+          7
+        ],
+        "x": [
+          -5.0
+        ],
+        "x_shape": [],
+        "y": [
+          "-Inf",
+          "-0",
+          "Inf",
+          "NaN",
+          0.75,
+          7.5,
+          1.25
+        ],
+        "y_shape": [
+          7
+        ]
+      },
+      "expected": {
+        "shape": [
+          7
+        ],
+        "dtype": "float64",
+        "values": [
+          "-Inf",
+          -5.0,
+          -5.0,
+          -5.0,
+          0.75,
+          7.5,
+          1.25
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
       "id": "rnd-v1-sum-all-00",
       "api": "sum",
       "family": "reductions",
@@ -13475,6 +14138,665 @@
       }
     },
     {
+      "id": "rnd-v1-median-all-00",
+      "api": "median",
+      "family": "reductions",
+      "scenario": "all",
+      "seed_id": "alpha-random-v1:reductions:13",
+      "draw": 0,
+      "group": "median",
+      "op": "median",
+      "args": {
+        "a": [
+          -2.25,
+          -7.5,
+          5.25,
+          4.0,
+          1.25,
+          -6.5,
+          1.25,
+          -6.0,
+          -6.75,
+          2.25
+        ],
+        "a_shape": [
+          2,
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": -0.5
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-median-all-01",
+      "api": "median",
+      "family": "reductions",
+      "scenario": "all",
+      "seed_id": "alpha-random-v1:reductions:13",
+      "draw": 1,
+      "group": "median",
+      "op": "median",
+      "args": {
+        "a": [
+          5.25,
+          1.5,
+          -1.0,
+          8.25,
+          -5.5,
+          -2.75,
+          -7.0,
+          6.75,
+          6.5,
+          6.0,
+          -5.25,
+          -6.25,
+          2.25,
+          1.25,
+          2.0
+        ],
+        "a_shape": [
+          3,
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": 1.5
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-median-axis-02",
+      "api": "median",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:13",
+      "draw": 2,
+      "group": "median",
+      "op": "median",
+      "args": {
+        "a": [
+          -0.75,
+          8.5,
+          -6.75,
+          4.25,
+          3.0,
+          8.0,
+          6.5,
+          2.75,
+          2.0,
+          0.75,
+          5.5,
+          1.0,
+          5.5,
+          -8.0,
+          2.25,
+          -3.5,
+          0.25,
+          3.5,
+          8.5,
+          2.75
+        ],
+        "a_shape": [
+          4,
+          5
+        ],
+        "axis": 0,
+        "keepdims": false
+      },
+      "expected": {
+        "shape": [
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          2.375,
+          3.75,
+          3.125,
+          3.125,
+          2.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-median-axis-03",
+      "api": "median",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:13",
+      "draw": 3,
+      "group": "median",
+      "op": "median",
+      "args": {
+        "a": [
+          -6.75,
+          8.25,
+          2.25,
+          1.25,
+          3.25,
+          -7.75,
+          -4.5,
+          2.75,
+          3.5,
+          -7.25
+        ],
+        "a_shape": [
+          2,
+          5
+        ],
+        "axis": 1,
+        "keepdims": false
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          2.25,
+          -4.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-median-axis-04",
+      "api": "median",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:13",
+      "draw": 4,
+      "group": "median",
+      "op": "median",
+      "args": {
+        "a": [
+          -4.0,
+          -3.0,
+          -6.75,
+          1.75,
+          3.5,
+          -5.0,
+          -5.0,
+          8.0,
+          2.0,
+          5.0,
+          -5.25,
+          7.0,
+          7.0,
+          2.0,
+          -1.0
+        ],
+        "a_shape": [
+          3,
+          5
+        ],
+        "axis": 0,
+        "keepdims": true
+      },
+      "expected": {
+        "shape": [
+          1,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          -5.0,
+          -3.0,
+          7.0,
+          2.0,
+          3.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-median-axis-05",
+      "api": "median",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:13",
+      "draw": 5,
+      "group": "median",
+      "op": "median",
+      "args": {
+        "a": [
+          0.75,
+          2.5,
+          -3.0,
+          -1.0,
+          -4.5,
+          5.0,
+          3.0,
+          -7.5,
+          0.5,
+          4.25,
+          7.5,
+          5.25,
+          2.5,
+          1.5,
+          2.5,
+          -2.0,
+          3.25,
+          5.25,
+          -1.5,
+          -6.75
+        ],
+        "a_shape": [
+          4,
+          5
+        ],
+        "axis": 1,
+        "keepdims": true
+      },
+      "expected": {
+        "shape": [
+          4,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          -1.0,
+          3.0,
+          2.5,
+          -1.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-percentile-all-00",
+      "api": "percentile",
+      "family": "reductions",
+      "scenario": "all",
+      "seed_id": "alpha-random-v1:reductions:14",
+      "draw": 0,
+      "group": "percentile",
+      "op": "percentile",
+      "args": {
+        "a": [
+          -1.75,
+          4.75,
+          -7.0,
+          4.25,
+          -8.0,
+          0.5,
+          0.75,
+          3.5,
+          0.5,
+          3.0
+        ],
+        "a_shape": [
+          2,
+          5
+        ],
+        "q": 27.5
+      },
+      "expected": {
+        "scalar": true,
+        "value": -0.6812499999999999
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-percentile-all-01",
+      "api": "percentile",
+      "family": "reductions",
+      "scenario": "all",
+      "seed_id": "alpha-random-v1:reductions:14",
+      "draw": 1,
+      "group": "percentile",
+      "op": "percentile",
+      "args": {
+        "a": [
+          -5.75,
+          4.75,
+          -0.5,
+          2.0,
+          0.25,
+          6.5,
+          7.0,
+          -0.5,
+          1.75,
+          -4.75,
+          7.0,
+          4.5,
+          -1.25,
+          -3.75,
+          5.0
+        ],
+        "a_shape": [
+          3,
+          5
+        ],
+        "q": [
+          99,
+          0,
+          25,
+          50,
+          100
+        ]
+      },
+      "expected": {
+        "shape": [
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          7.0,
+          -5.75,
+          -0.875,
+          1.75,
+          7.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-percentile-axis-02",
+      "api": "percentile",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:14",
+      "draw": 2,
+      "group": "percentile",
+      "op": "percentile",
+      "args": {
+        "a": [
+          -4.0,
+          7.25,
+          3.0,
+          -2.25,
+          6.75,
+          -1.25,
+          7.5,
+          5.75,
+          7.0,
+          -0.25,
+          -6.25,
+          -0.75,
+          -8.0,
+          8.75,
+          3.25,
+          -4.5,
+          -3.5,
+          3.0,
+          3.5,
+          7.0
+        ],
+        "a_shape": [
+          4,
+          5
+        ],
+        "axis": 0,
+        "keepdims": false,
+        "q": 27.5
+      },
+      "expected": {
+        "shape": [
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          -4.80625,
+          -1.2312499999999997,
+          1.0750000000000006,
+          2.4937500000000004,
+          2.6375
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-percentile-axis-03",
+      "api": "percentile",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:14",
+      "draw": 3,
+      "group": "percentile",
+      "op": "percentile",
+      "args": {
+        "a": [
+          -2.25,
+          7.25,
+          -2.0,
+          3.0,
+          0.75,
+          6.75,
+          -1.25,
+          0.75,
+          7.0,
+          4.75
+        ],
+        "a_shape": [
+          2,
+          5
+        ],
+        "axis": 1,
+        "keepdims": false,
+        "q": [
+          99,
+          0,
+          25,
+          50,
+          100
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          7.08,
+          6.99,
+          -2.25,
+          -1.25,
+          -2.0,
+          0.75,
+          0.75,
+          4.75,
+          7.25,
+          7.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-percentile-axis-04",
+      "api": "percentile",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:14",
+      "draw": 4,
+      "group": "percentile",
+      "op": "percentile",
+      "args": {
+        "a": [
+          8.0,
+          6.0,
+          3.25,
+          -3.75,
+          2.0,
+          -6.5,
+          -6.0,
+          -7.5,
+          7.25,
+          3.75,
+          5.25,
+          -2.5,
+          -7.75,
+          6.25,
+          6.75
+        ],
+        "a_shape": [
+          3,
+          5
+        ],
+        "axis": 0,
+        "keepdims": true,
+        "q": 27.5
+      },
+      "expected": {
+        "shape": [
+          1,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.037499999999999645,
+          -4.074999999999999,
+          -7.6125,
+          1.75,
+          2.9625000000000004
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-percentile-axis-05",
+      "api": "percentile",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:14",
+      "draw": 5,
+      "group": "percentile",
+      "op": "percentile",
+      "args": {
+        "a": [
+          5.0,
+          2.75,
+          5.0,
+          8.5,
+          -0.75,
+          5.5,
+          0.75,
+          8.5,
+          4.25,
+          0.25,
+          8.0,
+          6.5,
+          -0.5,
+          -7.5,
+          4.25,
+          -5.0,
+          -0.25,
+          0.5,
+          5.25,
+          5.25
+        ],
+        "a_shape": [
+          4,
+          5
+        ],
+        "axis": 1,
+        "keepdims": true,
+        "q": [
+          99,
+          0,
+          25,
+          50,
+          100
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          4,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          8.36,
+          8.379999999999999,
+          7.9399999999999995,
+          5.25,
+          -0.75,
+          0.25,
+          -7.5,
+          -5.0,
+          2.75,
+          0.75,
+          -0.5,
+          -0.25,
+          5.0,
+          4.25,
+          4.25,
+          0.5,
+          8.5,
+          8.5,
+          8.0,
+          5.25
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
       "id": "rnd-v1-concatenate-axis-0-00",
       "api": "concatenate",
       "family": "joining",
@@ -15152,6 +16474,5136 @@
         "dtype": "float64",
         "values": [
           -14.25
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-lstsq-matrix-matrix-04",
+      "api": "lstsq",
+      "family": "linear-algebra",
+      "scenario": "matrix-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:2",
+      "draw": 4,
+      "group": "lstsq",
+      "op": "lstsq",
+      "args": {
+        "a": [
+          3.25,
+          1.25,
+          1.5,
+          -1.75,
+          1.0,
+          2.25,
+          0.5,
+          1.75,
+          1.25,
+          -2.75
+        ],
+        "a_shape": [
+          5,
+          2
+        ],
+        "b": [
+          2.75,
+          -2.5,
+          2.5,
+          -3.0,
+          -0.75,
+          2.0,
+          -1.0,
+          -2.25,
+          0.75,
+          1.25
+        ],
+        "b_shape": [
+          5,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          0.8180807157155923,
+          -0.6519412796876157,
+          -0.3622321627165558,
+          -0.0008155598942243576
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-lstsq-matrix-matrix-05",
+      "api": "lstsq",
+      "family": "linear-algebra",
+      "scenario": "matrix-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:2",
+      "draw": 5,
+      "group": "lstsq",
+      "op": "lstsq",
+      "args": {
+        "a": [
+          -2.5,
+          -1.5,
+          1.25,
+          3.5,
+          0.0,
+          2.5
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "b": [
+          3.5,
+          -2.0,
+          0.5,
+          0.0
+        ],
+        "b_shape": [
+          2,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.5332187278794618,
+          0.3438163616139145,
+          -0.655880271008191,
+          0.3591869754272424,
+          0.946506219031247,
+          -0.4813429062594803
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-lstsq-matrix-matrix-06",
+      "api": "lstsq",
+      "family": "linear-algebra",
+      "scenario": "matrix-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:2",
+      "draw": 6,
+      "group": "lstsq",
+      "op": "lstsq",
+      "args": {
+        "a": [
+          0.0,
+          1.5,
+          2.0
+        ],
+        "a_shape": [
+          3,
+          1
+        ],
+        "b": [
+          -1.25,
+          3.25,
+          0.0,
+          0.5,
+          2.75,
+          -2.75,
+          -1.0,
+          3.5,
+          3.5
+        ],
+        "b_shape": [
+          3,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          1,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.2,
+          1.7800000000000005,
+          0.45999999999999996
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-lstsq-matrix-matrix-07",
+      "api": "lstsq",
+      "family": "linear-algebra",
+      "scenario": "matrix-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:2",
+      "draw": 7,
+      "group": "lstsq",
+      "op": "lstsq",
+      "args": {
+        "a": [
+          -3.0,
+          2.0,
+          -3.0,
+          2.0,
+          0.25,
+          0.75,
+          -2.5,
+          -2.75,
+          1.25,
+          3.75,
+          3.0,
+          -0.25
+        ],
+        "a_shape": [
+          4,
+          3
+        ],
+        "b": [
+          0.25,
+          0.75,
+          1.25,
+          3.5,
+          1.25,
+          0.0,
+          -2.75,
+          1.5
+        ],
+        "b_shape": [
+          4,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          0.8336306489976258,
+          -0.6216021066938412,
+          -2.055173292558622,
+          1.5658766564729736,
+          -2.098836221542653,
+          1.7573479442745321
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-lstsq-matrix-vector-00",
+      "api": "lstsq",
+      "family": "linear-algebra",
+      "scenario": "matrix-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:2",
+      "draw": 0,
+      "group": "lstsq",
+      "op": "lstsq",
+      "args": {
+        "a": [
+          -2.25,
+          3.0,
+          3.0,
+          0.5,
+          2.75,
+          3.0,
+          -0.75,
+          3.0,
+          -1.5,
+          -0.25,
+          0.5,
+          1.25
+        ],
+        "a_shape": [
+          6,
+          2
+        ],
+        "b": [
+          0.25,
+          -0.5,
+          -1.5,
+          3.75,
+          0.75,
+          -3.0
+        ],
+        "b_shape": [
+          6
+        ]
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.4810848293397027,
+          0.1438752710422332
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-lstsq-matrix-vector-01",
+      "api": "lstsq",
+      "family": "linear-algebra",
+      "scenario": "matrix-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:2",
+      "draw": 1,
+      "group": "lstsq",
+      "op": "lstsq",
+      "args": {
+        "a": [
+          0.75,
+          3.5,
+          -0.75,
+          1.0,
+          -2.0,
+          -1.25,
+          -2.0,
+          3.25
+        ],
+        "a_shape": [
+          2,
+          4
+        ],
+        "b": [
+          -1.5,
+          -2.0
+        ],
+        "b_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          0.12688510361288935,
+          -0.262070087881089,
+          0.2958120863621569,
+          -0.4560594553542367
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-lstsq-matrix-vector-02",
+      "api": "lstsq",
+      "family": "linear-algebra",
+      "scenario": "matrix-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:2",
+      "draw": 2,
+      "group": "lstsq",
+      "op": "lstsq",
+      "args": {
+        "a": [
+          3.0,
+          -3.0,
+          2.0,
+          -0.5,
+          1.25,
+          1.75,
+          1.75,
+          -2.75,
+          1.25,
+          -1.75,
+          -1.25,
+          2.5
+        ],
+        "a_shape": [
+          4,
+          3
+        ],
+        "b": [
+          -2.0,
+          1.0,
+          -3.0,
+          -1.75
+        ],
+        "b_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          0.29887588220056316,
+          1.0842395182849593,
+          -0.0002664135635428444
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-lstsq-matrix-vector-03",
+      "api": "lstsq",
+      "family": "linear-algebra",
+      "scenario": "matrix-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:2",
+      "draw": 3,
+      "group": "lstsq",
+      "op": "lstsq",
+      "args": {
+        "a": [
+          1.5,
+          -0.5,
+          -2.5,
+          -1.0,
+          -0.25,
+          0.5,
+          -1.25,
+          1.0,
+          -0.75
+        ],
+        "a_shape": [
+          3,
+          3
+        ],
+        "b": [
+          2.5,
+          3.5,
+          3.25
+        ],
+        "b_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          -3.910714285714289,
+          -3.6071428571428577,
+          -2.625
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-solve-matrix-matrix-04",
+      "api": "solve",
+      "family": "linear-algebra",
+      "scenario": "matrix-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:3",
+      "draw": 4,
+      "group": "solve",
+      "op": "solve",
+      "args": {
+        "a": [
+          2.0
+        ],
+        "a_shape": [
+          1,
+          1
+        ],
+        "b": [
+          1.0,
+          -1.75,
+          1.0
+        ],
+        "b_shape": [
+          1,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          1,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          0.5,
+          -0.875,
+          0.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-solve-matrix-matrix-05",
+      "api": "solve",
+      "family": "linear-algebra",
+      "scenario": "matrix-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:3",
+      "draw": 5,
+      "group": "solve",
+      "op": "solve",
+      "args": {
+        "a": [
+          7.5,
+          -0.5,
+          -2.75,
+          7.25
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "b": [
+          -0.75,
+          1.75
+        ],
+        "b_shape": [
+          2,
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.08608490566037735,
+          0.20872641509433965
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-solve-matrix-matrix-06",
+      "api": "solve",
+      "family": "linear-algebra",
+      "scenario": "matrix-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:3",
+      "draw": 6,
+      "group": "solve",
+      "op": "solve",
+      "args": {
+        "a": [
+          13.5,
+          -2.75,
+          0.25,
+          -0.25,
+          12.75,
+          -0.5,
+          -2.75,
+          -1.0,
+          12.0
+        ],
+        "a_shape": [
+          3,
+          3
+        ],
+        "b": [
+          -0.5,
+          2.5,
+          -2.5,
+          0.75,
+          -3.0,
+          -2.5
+        ],
+        "b_shape": [
+          3,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.07428071909087454,
+          0.19962753221086238,
+          -0.2086883812853939,
+          0.0565466914978526,
+          -0.2844133632321082,
+          -0.15787313291018967
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-solve-matrix-matrix-07",
+      "api": "solve",
+      "family": "linear-algebra",
+      "scenario": "matrix-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:3",
+      "draw": 7,
+      "group": "solve",
+      "op": "solve",
+      "args": {
+        "a": [
+          17.75,
+          0.25,
+          2.0,
+          1.25,
+          -3.0,
+          2.25,
+          17.75,
+          -2.5,
+          2.5,
+          1.5,
+          3.25,
+          3.0,
+          23.0,
+          3.25,
+          3.5,
+          1.5,
+          0.0,
+          2.0,
+          22.25,
+          1.25,
+          -0.75,
+          1.5,
+          0.5,
+          -2.0,
+          23.25
+        ],
+        "a_shape": [
+          5,
+          5
+        ],
+        "b": [
+          -2.5,
+          -0.5,
+          -0.75,
+          -0.75,
+          -2.25,
+          0.25,
+          -2.75,
+          -1.5,
+          0.0,
+          3.0,
+          3.25,
+          -2.75,
+          -1.0,
+          0.75,
+          2.25
+        ],
+        "b_shape": [
+          5,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.14341381005855627,
+          -0.018911377935386362,
+          -0.02011790633363255,
+          -0.059063611174736456,
+          -0.16041775923432006,
+          0.028163535696441238,
+          -0.1093559693808659,
+          -0.07149711083924842,
+          0.004490257904502773,
+          0.15590615442513722,
+          0.1505954750674468,
+          -0.12732035384175067,
+          -0.028063425687789467,
+          0.05648957466470789,
+          0.08325937333631658
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-solve-matrix-vector-00",
+      "api": "solve",
+      "family": "linear-algebra",
+      "scenario": "matrix-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:3",
+      "draw": 0,
+      "group": "solve",
+      "op": "solve",
+      "args": {
+        "a": [
+          6.0
+        ],
+        "a_shape": [
+          1,
+          1
+        ],
+        "b": [
+          3.25
+        ],
+        "b_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          0.5416666666666666
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-solve-matrix-vector-01",
+      "api": "solve",
+      "family": "linear-algebra",
+      "scenario": "matrix-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:3",
+      "draw": 1,
+      "group": "solve",
+      "op": "solve",
+      "args": {
+        "a": [
+          6.25,
+          1.0,
+          -2.0,
+          9.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "b": [
+          -3.0,
+          1.0
+        ],
+        "b_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.48068669527896996,
+          0.004291845493562235
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-solve-matrix-vector-02",
+      "api": "solve",
+      "family": "linear-algebra",
+      "scenario": "matrix-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:3",
+      "draw": 2,
+      "group": "solve",
+      "op": "solve",
+      "args": {
+        "a": [
+          12.0,
+          3.5,
+          -2.75,
+          -0.25,
+          15.25,
+          -2.0,
+          2.5,
+          -0.5,
+          10.25
+        ],
+        "a_shape": [
+          3,
+          3
+        ],
+        "b": [
+          -3.0,
+          -2.75,
+          -0.5
+        ],
+        "b_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.19825867870070638,
+          -0.18481606097813782,
+          -0.009440130120712474
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-solve-matrix-vector-03",
+      "api": "solve",
+      "family": "linear-algebra",
+      "scenario": "matrix-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:3",
+      "draw": 3,
+      "group": "solve",
+      "op": "solve",
+      "args": {
+        "a": [
+          24.0,
+          -1.5,
+          -3.0,
+          1.25,
+          -1.25,
+          -2.5,
+          -1.25,
+          24.25,
+          3.25,
+          0.25,
+          1.5,
+          0.25,
+          1.5,
+          3.0,
+          24.0,
+          -1.25,
+          -0.75,
+          1.25,
+          2.0,
+          2.75,
+          0.25,
+          21.5,
+          0.0,
+          1.75,
+          1.75,
+          0.25,
+          1.75,
+          -2.5,
+          27.25,
+          -2.5,
+          -0.75,
+          3.25,
+          -1.0,
+          -1.25,
+          1.0,
+          27.75
+        ],
+        "a_shape": [
+          6,
+          6
+        ],
+        "b": [
+          3.5,
+          3.5,
+          0.0,
+          -0.75,
+          -0.25,
+          1.5
+        ],
+        "b_shape": [
+          6
+        ]
+      },
+      "expected": {
+        "shape": [
+          6
+        ],
+        "dtype": "float64",
+        "values": [
+          0.15764207702282867,
+          0.15901107638979148,
+          -0.03605092497795368,
+          -0.07239099773390263,
+          -0.0217879830800369,
+          0.035916896231892044
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cov-feature-matrix-00",
+      "api": "cov",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:4",
+      "draw": 0,
+      "group": "cov",
+      "op": "cov",
+      "args": {
+        "a": [
+          -1.75,
+          -0.5
+        ],
+        "a_shape": [
+          2,
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          0.78125
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cov-feature-matrix-01",
+      "api": "cov",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:4",
+      "draw": 1,
+      "group": "cov",
+      "op": "cov",
+      "args": {
+        "a": [
+          0.5,
+          -0.75,
+          -2.0,
+          1.0,
+          0.75,
+          2.75
+        ],
+        "a_shape": [
+          2,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          0.125,
+          0.375,
+          1.1875,
+          0.375,
+          1.125,
+          3.5625,
+          1.1875,
+          3.5625,
+          11.28125
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cov-feature-matrix-02",
+      "api": "cov",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:4",
+      "draw": 2,
+      "group": "cov",
+      "op": "cov",
+      "args": {
+        "a": [
+          3.25,
+          2.25,
+          2.25,
+          2.0,
+          3.5,
+          3.75,
+          1.0,
+          -1.75
+        ],
+        "a_shape": [
+          4,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.2916666666666665,
+          2.520833333333333,
+          2.520833333333333,
+          5.473958333333333
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cov-feature-matrix-03",
+      "api": "cov",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:4",
+      "draw": 3,
+      "group": "cov",
+      "op": "cov",
+      "args": {
+        "a": [
+          -2.0,
+          0.25,
+          -0.5,
+          0.75,
+          -0.25,
+          3.75,
+          3.75,
+          -0.75,
+          0.0,
+          1.75,
+          -3.0,
+          1.5
+        ],
+        "a_shape": [
+          3,
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          1.1875,
+          1.4375,
+          0.125,
+          -0.09375,
+          1.4375,
+          3.0833333333333335,
+          4.104166666666666,
+          -1.4375,
+          0.125,
+          4.104166666666666,
+          11.645833333333332,
+          -3.90625,
+          -0.09375,
+          -1.4375,
+          -3.90625,
+          1.3125
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cov-feature-matrix-04",
+      "api": "cov",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:4",
+      "draw": 4,
+      "group": "cov",
+      "op": "cov",
+      "args": {
+        "a": [
+          0.5,
+          2.25,
+          -0.25,
+          -0.25,
+          2.0,
+          1.0,
+          2.5,
+          3.0,
+          2.5,
+          -2.75,
+          3.5,
+          -1.0,
+          -2.75,
+          1.25,
+          1.5
+        ],
+        "a_shape": [
+          5,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.04375,
+          0.4156249999999999,
+          1.6406249999999996,
+          0.4156249999999999,
+          0.76875,
+          -0.421875,
+          1.6406249999999996,
+          -0.421875,
+          1.9375
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cov-feature-matrix-05",
+      "api": "cov",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:4",
+      "draw": 5,
+      "group": "cov",
+      "op": "cov",
+      "args": {
+        "a": [
+          1.5,
+          -1.25,
+          0.75,
+          3.0,
+          -2.75,
+          0.25,
+          -0.25,
+          3.75,
+          0.75,
+          3.75,
+          0.5,
+          1.25,
+          3.75,
+          0.5,
+          3.25,
+          -2.5,
+          -1.5,
+          -2.0,
+          2.5,
+          -3.0,
+          -2.0,
+          0.5,
+          3.5,
+          -2.0,
+          -2.5,
+          1.0,
+          3.5,
+          3.5,
+          1.0,
+          -1.0,
+          -2.5,
+          -1.5,
+          3.25,
+          -0.75,
+          0.0
+        ],
+        "a_shape": [
+          7,
+          5
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          3.0089285714285716,
+          1.514880952380952,
+          1.025297619047619,
+          1.3735119047619047,
+          1.4553571428571428,
+          1.514880952380952,
+          3.3511904761904763,
+          2.194940476190476,
+          -0.6622023809523807,
+          1.0922619047619047,
+          1.025297619047619,
+          2.194940476190476,
+          4.80952380952381,
+          -2.6309523809523805,
+          3.873511904761904,
+          1.3735119047619047,
+          -0.6622023809523807,
+          -2.6309523809523805,
+          3.008928571428571,
+          -0.9508928571428572,
+          1.4553571428571428,
+          1.0922619047619047,
+          3.873511904761904,
+          -0.9508928571428572,
+          7.952380952380951
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cov-feature-matrix-06",
+      "api": "cov",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:4",
+      "draw": 6,
+      "group": "cov",
+      "op": "cov",
+      "args": {
+        "a": [
+          0.25,
+          3.25,
+          -1.75,
+          -1.75,
+          -0.25,
+          0.75,
+          -0.5,
+          -1.5,
+          2.75,
+          3.5,
+          2.0,
+          -1.0,
+          -1.25,
+          -2.0,
+          2.25,
+          3.75,
+          1.25,
+          -3.0,
+          2.75,
+          3.0,
+          -1.5,
+          1.5,
+          2.75,
+          3.5,
+          -1.5,
+          -2.75,
+          1.5,
+          0.75,
+          0.0,
+          1.5,
+          -1.5,
+          2.5,
+          3.0,
+          3.75,
+          3.5,
+          2.0
+        ],
+        "a_shape": [
+          6,
+          6
+        ]
+      },
+      "expected": {
+        "shape": [
+          6,
+          6
+        ],
+        "dtype": "float64",
+        "values": [
+          2.685416666666667,
+          2.6833333333333336,
+          -2.7354166666666675,
+          -1.229166666666667,
+          0.4770833333333333,
+          1.9812500000000002,
+          2.6833333333333336,
+          7.716666666666666,
+          -3.6083333333333343,
+          -2.2833333333333345,
+          1.366666666666667,
+          3.95,
+          -2.7354166666666675,
+          -3.6083333333333343,
+          4.535416666666666,
+          3.8541666666666674,
+          1.0979166666666667,
+          -2.34375,
+          -1.229166666666667,
+          -2.2833333333333345,
+          3.8541666666666674,
+          4.841666666666667,
+          2.329166666666667,
+          -1.875,
+          0.4770833333333333,
+          1.366666666666667,
+          1.0979166666666667,
+          2.329166666666667,
+          2.235416666666667,
+          0.9812500000000001,
+          1.9812500000000002,
+          3.95,
+          -2.34375,
+          -1.875,
+          0.9812500000000001,
+          5.34375
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cov-feature-matrix-07",
+      "api": "cov",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:4",
+      "draw": 7,
+      "group": "cov",
+      "op": "cov",
+      "args": {
+        "a": [
+          1.25,
+          -0.75,
+          -2.0,
+          2.25,
+          -0.75,
+          -1.75,
+          2.5,
+          -1.0,
+          -1.0,
+          -2.0,
+          -3.0,
+          -2.0,
+          2.75,
+          3.5,
+          2.25,
+          -0.5,
+          -1.25,
+          -2.5,
+          3.75,
+          2.75,
+          2.5,
+          3.25,
+          2.75,
+          -2.25,
+          2.25,
+          -1.25
+        ],
+        "a_shape": [
+          13,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          4.868589743589744,
+          2.042868589743589,
+          2.042868589743589,
+          5.066506410256409
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cholesky-positive-definite-00",
+      "api": "cholesky",
+      "family": "linear-algebra",
+      "scenario": "positive-definite",
+      "seed_id": "alpha-random-v1:linear-algebra:5",
+      "draw": 0,
+      "group": "cholesky",
+      "op": "cholesky",
+      "args": {
+        "a": [
+          19.0
+        ],
+        "a_shape": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          4.358898943540674
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cholesky-positive-definite-01",
+      "api": "cholesky",
+      "family": "linear-algebra",
+      "scenario": "positive-definite",
+      "seed_id": "alpha-random-v1:linear-algebra:5",
+      "draw": 1,
+      "group": "cholesky",
+      "op": "cholesky",
+      "args": {
+        "a": [
+          4.125,
+          3.875,
+          -4.4375,
+          3.875,
+          22.625,
+          1.3125,
+          -4.4375,
+          1.3125,
+          10.0625
+        ],
+        "a_shape": [
+          3,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          2.03100960115899,
+          0.0,
+          0.0,
+          1.9079181101796572,
+          4.357160598927757,
+          0.0,
+          -2.1848739648831557,
+          1.2579432136170114,
+          1.9252024903606022
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cholesky-positive-definite-02",
+      "api": "cholesky",
+      "family": "linear-algebra",
+      "scenario": "positive-definite",
+      "seed_id": "alpha-random-v1:linear-algebra:5",
+      "draw": 2,
+      "group": "cholesky",
+      "op": "cholesky",
+      "args": {
+        "a": [
+          9.125,
+          9.5,
+          9.5,
+          18.0625
+        ],
+        "a_shape": [
+          2,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          3.020761493398643,
+          0.0,
+          3.1449023766889983,
+          2.8586865937167523
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cholesky-positive-definite-03",
+      "api": "cholesky",
+      "family": "linear-algebra",
+      "scenario": "positive-definite",
+      "seed_id": "alpha-random-v1:linear-algebra:5",
+      "draw": 3,
+      "group": "cholesky",
+      "op": "cholesky",
+      "args": {
+        "a": [
+          6.5625,
+          -4.25,
+          -1.25,
+          -0.375,
+          -4.25,
+          11.625,
+          4.25,
+          1.5,
+          -1.25,
+          4.25,
+          3.0,
+          -0.75,
+          -0.375,
+          1.5,
+          -0.75,
+          8.875
+        ],
+        "a_shape": [
+          4,
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          2.5617376914898995,
+          0.0,
+          0.0,
+          0.0,
+          -1.6590301240125065,
+          2.978694184977546,
+          0.0,
+          0.0,
+          -0.48795003647426666,
+          1.155028336855643,
+          1.1949118389928393,
+          0.0,
+          -0.14638501094227999,
+          0.4220449563043457,
+          -1.0953966750302957,
+          2.734146230135116
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cholesky-positive-definite-04",
+      "api": "cholesky",
+      "family": "linear-algebra",
+      "scenario": "positive-definite",
+      "seed_id": "alpha-random-v1:linear-algebra:5",
+      "draw": 4,
+      "group": "cholesky",
+      "op": "cholesky",
+      "args": {
+        "a": [
+          19.375,
+          8.5625,
+          -3.25,
+          8.5625,
+          34.125,
+          11.8125,
+          -3.25,
+          11.8125,
+          21.5625
+        ],
+        "a_shape": [
+          3,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          4.401704215414752,
+          0.0,
+          0.0,
+          1.9452692822961968,
+          5.50825992663335,
+          0.0,
+          -0.7383503845211842,
+          2.4052587385211335,
+          3.9028283475506766
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cholesky-positive-definite-05",
+      "api": "cholesky",
+      "family": "linear-algebra",
+      "scenario": "positive-definite",
+      "seed_id": "alpha-random-v1:linear-algebra:5",
+      "draw": 5,
+      "group": "cholesky",
+      "op": "cholesky",
+      "args": {
+        "a": [
+          37.625,
+          5.8125,
+          1.625,
+          0.5,
+          -16.25,
+          5.8125,
+          19.375,
+          -6.8125,
+          3.8125,
+          -12.1875,
+          1.625,
+          -6.8125,
+          26.5,
+          -5.75,
+          3.25,
+          0.5,
+          3.8125,
+          -5.75,
+          38.375,
+          3.25,
+          -16.25,
+          -12.1875,
+          3.25,
+          3.25,
+          31.625
+        ],
+        "a_shape": [
+          5,
+          5
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          6.1339220731926485,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.947599257154346,
+          4.298494579249872,
+          0.0,
+          0.0,
+          0.0,
+          0.26492022243024727,
+          -1.6432586050190439,
+          4.871295354705807,
+          0.0,
+          0.0,
+          0.08151391459392224,
+          0.868968753180304,
+          -0.8916836255952101,
+          6.067796066082744,
+          0.0,
+          -2.649202224302473,
+          -2.2512807127671395,
+          0.05181185302449213,
+          0.9012233040274137,
+          4.327074625568363
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cholesky-positive-definite-06",
+      "api": "cholesky",
+      "family": "linear-algebra",
+      "scenario": "positive-definite",
+      "seed_id": "alpha-random-v1:linear-algebra:5",
+      "draw": 6,
+      "group": "cholesky",
+      "op": "cholesky",
+      "args": {
+        "a": [
+          25.6875,
+          8.0625,
+          9.0,
+          13.75,
+          3.125,
+          -1.1875,
+          8.0625,
+          31.875,
+          1.375,
+          -8.0,
+          1.625,
+          17.4375,
+          9.0,
+          1.375,
+          18.25,
+          -0.75,
+          15.5625,
+          4.5625,
+          13.75,
+          -8.0,
+          -0.75,
+          24.0,
+          1.0,
+          -15.0,
+          3.125,
+          1.625,
+          15.5625,
+          1.0,
+          23.0,
+          3.75,
+          -1.1875,
+          17.4375,
+          4.5625,
+          -15.0,
+          3.75,
+          20.1875
+        ],
+        "a_shape": [
+          6,
+          6
+        ]
+      },
+      "expected": {
+        "shape": [
+          6,
+          6
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0682837331783235,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.5907751863260429,
+          5.417050332659771,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.7757490452011642,
+          -0.2676396616636778,
+          3.8762203678289118,
+          0.0,
+          0.0,
+          0.0,
+          2.712949930168445,
+          -2.2735054456490396,
+          -1.5933042733322265,
+          2.9887216594364316,
+          0.0,
+          0.0,
+          0.6165795295837375,
+          0.11891353123634782,
+          3.7406117533094805,
+          1.8595019857327242,
+          2.2706310426500886,
+          0.0,
+          -0.23430022124182026,
+          3.2878075491976038,
+          1.5113965508427716,
+          -1.4994344710856864,
+          0.28104680019493083,
+          2.1705562316802647
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-cholesky-positive-definite-07",
+      "api": "cholesky",
+      "family": "linear-algebra",
+      "scenario": "positive-definite",
+      "seed_id": "alpha-random-v1:linear-algebra:5",
+      "draw": 7,
+      "group": "cholesky",
+      "op": "cholesky",
+      "args": {
+        "a": [
+          55.5625,
+          -15.375,
+          -15.375,
+          73.75
+        ],
+        "a_shape": [
+          2,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          7.454025757937787,
+          0.0,
+          -2.0626437980345282,
+          8.336396137566263
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-corrcoef-feature-matrix-00",
+      "api": "corrcoef",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:6",
+      "draw": 0,
+      "group": "corrcoef",
+      "op": "corrcoef",
+      "args": {
+        "a": [
+          -3.0,
+          0.0
+        ],
+        "a_shape": [
+          2,
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-corrcoef-feature-matrix-01",
+      "api": "corrcoef",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:6",
+      "draw": 1,
+      "group": "corrcoef",
+      "op": "corrcoef",
+      "args": {
+        "a": [
+          -1.5,
+          0.75,
+          -0.75,
+          3.5,
+          -1.0,
+          -0.5
+        ],
+        "a_shape": [
+          2,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          0.9999999999999999,
+          -1.0,
+          0.9999999999999999,
+          -1.0,
+          1.0,
+          -1.0,
+          0.9999999999999999,
+          -1.0,
+          0.9999999999999999
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-corrcoef-feature-matrix-02",
+      "api": "corrcoef",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:6",
+      "draw": 2,
+      "group": "corrcoef",
+      "op": "corrcoef",
+      "args": {
+        "a": [
+          -1.25,
+          3.5,
+          2.5,
+          -2.25,
+          -0.75,
+          3.0,
+          -2.25,
+          2.5
+        ],
+        "a_shape": [
+          4,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          -0.9110103203112997,
+          -0.9110103203112996,
+          1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-corrcoef-feature-matrix-03",
+      "api": "corrcoef",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:6",
+      "draw": 3,
+      "group": "corrcoef",
+      "op": "corrcoef",
+      "args": {
+        "a": [
+          2.0,
+          -2.75,
+          -1.75,
+          -1.25,
+          -1.0,
+          0.0,
+          2.25,
+          -1.75,
+          1.5,
+          3.5,
+          0.5,
+          -0.75
+        ],
+        "a_shape": [
+          3,
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          -0.08689564247603666,
+          -0.904979077217943,
+          0.7777137710478189,
+          -0.08689564247603668,
+          1.0,
+          0.5024854892847007,
+          0.5586608191273356,
+          -0.9049790772179429,
+          0.5024854892847007,
+          1.0,
+          -0.4363651083347759,
+          0.7777137710478189,
+          0.5586608191273356,
+          -0.4363651083347759,
+          1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-corrcoef-feature-matrix-04",
+      "api": "corrcoef",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:6",
+      "draw": 4,
+      "group": "corrcoef",
+      "op": "corrcoef",
+      "args": {
+        "a": [
+          3.5,
+          3.75,
+          3.25,
+          2.0,
+          -0.25,
+          1.0,
+          -1.25,
+          -1.0,
+          3.5,
+          -1.75,
+          0.0,
+          -2.0,
+          -0.75,
+          0.25,
+          -0.25
+        ],
+        "a_shape": [
+          5,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          0.7540525595754572,
+          0.5048281144172984,
+          0.7540525595754572,
+          1.0,
+          0.3096798787924498,
+          0.5048281144172984,
+          0.30967987879244985,
+          1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-corrcoef-feature-matrix-05",
+      "api": "corrcoef",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:6",
+      "draw": 5,
+      "group": "corrcoef",
+      "op": "corrcoef",
+      "args": {
+        "a": [
+          3.25,
+          -1.75,
+          -2.5,
+          -0.75,
+          -1.0,
+          3.75,
+          -1.0,
+          1.0,
+          3.0,
+          3.0,
+          -1.75,
+          2.5,
+          2.0,
+          1.75,
+          2.5,
+          0.5,
+          3.75,
+          1.75,
+          3.5,
+          2.75,
+          3.75,
+          1.25,
+          3.75,
+          0.75,
+          2.75,
+          -1.0,
+          3.75,
+          -1.25,
+          2.75,
+          -2.0,
+          -1.75,
+          1.0,
+          0.0,
+          3.25,
+          -2.25
+        ],
+        "a_shape": [
+          7,
+          5
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          -0.6571361113056621,
+          0.11481367654307766,
+          -0.4945717612175861,
+          0.4178630603990375,
+          -0.6571361113056621,
+          0.9999999999999998,
+          0.3098720180427069,
+          0.542551188084292,
+          0.03776221328555353,
+          0.11481367654307766,
+          0.30987201804270686,
+          1.0,
+          0.21327812316997297,
+          0.7842219674628714,
+          -0.4945717612175861,
+          0.542551188084292,
+          0.21327812316997297,
+          1.0,
+          0.056786382624126976,
+          0.4178630603990375,
+          0.03776221328555353,
+          0.7842219674628714,
+          0.05678638262412697,
+          1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-corrcoef-feature-matrix-06",
+      "api": "corrcoef",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:6",
+      "draw": 6,
+      "group": "corrcoef",
+      "op": "corrcoef",
+      "args": {
+        "a": [
+          2.75,
+          0.25,
+          0.75,
+          0.25,
+          -2.5,
+          0.0,
+          -2.25,
+          0.75,
+          2.75,
+          2.25,
+          -0.5,
+          -1.5,
+          0.5,
+          -1.25,
+          -2.75,
+          2.0,
+          0.75,
+          -2.75,
+          -2.5,
+          -1.75,
+          1.0,
+          2.0,
+          0.75,
+          3.75,
+          -1.25,
+          2.75,
+          0.75,
+          -0.25,
+          -1.5,
+          -2.75,
+          -1.0,
+          3.5,
+          1.75,
+          1.5,
+          2.75,
+          0.5
+        ],
+        "a_shape": [
+          6,
+          6
+        ]
+      },
+      "expected": {
+        "shape": [
+          6,
+          6
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          -0.07413972210856516,
+          -0.43899907985138686,
+          -0.46054639643044043,
+          -0.4510380763640127,
+          -0.25375566735689886,
+          -0.07413972210856516,
+          1.0,
+          0.4666194181395783,
+          -0.4732352625359984,
+          0.12380766175315441,
+          -0.31326454901965745,
+          -0.4389990798513868,
+          0.46661941813957825,
+          0.9999999999999999,
+          -0.018274489069560435,
+          -0.040192221949972906,
+          0.34639685732720443,
+          -0.46054639643044043,
+          -0.4732352625359984,
+          -0.01827448906956044,
+          0.9999999999999998,
+          0.624455827178179,
+          0.2812838739165557,
+          -0.4510380763640128,
+          0.12380766175315441,
+          -0.0401922219499729,
+          0.6244558271781792,
+          1.0,
+          0.2990113752993786,
+          -0.25375566735689886,
+          -0.3132645490196575,
+          0.34639685732720443,
+          0.2812838739165557,
+          0.2990113752993786,
+          0.9999999999999998
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-corrcoef-feature-matrix-07",
+      "api": "corrcoef",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:6",
+      "draw": 7,
+      "group": "corrcoef",
+      "op": "corrcoef",
+      "args": {
+        "a": [
+          -3.0,
+          -2.5,
+          1.0,
+          -1.75,
+          2.0,
+          -1.25,
+          0.25,
+          -0.75,
+          0.5,
+          2.0,
+          2.0,
+          0.25,
+          1.25,
+          -1.5,
+          -0.75,
+          2.0,
+          -1.25,
+          -1.0,
+          -2.5,
+          1.75,
+          -3.0,
+          0.75,
+          0.75,
+          -0.25,
+          0.0,
+          0.25
+        ],
+        "a_shape": [
+          13,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          -0.15364885198130623,
+          -0.15364885198130623,
+          1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-fft-complex-vector-01",
+      "api": "fft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:7",
+      "draw": 1,
+      "group": "fft",
+      "op": "fft",
+      "args": {
+        "a": [
+          8.5,
+          6.25
+        ],
+        "a_shape": [
+          2
+        ],
+        "imag": [
+          0.5,
+          -7.5
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          14.75,
+          2.25,
+          -7.0,
+          8.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-fft-complex-vector-03",
+      "api": "fft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:7",
+      "draw": 3,
+      "group": "fft",
+      "op": "fft",
+      "args": {
+        "a": [
+          7.0,
+          -2.5,
+          6.25,
+          -1.5
+        ],
+        "a_shape": [
+          4
+        ],
+        "imag": [
+          -2.75,
+          -6.0,
+          -2.75,
+          -3.25
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          9.25,
+          -2.0,
+          17.25,
+          3.5,
+          -14.75,
+          1.0,
+          3.75,
+          -1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-fft-complex-vector-05",
+      "api": "fft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:7",
+      "draw": 5,
+      "group": "fft",
+      "op": "fft",
+      "args": {
+        "a": [
+          1.0,
+          7.25,
+          1.75,
+          8.25,
+          -5.5,
+          8.5,
+          6.25
+        ],
+        "a_shape": [
+          7
+        ],
+        "imag": [
+          7.0,
+          -5.5,
+          6.5,
+          -6.25,
+          6.0,
+          2.5,
+          -4.5
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          7
+        ],
+        "dtype": "float64",
+        "values": [
+          27.5,
+          2.461412727378203,
+          -2.657393757717216,
+          -20.88831840922752,
+          10.119834777206513,
+          -16.39133934087983,
+          6.855804003239848,
+          5.75,
+          -1.1793136953257033,
+          7.807156810686756,
+          2.5602220909650413,
+          40.79323216751871,
+          -5.885922654733381,
+          -0.8453747191114154
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-fft-complex-vector-07",
+      "api": "fft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:7",
+      "draw": 7,
+      "group": "fft",
+      "op": "fft",
+      "args": {
+        "a": [
+          6.25,
+          4.25,
+          6.0,
+          -0.25,
+          -7.75,
+          -4.0,
+          5.75,
+          -1.75,
+          -6.5,
+          5.75,
+          0.75,
+          3.25,
+          5.0,
+          7.5,
+          2.75,
+          -6.75
+        ],
+        "a_shape": [
+          16
+        ],
+        "imag": [
+          -2.75,
+          2.0,
+          -2.25,
+          6.75,
+          -2.0,
+          -1.5,
+          -5.5,
+          -2.25,
+          0.0,
+          8.0,
+          -6.5,
+          -6.75,
+          -1.5,
+          6.5,
+          -6.25,
+          -5.25
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          16
+        ],
+        "dtype": "float64",
+        "values": [
+          20.25,
+          18.36606179291663,
+          10.803300858899107,
+          0.43966760225777435,
+          4.25,
+          12.125556931319053,
+          11.874368670764582,
+          18.18249298585645,
+          4.25,
+          16.386986534288308,
+          0.19669914110089337,
+          29.949419694268236,
+          -40.75,
+          2.1213947414760055,
+          -12.874368670764582,
+          4.428419717617539,
+          -19.25,
+          19.072821767003234,
+          -11.995689014324226,
+          -56.08989536848626,
+          -4.75,
+          27.69248820164872,
+          -11.960155108391488,
+          5.414527650085574,
+          -34.25,
+          -5.790336188275438,
+          16.995689014324228,
+          8.472886010602387,
+          33.25,
+          -0.974973780376521,
+          9.960155108391488,
+          -19.797518292201705
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-fft-real-vector-00",
+      "api": "fft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:7",
+      "draw": 0,
+      "group": "fft",
+      "op": "fft",
+      "args": {
+        "a": [
+          1.0
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-fft-real-vector-02",
+      "api": "fft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:7",
+      "draw": 2,
+      "group": "fft",
+      "op": "fft",
+      "args": {
+        "a": [
+          -2.25,
+          0.5,
+          8.25
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          6.5,
+          -6.625,
+          -6.625,
+          0.0,
+          6.711696879329399,
+          -6.711696879329399
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-fft-real-vector-04",
+      "api": "fft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:7",
+      "draw": 4,
+      "group": "fft",
+      "op": "fft",
+      "args": {
+        "a": [
+          5.75,
+          -3.5,
+          5.0,
+          1.5,
+          -1.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          7.75,
+          -0.8991869381244211,
+          11.399186938124421,
+          11.399186938124421,
+          -0.8991869381244211,
+          0.0,
+          0.3203929077142278,
+          4.79816093776422,
+          -4.79816093776422,
+          -0.3203929077142278
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-fft-real-vector-06",
+      "api": "fft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:7",
+      "draw": 6,
+      "group": "fft",
+      "op": "fft",
+      "args": {
+        "a": [
+          4.75,
+          -7.0,
+          -6.75,
+          5.25,
+          3.75,
+          -4.5,
+          -5.5,
+          0.75
+        ],
+        "a_shape": [
+          8
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          8
+        ],
+        "dtype": "float64",
+        "values": [
+          -9.25,
+          -3.9497474683058327,
+          20.75,
+          5.949747468305833,
+          1.75,
+          5.949747468305833,
+          20.75,
+          -3.9497474683058327,
+          0.0,
+          -0.16421356237309515,
+          17.5,
+          -2.664213562373095,
+          0.0,
+          2.664213562373095,
+          -17.5,
+          0.16421356237309515
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-ifft-complex-vector-01",
+      "api": "ifft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:8",
+      "draw": 1,
+      "group": "ifft",
+      "op": "ifft",
+      "args": {
+        "a": [
+          5.5,
+          0.0
+        ],
+        "a_shape": [
+          2
+        ],
+        "imag": [
+          8.0,
+          1.5
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          2.75,
+          2.75,
+          4.75,
+          3.25
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-ifft-complex-vector-03",
+      "api": "ifft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:8",
+      "draw": 3,
+      "group": "ifft",
+      "op": "ifft",
+      "args": {
+        "a": [
+          3.0,
+          7.5,
+          -0.75,
+          -5.25
+        ],
+        "a_shape": [
+          4
+        ],
+        "imag": [
+          -6.5,
+          7.25,
+          -0.5,
+          -4.75
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          1.125,
+          -2.0625,
+          0.0,
+          3.9375,
+          -1.125,
+          1.6875,
+          -2.375,
+          -4.6875
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-ifft-complex-vector-05",
+      "api": "ifft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:8",
+      "draw": 5,
+      "group": "ifft",
+      "op": "ifft",
+      "args": {
+        "a": [
+          4.25,
+          -5.0,
+          -0.25,
+          8.25,
+          -5.75,
+          -3.5,
+          -3.5
+        ],
+        "a_shape": [
+          7
+        ],
+        "imag": [
+          0.25,
+          2.5,
+          -5.75,
+          6.0,
+          3.75,
+          1.5,
+          0.25
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          7
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.7857142857142857,
+          0.2664623045045064,
+          1.0712373746358923,
+          0.025105974570385974,
+          2.550278678375193,
+          2.0941299676239873,
+          -0.9715000139956788,
+          1.2142857142857142,
+          0.3137150429874232,
+          -0.6102777266613071,
+          0.48716252759182305,
+          -2.5006125706504903,
+          3.337766494755041,
+          -1.9920394823082042
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-ifft-complex-vector-07",
+      "api": "ifft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:8",
+      "draw": 7,
+      "group": "ifft",
+      "op": "ifft",
+      "args": {
+        "a": [
+          -2.5,
+          -2.5,
+          -6.0,
+          -7.25,
+          -2.25,
+          1.5,
+          4.5,
+          2.75,
+          -2.25,
+          7.5,
+          1.25,
+          4.0,
+          -4.5,
+          5.25,
+          -6.75,
+          6.5
+        ],
+        "a_shape": [
+          16
+        ],
+        "imag": [
+          -6.0,
+          -5.5,
+          -1.75,
+          -4.0,
+          6.75,
+          4.5,
+          -6.25,
+          8.0,
+          2.75,
+          4.75,
+          8.0,
+          5.0,
+          6.5,
+          -6.0,
+          5.25,
+          6.75
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          16
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.046875,
+          -0.32134359875948953,
+          0.7214866283237815,
+          2.595860033429208,
+          0.84375,
+          0.1191920157083356,
+          0.6775618911043583,
+          -1.087799383669542,
+          -2.265625,
+          0.5019115547923652,
+          -1.3777366283237815,
+          0.9175767855914506,
+          -1.40625,
+          -0.4247599717412113,
+          0.47868810889564173,
+          -2.425637435351116,
+          1.796875,
+          -2.4775729841166054,
+          -1.17645145654396,
+          -0.17233190106953478,
+          0.65625,
+          -1.9464842181342532,
+          -2.1455824974445776,
+          -0.8515086803349982,
+          0.109375,
+          2.173305983094436,
+          -1.19854854345604,
+          -1.0037943167217487,
+          -0.0625,
+          0.6257512191564221,
+          0.39558249744457763,
+          -0.7223651018737184
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-ifft-real-vector-00",
+      "api": "ifft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:8",
+      "draw": 0,
+      "group": "ifft",
+      "op": "ifft",
+      "args": {
+        "a": [
+          5.75
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          5.75,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-ifft-real-vector-02",
+      "api": "ifft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:8",
+      "draw": 2,
+      "group": "ifft",
+      "op": "ifft",
+      "args": {
+        "a": [
+          -7.5,
+          3.0,
+          -2.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          -2.1666666666666665,
+          -2.6666666666666665,
+          -2.6666666666666665,
+          0.0,
+          1.443375672974064,
+          -1.443375672974064
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-ifft-real-vector-04",
+      "api": "ifft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:8",
+      "draw": 4,
+      "group": "ifft",
+      "op": "ifft",
+      "args": {
+        "a": [
+          5.0,
+          -7.75,
+          -6.0,
+          3.5,
+          3.25
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.4,
+          1.1263932022500212,
+          1.573606797749979,
+          1.573606797749979,
+          1.1263932022500212,
+          0.0,
+          -3.209116315205037,
+          0.5138798259173507,
+          -0.5138798259173507,
+          3.209116315205037
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-ifft-real-vector-06",
+      "api": "ifft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:8",
+      "draw": 6,
+      "group": "ifft",
+      "op": "ifft",
+      "args": {
+        "a": [
+          8.5,
+          -3.75,
+          -1.25,
+          -7.5,
+          5.5,
+          5.0,
+          -2.0,
+          -6.0
+        ],
+        "a_shape": [
+          8
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          8
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.1875,
+          -0.26581552045030876,
+          2.15625,
+          1.0158155204503088,
+          2.875,
+          1.0158155204503088,
+          2.15625,
+          -0.26581552045030876,
+          0.0,
+          -0.8122305633952641,
+          1.84375,
+          -0.9997305633952641,
+          0.0,
+          0.9997305633952641,
+          -1.84375,
+          0.8122305633952641
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-svd-feature-matrix-00",
+      "api": "svd",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:9",
+      "draw": 0,
+      "group": "svd",
+      "op": "svd",
+      "args": {
+        "a": [
+          -2.25
+        ],
+        "a_shape": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          2.25
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-svd-feature-matrix-01",
+      "api": "svd",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:9",
+      "draw": 1,
+      "group": "svd",
+      "op": "svd",
+      "args": {
+        "a": [
+          4.75,
+          -3.75,
+          -2.75,
+          8.75,
+          0.25,
+          1.75,
+          7.5
+        ],
+        "a_shape": [
+          1,
+          7
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          13.42106553146955
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-svd-feature-matrix-02",
+      "api": "svd",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:9",
+      "draw": 2,
+      "group": "svd",
+      "op": "svd",
+      "args": {
+        "a": [
+          -7.25,
+          6.25,
+          3.0,
+          -4.0,
+          2.75
+        ],
+        "a_shape": [
+          5,
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          11.143944544011333
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-svd-feature-matrix-03",
+      "api": "svd",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:9",
+      "draw": 3,
+      "group": "svd",
+      "op": "svd",
+      "args": {
+        "a": [
+          5.75,
+          -5.75,
+          -7.25,
+          -1.75,
+          -7.75,
+          8.0,
+          0.0,
+          -2.0
+        ],
+        "a_shape": [
+          2,
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          14.56111062022275,
+          6.147077151430283
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-svd-feature-matrix-04",
+      "api": "svd",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:9",
+      "draw": 4,
+      "group": "svd",
+      "op": "svd",
+      "args": {
+        "a": [
+          -7.25,
+          4.75,
+          1.75,
+          0.25,
+          -4.5,
+          -7.75,
+          -4.5,
+          -4.0,
+          1.75
+        ],
+        "a_shape": [
+          3,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          10.825213926749456,
+          7.39473476623054,
+          5.09976873762046
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-svd-feature-matrix-05",
+      "api": "svd",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:9",
+      "draw": 5,
+      "group": "svd",
+      "op": "svd",
+      "args": {
+        "a": [
+          -7.75,
+          2.75,
+          3.25,
+          -4.0,
+          4.25,
+          8.0,
+          -3.25,
+          6.0,
+          8.75,
+          5.5,
+          4.75,
+          1.75,
+          -3.0,
+          -3.0,
+          -3.25,
+          -5.0,
+          3.25,
+          3.0,
+          -5.0,
+          2.25,
+          -1.0,
+          -5.0,
+          -5.75,
+          -5.5
+        ],
+        "a_shape": [
+          4,
+          6
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          16.408609950004514,
+          12.967443343232583,
+          10.20615712963004,
+          2.4874262388998263
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-svd-feature-matrix-06",
+      "api": "svd",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:9",
+      "draw": 6,
+      "group": "svd",
+      "op": "svd",
+      "args": {
+        "a": [
+          -7.5,
+          7.75,
+          -3.75,
+          -3.75,
+          -3.75,
+          -6.0,
+          1.0,
+          2.5,
+          3.75,
+          -0.75,
+          -7.25,
+          3.5,
+          8.25,
+          4.25,
+          2.25,
+          5.5,
+          7.0,
+          -0.75,
+          -5.5,
+          8.75,
+          5.0,
+          -2.25,
+          8.0,
+          8.5,
+          7.5,
+          -3.75,
+          2.75,
+          0.5,
+          2.0,
+          5.5,
+          6.75,
+          -7.5,
+          0.0,
+          -8.0,
+          -5.25,
+          -3.75
+        ],
+        "a_shape": [
+          9,
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          21.822558972174512,
+          16.86612371883815,
+          13.479815900594526,
+          10.13554901783272
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-svd-feature-matrix-07",
+      "api": "svd",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:9",
+      "draw": 7,
+      "group": "svd",
+      "op": "svd",
+      "args": {
+        "a": [
+          8.75,
+          6.5,
+          -0.75,
+          4.75,
+          3.0,
+          -2.0,
+          7.75,
+          6.75,
+          5.0,
+          -3.0,
+          -3.25,
+          8.25,
+          -4.75,
+          -1.0,
+          -3.25,
+          5.0,
+          8.5,
+          -3.75,
+          5.25,
+          -5.75,
+          -0.5,
+          2.5,
+          8.5,
+          -0.75,
+          -4.25,
+          -8.0,
+          1.25,
+          7.75,
+          2.0,
+          7.0,
+          -6.5,
+          0.25,
+          -1.0,
+          -0.25,
+          3.75,
+          -5.0,
+          -3.25,
+          3.25,
+          5.25,
+          -3.75,
+          5.0,
+          -0.5,
+          -1.5,
+          3.25,
+          6.0,
+          1.75,
+          1.75,
+          3.75,
+          3.5,
+          1.5,
+          -0.25,
+          -2.75,
+          7.0,
+          0.0,
+          6.75,
+          -1.75,
+          5.75,
+          -2.0,
+          -5.25,
+          5.0,
+          4.75,
+          6.75,
+          6.25,
+          -2.0,
+          0.25,
+          -0.25,
+          4.25,
+          3.25,
+          7.5,
+          -1.5,
+          4.25,
+          -7.25,
+          6.25,
+          -8.0,
+          8.5,
+          4.5,
+          -4.75,
+          2.75,
+          2.75,
+          8.75,
+          0.5,
+          5.25,
+          -0.75,
+          -7.5,
+          -0.25,
+          -2.75,
+          4.0,
+          -7.5,
+          -6.0,
+          -8.0,
+          -5.75,
+          -4.25,
+          -7.0,
+          6.5,
+          3.0,
+          2.0,
+          3.5,
+          0.25,
+          -6.75,
+          -6.5,
+          7.25,
+          -5.5,
+          -6.25,
+          -1.25,
+          2.25,
+          1.25,
+          6.25,
+          5.75,
+          0.25,
+          7.0,
+          -2.75,
+          3.0,
+          -1.25,
+          6.75,
+          3.5,
+          -8.0,
+          3.75,
+          3.0,
+          -0.5,
+          -3.25,
+          -2.75,
+          0.5,
+          7.25,
+          -4.75,
+          3.75,
+          8.5,
+          6.75,
+          -3.0,
+          7.5,
+          8.25,
+          -5.0,
+          -4.0,
+          -6.0,
+          8.75,
+          1.75,
+          4.0,
+          0.25,
+          -4.5,
+          -6.0,
+          4.5,
+          1.75,
+          -3.75,
+          -4.0,
+          -0.25,
+          -1.0,
+          -3.0,
+          6.5,
+          8.25,
+          4.25,
+          -3.5,
+          0.25,
+          -1.25,
+          6.5,
+          -7.0,
+          5.25
+        ],
+        "a_shape": [
+          31,
+          5
+        ]
+      },
+      "expected": {
+        "shape": [
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          31.32102089712241,
+          30.20883569372653,
+          28.285530339075528,
+          26.524773840080783,
+          18.230401590783984
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-qr-feature-matrix-00",
+      "api": "qr",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:10",
+      "draw": 0,
+      "group": "qr",
+      "op": "qr",
+      "args": {
+        "a": [
+          2.0
+        ],
+        "a_shape": [
+          1,
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          2.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-qr-feature-matrix-01",
+      "api": "qr",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:10",
+      "draw": 1,
+      "group": "qr",
+      "op": "qr",
+      "args": {
+        "a": [
+          5.0,
+          6.75,
+          2.5,
+          4.75,
+          1.5,
+          8.25,
+          5.25
+        ],
+        "a_shape": [
+          1,
+          7
+        ]
+      },
+      "expected": {
+        "shape": [
+          1,
+          7
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          6.75,
+          2.5,
+          4.75,
+          1.5,
+          8.25,
+          5.25
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-qr-feature-matrix-02",
+      "api": "qr",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:10",
+      "draw": 2,
+      "group": "qr",
+      "op": "qr",
+      "args": {
+        "a": [
+          6.25,
+          3.75,
+          5.5,
+          5.0,
+          -0.5
+        ],
+        "a_shape": [
+          5,
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          10.422331792837914
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-qr-feature-matrix-03",
+      "api": "qr",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:10",
+      "draw": 3,
+      "group": "qr",
+      "op": "qr",
+      "args": {
+        "a": [
+          -0.75,
+          1.75,
+          -4.5,
+          7.25,
+          -6.0,
+          -4.75,
+          6.0,
+          3.5
+        ],
+        "a_shape": [
+          2,
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          6.046693311223912,
+          4.496259128858807,
+          5.395510954630568,
+          4.372224394269599,
+          0.0,
+          2.3256512735476575,
+          5.209458852746755,
+          6.759893035111862
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-qr-feature-matrix-04",
+      "api": "qr",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:10",
+      "draw": 4,
+      "group": "qr",
+      "op": "qr",
+      "args": {
+        "a": [
+          -3.0,
+          2.0,
+          5.5,
+          0.5,
+          -2.75,
+          6.25,
+          2.75,
+          -2.0,
+          -7.0
+        ],
+        "a_shape": [
+          3,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          4.100304866714181,
+          3.1400104183759163,
+          7.956725429088486,
+          0.0,
+          2.3880608393612395,
+          7.190646260121047,
+          0.0,
+          0.0,
+          1.8159368953528763
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-qr-feature-matrix-05",
+      "api": "qr",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:10",
+      "draw": 5,
+      "group": "qr",
+      "op": "qr",
+      "args": {
+        "a": [
+          -6.0,
+          5.0,
+          2.5,
+          -2.5,
+          -5.25,
+          -2.0,
+          6.0,
+          0.5,
+          2.25,
+          4.25,
+          -1.5,
+          4.75,
+          -3.5,
+          3.5,
+          7.75,
+          1.75,
+          2.0,
+          2.5,
+          -0.75,
+          4.5,
+          7.25,
+          -6.5,
+          4.0,
+          8.25
+        ],
+        "a_shape": [
+          4,
+          6
+        ]
+      },
+      "expected": {
+        "shape": [
+          4,
+          6
+        ],
+        "dtype": "float64",
+        "values": [
+          9.209370228196931,
+          4.628438095527123,
+          3.698678536748215,
+          4.26196352491354,
+          1.3573132244947574,
+          2.77570554409178,
+          0.0,
+          6.027234921244836,
+          9.33361584416013,
+          2.2852544889188326,
+          0.7104817203524347,
+          8.477715229272475,
+          0.0,
+          0.0,
+          4.810498140051719,
+          1.422580431480799,
+          5.485690063842729,
+          3.328907915112074,
+          0.0,
+          0.0,
+          0.0,
+          6.649401758741217,
+          4.168047631579304,
+          3.1964316536669273
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-qr-feature-matrix-06",
+      "api": "qr",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:10",
+      "draw": 6,
+      "group": "qr",
+      "op": "qr",
+      "args": {
+        "a": [
+          4.5,
+          7.0,
+          7.0,
+          -6.75,
+          6.75,
+          0.5,
+          -6.5,
+          4.25,
+          8.25,
+          5.75,
+          4.0,
+          7.5,
+          -6.5,
+          -2.75,
+          7.0,
+          -2.5,
+          3.0,
+          8.25,
+          -3.75,
+          5.5,
+          0.5,
+          -3.5,
+          1.5,
+          3.0,
+          7.5,
+          -7.25,
+          -7.25,
+          2.25,
+          -7.25,
+          -2.75,
+          4.5,
+          5.0,
+          1.75,
+          7.75,
+          5.75,
+          -0.5
+        ],
+        "a_shape": [
+          9,
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          17.240939649566666,
+          5.934276325975743,
+          6.514291116541486,
+          4.302984727509595,
+          0.0,
+          15.973708538938723,
+          8.559070877005608,
+          1.2346913900061516,
+          0.0,
+          0.0,
+          12.757108487872285,
+          2.8681102564474505,
+          0.0,
+          0.0,
+          0.0,
+          12.939138424297223
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-qr-feature-matrix-07",
+      "api": "qr",
+      "family": "linear-algebra",
+      "scenario": "feature-matrix",
+      "seed_id": "alpha-random-v1:linear-algebra:10",
+      "draw": 7,
+      "group": "qr",
+      "op": "qr",
+      "args": {
+        "a": [
+          2.75,
+          -6.75,
+          1.25,
+          -2.25,
+          2.75,
+          -5.25,
+          0.75,
+          6.25,
+          -6.75,
+          4.75,
+          -3.0,
+          4.5,
+          8.25,
+          2.25,
+          6.25,
+          -5.75,
+          0.75,
+          -4.75,
+          -1.5,
+          6.5,
+          -7.5,
+          7.5,
+          1.5,
+          3.75,
+          -2.0,
+          2.0,
+          3.5,
+          -0.75,
+          -1.75,
+          0.25,
+          3.75,
+          1.0,
+          -7.5,
+          3.25,
+          -7.5,
+          8.0,
+          -3.25,
+          5.25,
+          7.25,
+          -7.0,
+          8.75,
+          -6.75,
+          -7.0,
+          4.5,
+          3.25,
+          3.75,
+          -1.5,
+          -0.25,
+          -6.0,
+          5.5,
+          -7.5,
+          -2.5,
+          8.25,
+          0.5,
+          2.5,
+          6.0,
+          -0.25,
+          -3.75,
+          -2.5,
+          -6.75,
+          4.25,
+          -4.0,
+          -3.5,
+          7.75,
+          7.75,
+          1.0,
+          3.0,
+          4.25,
+          0.0,
+          0.0,
+          -7.75,
+          2.25,
+          -5.25,
+          5.75,
+          4.5,
+          -1.25,
+          0.25,
+          -6.5,
+          -5.25,
+          -5.75,
+          5.0,
+          4.75,
+          0.75,
+          -5.0,
+          3.75,
+          -5.0,
+          -3.5,
+          1.0,
+          0.5,
+          -7.5,
+          1.5,
+          -2.25,
+          -2.5,
+          1.0,
+          -7.75,
+          -4.25,
+          8.5,
+          -6.5,
+          -4.0,
+          -2.5,
+          -5.0,
+          -1.5,
+          -5.25,
+          -2.0,
+          -4.25,
+          5.5,
+          -5.5,
+          2.0,
+          5.5,
+          -8.0,
+          -6.0,
+          8.25,
+          -5.0,
+          -6.25,
+          3.25,
+          1.0,
+          -1.0,
+          -6.25,
+          -4.75,
+          5.0,
+          -6.75,
+          4.25,
+          4.5,
+          8.25,
+          -2.75,
+          -6.5,
+          5.25,
+          3.0,
+          8.25,
+          4.5,
+          0.75,
+          -7.0,
+          -4.0,
+          -5.25,
+          0.75,
+          -4.25,
+          -3.5,
+          0.75,
+          2.5,
+          -2.0,
+          1.0,
+          0.25,
+          -3.25,
+          -6.0,
+          6.75,
+          -0.5,
+          -6.5,
+          7.25,
+          0.0,
+          -0.75,
+          -3.25,
+          3.0,
+          -4.5,
+          -7.25,
+          -5.25
+        ],
+        "a_shape": [
+          31,
+          5
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          27.565830297671063,
+          11.678860985631157,
+          3.5823335968350287,
+          0.7414070165601603,
+          3.863478765194234,
+          0.0,
+          21.60391645230795,
+          3.4987904275808894,
+          2.989791719589901,
+          1.56818642837972,
+          0.0,
+          0.0,
+          26.438378383419348,
+          7.314473293742919,
+          1.9983822425432,
+          0.0,
+          0.0,
+          0.0,
+          25.59804565869021,
+          4.099498605470989,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          27.365624472194455
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-rfft-real-vector-00",
+      "api": "rfft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:11",
+      "draw": 0,
+      "group": "rfft",
+      "op": "rfft",
+      "args": {
+        "a": [
+          7.25
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          7.25,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-rfft-real-vector-01",
+      "api": "rfft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:11",
+      "draw": 1,
+      "group": "rfft",
+      "op": "rfft",
+      "args": {
+        "a": [
+          -6.75,
+          4.25
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          -2.5,
+          -11.0,
+          0.0,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-rfft-real-vector-02",
+      "api": "rfft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:11",
+      "draw": 2,
+      "group": "rfft",
+      "op": "rfft",
+      "args": {
+        "a": [
+          0.5,
+          1.5,
+          -7.25
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          -5.25,
+          3.375,
+          0.0,
+          -7.577722283113838
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-rfft-real-vector-03",
+      "api": "rfft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:11",
+      "draw": 3,
+      "group": "rfft",
+      "op": "rfft",
+      "args": {
+        "a": [
+          1.75,
+          5.0,
+          5.25,
+          4.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          16.0,
+          -3.5,
+          -2.0,
+          0.0,
+          -1.0,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-rfft-real-vector-04",
+      "api": "rfft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:11",
+      "draw": 4,
+      "group": "rfft",
+      "op": "rfft",
+      "args": {
+        "a": [
+          2.0,
+          0.0,
+          8.75,
+          0.25,
+          3.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          14.0,
+          -4.354101966249685,
+          2.3541019662496847,
+          0.0,
+          -2.1430050956005613,
+          9.847336145386224
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-rfft-real-vector-05",
+      "api": "rfft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:11",
+      "draw": 5,
+      "group": "rfft",
+      "op": "rfft",
+      "args": {
+        "a": [
+          -3.0,
+          -4.25,
+          -2.0,
+          2.0,
+          -7.0,
+          3.25,
+          2.5
+        ],
+        "a_shape": [
+          7
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          -8.5,
+          0.1355860188139184,
+          -6.854248459748141,
+          0.46866244093422205,
+          0.0,
+          6.490780393555752,
+          11.339357119072398,
+          -9.950251253550052
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-rfft-real-vector-06",
+      "api": "rfft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:11",
+      "draw": 6,
+      "group": "rfft",
+      "op": "rfft",
+      "args": {
+        "a": [
+          -1.75,
+          -4.5,
+          5.0,
+          0.5,
+          3.5,
+          -3.0,
+          0.5,
+          3.5
+        ],
+        "a_shape": [
+          8
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          3.75,
+          -4.189339828220179,
+          -3.75,
+          -6.310660171779821,
+          10.75,
+          0.0,
+          -1.3180194846605358,
+          11.5,
+          7.681980515339465,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-rfft-real-vector-07",
+      "api": "rfft",
+      "family": "linear-algebra",
+      "scenario": "real-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:11",
+      "draw": 7,
+      "group": "rfft",
+      "op": "rfft",
+      "args": {
+        "a": [
+          -3.0,
+          -4.0,
+          6.0,
+          4.0,
+          1.0,
+          -4.75,
+          5.75,
+          3.75,
+          8.0,
+          7.5,
+          -7.0,
+          2.25,
+          2.0,
+          5.5,
+          1.75,
+          -1.75
+        ],
+        "a_shape": [
+          16
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          9
+        ],
+        "dtype": "float64",
+        "values": [
+          27.0,
+          -15.749789833631866,
+          0.9393398282201786,
+          -34.956133771020895,
+          1.5,
+          0.22821170966303583,
+          3.0606601717798214,
+          6.477711894989724,
+          2.0,
+          0.0,
+          -0.8717386596348327,
+          3.5502525316941673,
+          -10.730347260206852,
+          4.0,
+          15.311283300135766,
+          -13.449747468305834,
+          21.169891900707785,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-irfft-complex-vector-00",
+      "api": "irfft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:12",
+      "draw": 0,
+      "group": "irfft",
+      "op": "irfft",
+      "args": {
+        "a": [
+          -5.25
+        ],
+        "a_shape": [
+          1
+        ],
+        "imag": [
+          -4.0
+        ],
+        "n": 1
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          -5.25
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-irfft-complex-vector-01",
+      "api": "irfft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:12",
+      "draw": 1,
+      "group": "irfft",
+      "op": "irfft",
+      "args": {
+        "a": [
+          6.25,
+          5.25
+        ],
+        "a_shape": [
+          2
+        ],
+        "imag": [
+          3.25,
+          -2.75
+        ],
+        "n": 2
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          5.75,
+          0.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-irfft-complex-vector-02",
+      "api": "irfft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:12",
+      "draw": 2,
+      "group": "irfft",
+      "op": "irfft",
+      "args": {
+        "a": [
+          3.75,
+          6.25
+        ],
+        "a_shape": [
+          2
+        ],
+        "imag": [
+          5.75,
+          7.25
+        ],
+        "n": 3
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.416666666666666,
+          -5.019122784958119,
+          3.352456118291453
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-irfft-complex-vector-03",
+      "api": "irfft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:12",
+      "draw": 3,
+      "group": "irfft",
+      "op": "irfft",
+      "args": {
+        "a": [
+          4.75,
+          3.75,
+          4.5
+        ],
+        "a_shape": [
+          3
+        ],
+        "imag": [
+          8.25,
+          -6.5,
+          0.5
+        ],
+        "n": 4
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          4.1875,
+          3.3125,
+          0.4375,
+          -3.1875
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-irfft-complex-vector-04",
+      "api": "irfft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:12",
+      "draw": 4,
+      "group": "irfft",
+      "op": "irfft",
+      "args": {
+        "a": [
+          -5.5,
+          -1.5,
+          -7.5
+        ],
+        "a_shape": [
+          3
+        ],
+        "imag": [
+          4.0,
+          -6.75,
+          -1.5
+        ],
+        "n": 5
+      },
+      "expected": {
+        "shape": [
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          -4.7,
+          4.0621645318722726,
+          -0.5252545150872884,
+          -2.5580270579124598,
+          -1.7788829588725243
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-irfft-complex-vector-05",
+      "api": "irfft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:12",
+      "draw": 5,
+      "group": "irfft",
+      "op": "irfft",
+      "args": {
+        "a": [
+          -3.5,
+          -0.75,
+          -8.0,
+          7.75
+        ],
+        "a_shape": [
+          4
+        ],
+        "imag": [
+          -5.0,
+          -5.0,
+          -5.0,
+          -1.75
+        ],
+        "n": 7
+      },
+      "expected": {
+        "shape": [
+          7
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.7857142857142857,
+          0.6066099744907744,
+          3.369629536884014,
+          -2.2343839635824736,
+          -2.215175466191521,
+          2.6056205248827133,
+          -4.846586320769221
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-irfft-complex-vector-06",
+      "api": "irfft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:12",
+      "draw": 6,
+      "group": "irfft",
+      "op": "irfft",
+      "args": {
+        "a": [
+          -4.0,
+          -5.0,
+          -0.75,
+          -4.75,
+          -3.5
+        ],
+        "a_shape": [
+          5
+        ],
+        "imag": [
+          2.0,
+          1.0,
+          1.0,
+          2.25,
+          3.25
+        ],
+        "n": 8
+      },
+      "expected": {
+        "shape": [
+          8
+        ],
+        "dtype": "float64",
+        "values": [
+          -3.5625,
+          -0.9312184335382292,
+          -0.4375,
+          -0.3428300858899107,
+          1.3125,
+          0.3062184335382292,
+          -1.0625,
+          0.7178300858899107
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-irfft-complex-vector-07",
+      "api": "irfft",
+      "family": "linear-algebra",
+      "scenario": "complex-vector",
+      "seed_id": "alpha-random-v1:linear-algebra:12",
+      "draw": 7,
+      "group": "irfft",
+      "op": "irfft",
+      "args": {
+        "a": [
+          -4.75,
+          -3.0,
+          6.75,
+          -2.75,
+          -5.75,
+          4.75,
+          5.25,
+          0.5,
+          -2.75
+        ],
+        "a_shape": [
+          9
+        ],
+        "imag": [
+          7.25,
+          7.75,
+          7.5,
+          -8.0,
+          -0.75,
+          6.75,
+          1.75,
+          7.25,
+          1.25
+        ],
+        "n": 16
+      },
+      "expected": {
+        "shape": [
+          16
+        ],
+        "dtype": "float64",
+        "values": [
+          0.25,
+          -2.0523979663200826,
+          0.39303638957110487,
+          -2.262280086915527,
+          -4.59375,
+          -1.8370217755608444,
+          2.626031518405971,
+          0.9212124918057281,
+          0.375,
+          0.6198785777711465,
+          -1.3305363895711049,
+          -0.07556938752331988,
+          -0.78125,
+          3.1445411641097807,
+          -0.688531518405971,
+          0.5416369826331184
         ]
       },
       "comparison": {

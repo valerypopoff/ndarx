@@ -52,7 +52,7 @@ describe('runtime support contract', () => {
       'test-native-linux-runtime',
       'settings',
     );
-    expect(rows).toHaveLength(8);
+    expect(rows).toHaveLength(12);
 
     const removedTuple = [
       '          - target: x86_64-unknown-linux-gnu',
@@ -124,6 +124,8 @@ describe('runtime support contract', () => {
         ['- name: Validate Node 22', '- name: Validate Node 22\n        if: false'],
         ['!cancelled() && steps.ready', 'success() && steps.ready'],
         ['steps.node24.outcome', 'steps.ready.outcome'],
+        ['steps.node26.outcome', 'steps.ready.outcome'],
+        [`${command} 26`, `${command} 24`],
       ]) {
         const mutated = source.replaceAll(from, to);
         expect(mutated).not.toBe(source);
@@ -138,6 +140,7 @@ describe('runtime support contract', () => {
     for (const before of [
       "github.event_name == 'workflow_dispatch' && ",
       "inputs.release_revision != '' && steps.debug22.outcome == 'success' && ",
+      " && steps.debug26.outcome == 'success'",
       " && steps.debug24.outcome == 'success'",
       " && steps.arm64_build.outcome == 'success'",
       'REVIEWED_SHA: ${{ inputs.release_revision }}',
@@ -231,7 +234,7 @@ describe('runtime support contract', () => {
 
   // Use native Unix Bash for the macOS driver, as for the Linux shell checks below.
   it.runIf(process.platform !== 'win32').each(['debug', 'release'])(
-    'isolates both macOS %s legs and propagates suite failures', profile => {
+    'isolates all macOS %s legs and propagates suite failures', profile => {
     const script = readFileSync('.github/scripts/test-macos-arm64.sh', 'utf8');
     // Run the real shell control flow. Stand in for the runner, Git checkout and toolchain.
     const harness = `
@@ -279,7 +282,7 @@ describe('runtime support contract', () => {
           mkdirSync(join(inputs, dir), { recursive: true });
         }
         writeFileSync(join(inputs, 'bindings', 'ndarx.darwin-arm64.node'), 'test');
-        for (const major of ['22', '24']) {
+        for (const major of ['22', '26', '24']) {
           mkdirSync(join(cwd, 'runner temp', `ndarx-node-${major}`));
           const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-c', harness], {
             cwd, encoding: 'utf8', timeout: 10000,
@@ -355,14 +358,14 @@ describe('runtime support contract', () => {
     }
   });
 
-  it('accepts only the tested Node 22 and 24 major lines', () => {
-    for (const version of ['22.0.0', 'v22.99.1', '24.0.0', '24.99.1']) {
+  it('accepts only the tested Node 22, 24 and 26 major lines', () => {
+    for (const version of ['22.0.0', 'v22.99.1', '24.0.0', '24.99.1', '26.0.0', 'v26.15.1']) {
       expect(nodeVersionSatisfiesContract(version), version).toBe(true);
     }
     for (const version of [
       '21.99.0',
       '23.0.0',
-      '25.0.0',
+      '25.0.0', '27.0.0', '26.0.0-rc.1',
       '22',
       '22.0',
       '22.0.0suffix',
@@ -395,7 +398,7 @@ describe('runtime support contract', () => {
   });
 
   it('keeps the disjoint engine range synchronized across every package', () => {
-    expect(NODE_ENGINE_RANGE).toBe('>=22 <23 || >=24 <25');
+    expect(NODE_ENGINE_RANGE).toBe('>=22 <23 || >=24 <25 || >=26 <27');
     expect(readManifest(join(process.cwd(), 'package.json')).engines?.node)
       .toBe(NODE_ENGINE_RANGE);
     for (const { target } of PLATFORM_PACKAGES) {

@@ -28,6 +28,13 @@ const P2_MISC_NAMESPACE_EXPORTS = [
 ] as const;
 
 describe('experimental package entrypoint', () => {
+  it('keeps the floating workflow exports as aliases of the supported functions', () => {
+    for (const name of ['withFloat32Scope', 'withFloat64Scope', 'filterFiniteFloat64', 'filterFloat64Frame', 'projectionMeanSquareFloat64',
+      'copyToFloat64Array', 'interleaveFloat64Into', 'addIntoFloat64Array'] as const) {
+      expect(experimental[name]).toBe(supported[name]);
+    }
+  });
+
   it('contains the supported surface plus the labelled long tail', () => {
     const names = new Set(Object.keys(experimental));
     for (const record of contract.runtimeExports) expect(names.has(record.name)).toBe(true);

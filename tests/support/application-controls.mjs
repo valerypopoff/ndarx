@@ -8,6 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { readInstalledRuntime, snapshotConsumerFiles, snapshotLoadedRuntime } from '../../examples/preview-consumer/prepare-local.mjs';
 import { sha256File, snapshotRegularFiles } from '../../scripts/artifact-provenance.mjs';
 
+if (process.argv[2] === '--array-apps') {
+  const { collect } = await import('./array-controls.mjs');
+  collect(...process.argv.slice(3));
+  process.exit(0);
+}
+
 const [, , installation, csvPath, outputPath, option, ...extra] = process.argv;
 const full = option === '--include-native-controls';
 assert.ok(!extra.length && (option === undefined || full), 'unexpected control arguments');

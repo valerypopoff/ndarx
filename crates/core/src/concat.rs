@@ -96,6 +96,12 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
     if let Some(out) = concatenate_contiguous(arrays, axis, &out_shape, out_dtype)? {
         return Ok(out);
     }
+    if arrays
+        .iter()
+        .all(|a| a.dtype() == out_dtype && has_contiguous_rows(a))
+    {
+        return concatenate_rows(arrays, axis, out_shape, out_dtype);
+    }
 
     // Strided inputs use one ordered lock per distinct storage allocation.
     // Repeated views of the same allocation share a guard, avoiding both
@@ -154,6 +160,79 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
     NdArray::try_from_contiguous_output(out_buffer, out_shape, out_dtype)
 }
 
+/// A cropped or row-subsampled matrix can still be copied a row at a time.
+/// The Wasm adapter uses the same predicate to avoid packing these views.
+pub fn has_contiguous_rows(a: &NdArray) -> bool {
+    if a.ndim() != 2 {
+        return false;
+    }
+    if a.size() == 0 || a.is_c_contiguous() {
+        return true;
+    }
+    let item = a.dtype().itemsize();
+    let width = a.shape()[1];
+    (width == 1 || a.strides_bytes()[1] == item as isize)
+        && usize::try_from(a.strides_bytes()[0]).is_ok_and(|step| step >= a.nbytes() / a.shape()[0])
+}
+
+// Dense inputs have a separate bulk path. Here gaps between rows must
+// never be copied, even at the end of a shared or offset allocation.
+fn concatenate_rows(
+    arrays: &[&NdArray],
+    axis: usize,
+    shape: Vec<usize>,
+    dtype: DType,
+) -> NdarxResult<NdArray> {
+    let bytes = checked_nbytes(&shape, dtype.itemsize(), "concatenate rows")?;
+    if bytes == 0 {
+        return NdArray::try_from_contiguous_output(Vec::new(), shape, dtype);
+    }
+    let mut out = crate::pool::try_take_buffer(bytes)
+        .map_err(|error| allocation_error("concatenate rows", bytes, error))?;
+    let sources = LockedSources::new(arrays);
+    let mut inputs = crate::shape::try_vec_with_capacity(arrays.len(), "concatenate row spans")?;
+    for a in arrays {
+        if a.size() == 0 {
+            continue;
+        }
+        let width = a.nbytes() / a.shape()[0];
+        let step = if a.is_c_contiguous() {
+            width
+        } else {
+            a.strides_bytes()[0] as usize
+        };
+        let invalid = || NdarxError::ValueError("concatenate: invalid source row span".into());
+        let end = (a.shape()[0] - 1)
+            .checked_mul(step)
+            .and_then(|x| x.checked_add(width))
+            .and_then(|x| x.checked_add(a.offset()))
+            .ok_or_else(invalid)?;
+        let span = sources.get(a)?.get(a.offset()..end).ok_or_else(invalid)?;
+        let rows = span.chunks(step).map(move |row| &row[..width]);
+        if axis == 0 {
+            if step == width {
+                out.extend_from_slice(span);
+            } else {
+                for row in rows {
+                    out.extend_from_slice(row);
+                }
+            }
+        } else {
+            inputs.push(rows);
+        }
+    }
+    if axis == 1 {
+        for _ in 0..shape[0] {
+            for source in &mut inputs {
+                out.extend_from_slice(source.next().ok_or_else(|| {
+                    NdarxError::InternalError("concatenate: missing source row".into())
+                })?);
+            }
+        }
+    }
+    NdArray::try_from_contiguous_output(out, shape, dtype)
+}
+
 /// Unified contiguous fast path: handles both same-dtype (memcpy) and
 /// promoted-dtype (per-element cast) cases in a single pass.
 fn concatenate_contiguous(
@@ -191,64 +270,34 @@ fn concatenate_contiguous(
     if all_same_dtype {
         // Same-dtype path: append directly into reserved output capacity. This
         // avoids zero-filling the full result before immediately overwriting it.
-        if axis == 0 {
+        let outer = checked_shape_size(&out_shape[..axis], "concatenate outer span")?;
+        // Each dense source consists of exactly "outer" whole rows. Resolve
+        // its lock and checked byte span once, even for a very tall matrix.
+        let span = |arr: &NdArray| {
+            let end = arr.offset().checked_add(arr.nbytes()).ok_or_else(|| {
+                NdarxError::ValueError("concatenate: source byte span overflow".to_string())
+            })?;
+            sources.get(arr)?.get(arr.offset()..end).ok_or_else(|| {
+                NdarxError::ValueError("concatenate: source byte span is out of bounds".to_string())
+            })
+        };
+        if outer == 1 {
             for arr in arrays {
-                let src_start = arr.offset();
-                let src_end = src_start.checked_add(arr.nbytes()).ok_or_else(|| {
-                    NdarxError::ValueError("concatenate: source byte span overflow".to_string())
-                })?;
-                let source = sources.get(arr)?;
-                let src = source.get(src_start..src_end).ok_or_else(|| {
-                    NdarxError::ValueError(
-                        "concatenate: source byte span is out of bounds".to_string(),
-                    )
-                })?;
-                out_buffer.extend_from_slice(src);
+                out_buffer.extend_from_slice(span(arr)?);
             }
         } else {
-            let ndim = out_shape.len();
-            let inner: usize = if axis + 1 >= ndim {
-                1
-            } else {
-                checked_shape_size(&out_shape[axis + 1..], "concatenate inner span")?
-            };
-            let outer: usize = if axis == 0 {
-                1
-            } else {
-                checked_shape_size(&out_shape[..axis], "concatenate outer span")?
-            };
-
-            for o in 0..outer {
-                for arr in arrays {
-                    let axis_len = arr.shape()[axis];
-                    let chunk_elems = axis_len.checked_mul(inner).ok_or_else(|| {
-                        NdarxError::ValueError(
-                            "concatenate: chunk element count overflow".to_string(),
-                        )
-                    })?;
-                    let chunk_bytes = chunk_elems.checked_mul(out_itemsize).ok_or_else(|| {
-                        NdarxError::ValueError("concatenate: chunk byte count overflow".to_string())
-                    })?;
-                    let outer_offset = o.checked_mul(chunk_bytes).ok_or_else(|| {
-                        NdarxError::ValueError(
-                            "concatenate: source byte offset overflow".to_string(),
-                        )
-                    })?;
-                    let src_start = arr.offset().checked_add(outer_offset).ok_or_else(|| {
-                        NdarxError::ValueError(
-                            "concatenate: source byte offset overflow".to_string(),
-                        )
-                    })?;
-                    let src_end = src_start.checked_add(chunk_bytes).ok_or_else(|| {
-                        NdarxError::ValueError("concatenate: source byte span overflow".to_string())
-                    })?;
-                    let source = sources.get(arr)?;
-                    let src = source.get(src_start..src_end).ok_or_else(|| {
-                        NdarxError::ValueError(
-                            "concatenate: source byte span is out of bounds".to_string(),
-                        )
-                    })?;
-                    out_buffer.extend_from_slice(src);
+            let mut rows = crate::shape::try_vec_with_capacity(arrays.len(), "concatenate rows")?;
+            for arr in arrays {
+                let bytes = span(arr)?;
+                if !bytes.is_empty() {
+                    rows.push(bytes.chunks_exact(bytes.len() / outer));
+                }
+            }
+            for _ in 0..outer {
+                for source in &mut rows {
+                    out_buffer.extend_from_slice(source.next().ok_or_else(|| {
+                        NdarxError::InternalError("concatenate: missing source row".to_string())
+                    })?);
                 }
             }
         }
@@ -560,6 +609,53 @@ mod tests {
         assert_eq!(result.shape(), &[5]);
         assert!((result.item(&[3]).unwrap() - 4.0).abs() < 1e-10);
         assert!((result.item(&[4]).unwrap() - 5.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn dense_middle_axis_interleaves_repeated_and_empty_sources() -> NdarxResult<()> {
+        let a = NdArray::from_f64_vec(&[1., 2., 3., 4.], &[2, 1, 2], DType::Float32)?;
+        let b = NdArray::from_f64_vec(
+            &[5., 6., 7., 8., 9., 10., 11., 12.],
+            &[2, 2, 2],
+            DType::Float32,
+        )?;
+        let empty = NdArray::from_f64_vec(&[], &[2, 0, 2], DType::Float32)?;
+        let result = concatenate(&[&a, &empty, &b, &a], 1)?;
+        assert_eq!(result.shape(), &[2, 4, 2]);
+        assert_eq!(
+            result.to_f64_vec()?,
+            vec![1., 2., 5., 6., 7., 8., 1., 2., 3., 4., 9., 10., 11., 12., 3., 4.]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cropped_rows_preserve_offsets_gaps_and_aliases() -> NdarxResult<()> {
+        for dtype in [DType::Float32, DType::Float64, DType::Int32] {
+            let data: Vec<f64> = (0..30).map(f64::from).collect();
+            let a = NdArray::from_f64_vec(&data, &[6, 5], dtype)?;
+            let odd = a.slice_axis(0, Some(1), None, 2)?;
+            let right = odd.slice_axis(1, Some(3), None, 1)?;
+            let left = odd.slice_axis(1, None, Some(2), 1)?;
+            let empty = NdArray::try_zeros(&[3, 0], dtype)?;
+            assert!(has_contiguous_rows(&right));
+            assert!(!has_contiguous_rows(&right.transpose()));
+            let wide = concatenate(&[&right, &empty, &left, &right], 1)?;
+            assert_eq!(
+                wide.to_f64_vec()?,
+                vec![
+                    8., 9., 5., 6., 8., 9., 18., 19., 15., 16., 18., 19., 28., 29., 25., 26., 28.,
+                    29.
+                ]
+            );
+            let dense = NdArray::from_f64_vec(&[70., 71.], &[1, 2], dtype)?;
+            let tall = concatenate(&[&left, &dense, &right], 0)?;
+            assert_eq!(
+                tall.to_f64_vec()?,
+                vec![5., 6., 15., 16., 25., 26., 70., 71., 8., 9., 18., 19., 28., 29.]
+            );
+        }
+        Ok(())
     }
 
     #[test]

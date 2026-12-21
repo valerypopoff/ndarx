@@ -160,8 +160,8 @@ clear a long-run Wasm hold.
 **Implemented and checked locally on 2026-12-12.** See the
 [measured application results](../developer-preview.md#float32-application-workloads-2026-12-12)
 and [reproduction commands](../testing.md#application-precision-controls).
-Float64 remains the default. Float32 translates each column by its first
-observed value, computes statistics along axis 1 of `x.T.copy()`, and
+Float64 remains the default. The [current preprocessing step](../development.md#preprocessing-at-extreme-scales)
+rescales and centers each column. Float32 computes statistics along axis 1 of `x.T.copy()` and
 broadcasts on `x`. Summary statistics use `projected.T.copy()`. Both
 examples enforce the [local worker limits](../runtime-support.md#node-targeted-wasm).
 The cases below are regression requirements for changes and P4.1.

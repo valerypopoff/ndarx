@@ -78,7 +78,7 @@ for (const record of runtimeRecords) {
   }
   if (['exists', 'stub', 'unsupported'].includes(compatibilityRecord.status)) {
     fail([
-      `runtime export ${record.name} references non-alpha status ${compatibilityRecord.status}`,
+      `runtime export ${record.name} references unsupported status ${compatibilityRecord.status}`,
     ]);
   }
 }
@@ -95,8 +95,8 @@ for (const [index, record] of supportedArrayMembers.entries()) {
   if (typeof record.scope !== 'string' || record.scope.length === 0) {
     fail([`supported array member ${record.name} must declare a non-empty scope`]);
   }
-  if (record.stability !== 'alpha') {
-    fail([`supported array member ${record.name} must declare alpha stability`]);
+  if (record.stability !== 'beta') {
+    fail([`supported array member ${record.name} must declare beta stability`]);
   }
   if (record.category === 'operation' && typeof record.compatibilityRecord !== 'string') {
     fail([`supported array operation ${record.name} must reference a compatibility record`]);
@@ -110,7 +110,7 @@ for (const [index, record] of supportedArrayMembers.entries()) {
     }
     if (['exists', 'stub', 'unsupported'].includes(compatibilityRecord.status)) {
       fail([
-        `supported array member ${record.name} references non-alpha status ${compatibilityRecord.status}`,
+        `supported array member ${record.name} references unsupported status ${compatibilityRecord.status}`,
       ]);
     }
   } else if (record.compatibilityRecord !== null) {
@@ -131,8 +131,8 @@ for (const [index, record] of runtimeRecords.entries()) {
       && (typeof linkedScope !== 'string' || linkedScope.length === 0)) {
     fail([`runtime export ${record.name} must declare a non-empty scope`]);
   }
-  if (record.stability !== 'alpha') {
-    fail([`runtime export ${record.name} must declare alpha stability`]);
+  if (record.stability !== 'beta') {
+    fail([`runtime export ${record.name} must declare beta stability`]);
   }
   if (['operation', 'conversion'].includes(record.category)
       && typeof record.compatibilityRecord !== 'string') {

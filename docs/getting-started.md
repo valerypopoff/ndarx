@@ -1,10 +1,45 @@
-# Getting started from a source checkout
+# Getting started
 
-ndarx is currently a pre-alpha, source-checkout project. It is not published as a supported npm package and is not ready for production use. This guide exercises the narrow Tier-1 direction described in [`PRODUCT.md`](../PRODUCT.md): dense numerical arrays for Node.js using the primary native addon, with a Node-targeted Wasm fallback.
+## Install the beta
+
+**0.1.0-beta.1 is under test and has not been published.** The npm commands
+in this section describe the intended public install. Use the
+[checkout](#prerequisites) or [local archives](#run-outside-the-checkout) today.
+
+After publication, start in a new Node.js project with `npm init -y`.
+Run `npm install --save-exact ndarx@0.1.0-beta.1` and commit both
+`package.json` and `package-lock.json`. Use `npm ci` to restore them.
+No Rust, Python or external declaration package is needed by consumers.
+
+```js
+const { fromFloat64Array, nanmean, showRuntime } = require('ndarx');
+const a = fromFloat64Array(Float64Array.of(18, NaN, 22), [3]);
+console.log(nanmean(a)); // 20
+console.log(showRuntime().backend.tier); // native or wasm
+```
+
+For ESM and strict TypeScript use the [first example](../README.md#install-and-run).
+Run `node -p "require('ndarx').showRuntime()"` to inspect the installed version,
+target, build identity and fallback reason. If native was expected, check
+[the supported host and libc](runtime-support.md), clear `NDARX_FORCE_WASM`
+and run `npm ci --include=optional` on the deployment host. Avoid copying
+`node_modules` across machines. A fresh `npm ci --omit=optional` deliberately
+uses the root Wasm runtime. Reject fallback for sustained large workloads.
+
+On an integrity error stop, preserve the log and restore a trusted lockfile.
+Use [recovery instructions](beta.md#rollback-and-recovery) before retrying.
+An unavailable version before launch is expected. Never substitute an
+unreviewed package or silently switch to a moving tag.
+
+## Work from source
+
+From the repository root, try `npm run recipes -- --find argsort` or
+`npm run recipes -- --list` with Node and npm alone. Open the linked
+[examples](api-reference.md#find-a-working-example) or build below to run them.
 
 ## Prerequisites
 
-- Node.js <!-- ndarx-claim: node-target-majors -->22.x or 24.x<!-- /ndarx-claim --> and npm.
+- Node.js <!-- ndarx-claim: node-target-majors -->22.x or 24.x or 26.x<!-- /ndarx-claim --> and npm.
 - rustup. The committed `rust-toolchain.toml` selects Rust <!-- ndarx-claim: rust-toolchain-version -->`1.95.0`<!-- /ndarx-claim -->, including the required formatter and linter components.
 - A native build toolchain for your platform. napi-rs documents the platform prerequisites when a compiler or linker is missing.
 - `wasm-pack` only if you want to build and exercise the Node.js Wasm fallback.
@@ -15,6 +50,477 @@ running the canonical NumPy comparison report. Fixture work uses
 `requirements-fixtures.txt`; comparison work uses the separate pinned
 `benchmarks/requirements-comparison.txt` (NumPy plus threadpoolctl). See
 [`benchmarking.md`](benchmarking.md) before interpreting comparison output.
+
+## Build the native development runtime
+
+From a checkout containing the examples, build the native addon and
+TypeScript facade together. Use `npm run build` for release-speed measurements.
+
+```sh
+npm ci
+npm run build:debug
+node examples/array-apps/run.mjs signal 1
+```
+
+The generated signal has a 60 Hz peak. Expect `"tier": "native"` and
+`"hz": 60` in the report. You can also run `node -p "require('ndarx').tier"`.
+
+## Run outside the checkout
+
+From the built repository, choose a new directory whose parent already
+exists. Replace `rank` with any [recipe name](api-reference.md#find-a-working-example).
+
+```sh
+npm run create:app -- ../my-app rank
+cd ../my-app
+npm start
+```
+
+Expect `ndarx backend: native` during creation and a ranked array beginning
+with `9, 103`. The project is private and uses strict TypeScript and Node ESM.
+Edit `main.ts` and run `npm start` to recompile and run it. The recipe
+asserts the sample answer, so update the assertions when changing the data.
+
+The starter packs the built checkout and the current platform addon as
+separate local archives. It installs them without publishing or linking
+to the checkout. npm may fetch dependencies such as TypeScript. An ordinary
+`npm install ndarx` cannot install this development revision.
+
+To move the app locally, copy `vendor/`, `main.ts`, `tsconfig.json`,
+`package.json` and `package-lock.json`. The archives are ignored by Git.
+Run `npm ci --ignore-scripts --omit=optional` and `npm start` in the copy.
+If an older starter fails with `Missing: ndarx-...@ from lock file`,
+generate a new project from the updated checkout and copy your edited
+source into it. Keep the new lockfile and its matching archives together.
+Native archives require the same OS, architecture and Linux libc where
+applicable. Recreate the app on another target or use Wasm.
+
+For a Wasm-only app, install `wasm-pack` and run these commands in the
+checkout after `npm ci`. This route skips the native addon build.
+
+```sh
+npm run package:loader
+npm run build:wasm
+npm run build:ts
+npm run create:app -- ../my-wasm-app clean --wasm
+```
+
+Expect `ndarx backend: wasm` and two batches of cleaned readings.
+If a build is missing, run the build commands in the **source checkout**.
+For a failed installation, keep any edits and choose a fresh destination
+when retrying. The starter refuses to overwrite existing directories.
+
+## Choose an execution path
+
+After building, pick a recipe from the
+[task index](../README.md#choose-a-typescript-recipe). For example,
+`npm run recipes -- repair` checks a two-channel sensor stream. Expect
+two saturated frames and RMS values near 2.5 and 11.31 g.
+
+Choose based on where the data lives and what you need to keep.
+
+| Starting point | Use | Ownership |
+| --- | --- | --- |
+| Flat interleaved samples already in JavaScript | Pass a typed array and the number of channels to [`rmsColumns`](#reduce-interleaved-sensor-samples) or [`nanToNumWithCounts`](../examples/recipes/repair.ts). | No matrix import. Shared input may require a snapshot. |
+| A table you query repeatedly | Import once with `fromFloat32Array` or `fromFloat64Array`. [Borrow it](../examples/recipes/clean.ts) inside each job. | The import isolates the table from later input changes. Borrowing leaves it usable after the scope closes. |
+| Several operations in one synchronous job | Use [`withFloat32Scope`](../examples/recipes/align.ts) or [`withFloat64Scope`](../examples/recipes/fit.ts) to manage temporaries. | Return `s.read(x)` for owned JS values or `s.keep(x)` for an independent ndarx array. Private handles expire on return. |
+| A result consumed before the next job | Supply a separate output buffer where supported, as in [frame filtering](../examples/recipes/filter.ts). | The next write changes earlier views. Omit the destination if callers need independent results. |
+
+For row-major input, four readings from two channels form two rows,
+for example `[a0, b0, a1, b1]` with width 2 or shape `[2, 2]`.
+Use Float32 when its precision is sufficient. The least-squares and
+frame-filter recipes require Float64. Once values have been rounded to
+Float32, widening cannot recover lost precision.
+
+## Prepare a table
+
+This Node.js example keeps the target aligned with the selected rows.
+The features remain in single precision throughout.
+
+```js
+const np = require('ndarx');
+const raw = Float32Array.of(1, 2, 3, 4, 5, 3);
+const x = np.fromFloat32Array(raw, [3, 2]);
+const y = np.array([10, 20, 30]);
+const keep = np.greater(x.getItem(':,1'), 2);
+const features = np.clip(x.booleanMask(keep), 0, 4);
+console.log(features.tolist());           // [[3, 4], [4, 3]]
+console.log(y.booleanMask(keep).tolist()); // [20, 30]
+```
+
+For [large repeated batches](benchmarking.md#float64-preparation), let the
+event loop run between jobs with `await setImmediate()` from
+`node:timers/promises` in the outer async loop. Keep `np.clip` for a
+result you will use in ndarx. If the last step is a JavaScript export,
+you can instead bound the owned copy without a second result array.
+
+```js
+const out = np.toTypedArray(x.booleanMask(keep));
+for (let i = 0; i < out.length; i++) {
+  if (out[i] < 0) out[i] = 0;
+  else if (out[i] > 4) out[i] = 4;
+}
+```
+
+## Compress a sensor frame
+
+Use `log1p` for small readings that could disappear when added to one.
+Use `expm1` to reverse the transform within floating-point precision.
+
+```js
+import { fromFloat32Array, log1p, expm1, toTypedArray } from 'ndarx'
+
+const frame = fromFloat32Array(Float32Array.of(0, 1e-12, 1, 500), [2, 2])
+const compressed = log1p(frame)
+const restored = toTypedArray(expm1(compressed)) // independent Float32Array
+```
+
+These functions also accept Float64. Each operation rounds its result
+to the input dtype. Trigonometric functions use radians. `round` takes
+one array and breaks ties toward the even integer, so 2.5 becomes 2
+and -0.5 becomes -0. This also changes the old experimental behavior.
+
+## Combine Float32 batches
+
+Join consecutive frames along the first axis. Keep values in single
+precision through clipping and export.
+
+```js
+const np = require('ndarx');
+const frames = [Float32Array.of(1, 2, -1, 4), Float32Array.of(5, 6, 7, 8)];
+const batches = frames.map(data => np.fromFloat32Array(data, [2, 2]));
+const table = np.concatenate(batches);
+const readings = np.toTypedArray(np.clip(table, 0, 7));
+// Float32Array [1, 2, 0, 4, 5, 6, 7, 7]
+```
+
+Use `np.stack(batches)` to retain the batch dimension, or
+`np.hstack(batches)` for additional channels from aligned rows.
+All four joins, including `vstack`, require matching floating dtypes.
+Widen explicitly with `.astype('float64')` if needed for a solver.
+
+## Pick the strongest sensor in each frame
+
+Reorder the channels, cap their readings and gather one winner per row.
+Positions refer to the reordered columns. Ties favor the first column.
+Filter missing rows first if a NaN should disqualify a frame.
+
+```js
+const np = require('ndarx');
+const frames = np.fromFloat32Array(Float32Array.of(8, 0, 9, 1, 6, 2), [2, 3]);
+const scores = np.clip(np.take(frames, [2, 0, 1], 1), 0, 7);
+const best = np.argmax(scores, { axis: 1, keepdims: true });
+console.log(np.toTypedArray(best)); // Int32Array [0, 2]
+console.log(np.toTypedArray(np.takeAlongAxis(scores, best, 1))); // Float32Array [7, 6]
+```
+
+## Repair missing and saturated samples
+
+When a sensor uses NaN for missing values and signed infinity for saturation,
+preserve its sample positions and count each fault before replacing it.
+
+```js
+import * as np from 'ndarx'
+
+const x = np.fromFloat32Array(Float32Array.of(NaN, 1, Infinity, -Infinity), [2, 2])
+const high = np.countNonzero(np.isposinf(x)) // 1
+const low = np.countNonzero(np.isneginf(x)) // 1
+const affected = np.countNonzero(np.any(np.isinf(x), { axis: 1 })) // 1 frame
+const repaired = np.nanToNum(x, { nan: 0, posinf: 16, neginf: -16 })
+const samples = np.toTypedArray(repaired) // Float32Array [0, 1, 16, -16]
+```
+
+`nanToNum(x)` uses zero and the signed finite limits of the input dtype.
+Choose physical limits explicitly before summing or squaring large values.
+Finite samples, including negative zero, are unchanged. The result owns its
+storage. For interleaved typed arrays, the [telemetry example](../examples/array-apps/repair-telemetry.mjs)
+counts faults and repairs readings in one pass without building masks.
+
+```js
+const raw = Float32Array.of(NaN, 1, Infinity, -Infinity)
+const out = new Float32Array(raw.length)
+const report = np.nanToNumWithCounts(raw, 2, { posinf: 16, neginf: -16 }, out)
+// report.values === out. nanCount, posinfCount, neginfCount and infiniteRows are all 1.
+```
+
+Omit `out` for a fresh array. Reuse it only after consumers finish with
+the previous result. Supply a separate, non-shared buffer with matching
+precision and element count. Each row must contain exactly `width`
+samples. Rows with NaN alone do not count as infinite.
+
+## Clean sensor readings
+
+Start with what should happen to a missing value. Search all three
+examples with `npm run recipes -- --find missing values`.
+
+| Desired result | Start here |
+| --- | --- |
+| Keep every sample position and count replacements | [repair](../examples/recipes/repair.ts) writes a raw stream into a reusable destination. |
+| Drop incomplete observations and keep labels aligned | [align](../examples/recipes/align.ts) uses one Float32 row mask for both arrays. |
+| Prefer a backup column and drop rows that still lack a reading or target | [clean](../examples/recipes/clean.ts) reads a Float64 table directly. Only the returned prefixes contain valid rows. |
+
+Use one mask for both arrays when an invalid feature disqualifies a row.
+This works with Float32 or Float64 tables.
+
+```js
+const np = require('ndarx');
+const x = np.array([[1, 2], [3, NaN], [4, 5]]);
+const y = np.array([10, 20, 30]);
+const valid = np.isfinite(x);
+const keep = np.all(valid, { axis: 1 });
+console.log(x.booleanMask(keep).tolist()); // [[1, 2], [4, 5]]
+console.log(y.booleanMask(keep).tolist()); // [10, 30]
+console.log(np.toTypedArray(np.countNonzero(valid, { axis: 0 }))); // Int32Array [3, 2]
+```
+
+For a raw Float64 packet where each reading stands alone, keep finite
+values in order. The result owns its storage and can be transferred.
+
+```js
+const { filterFiniteFloat64 } = require('ndarx');
+const readings = filterFiniteFloat64(Float64Array.of(20, NaN, -0, Infinity, 23));
+// Float64Array [20, -0, 23]
+```
+
+When features and labels must stay aligned, select whole rows together.
+
+Use a backup when a primary reading is missing. Drop rows with no
+usable reading or a missing target. Keep the order and reuse one mask.
+
+```js
+const np = require('ndarx');
+const primary = np.array([20, NaN, Infinity, 24]);
+const backup = np.array([19, 22, NaN, 23]);
+const demand = np.array([100, 110, 120, NaN]);
+const valid = np.isfinite(primary);
+const available = np.logicalOr(valid, np.isfinite(backup));
+const keep = np.logicalAnd(available, np.isfinite(demand));
+const temperature = np.where(valid, primary, backup);
+console.log(temperature.booleanMask(keep).tolist()); // [20, 22]
+console.log(demand.booleanMask(keep).tolist());      // [100, 110]
+console.log(np.any(keep), np.all(keep)); // true false
+console.log(np.countNonzero(keep));      // 2 usable rows
+```
+
+To keep valid readings from other columns in a partially missing row,
+use [NaN-aware statistics](development.md#statistics-with-missing-readings).
+
+```js
+const readings = np.array([[1, 8], [NaN, 8], [5, NaN]]);
+np.countNonzero(np.isnan(readings));              // 2
+np.nanstd(readings, { axis: 0 }).tolist();         // [2, 0]
+np.nanvar(readings, { axis: 0, ddof: 1 }).tolist(); // [8, 0]
+```
+
+For [stable lengths and signal levels](development.md#vector-norms-and-root-mean-square),
+use `np.norm(Float64Array.of(3, 4))` for a Euclidean length of 5 or
+`np.rms(samples, { axis: 0 })` for one level per column of an ndarx matrix.
+Both handle finite magnitudes whose squares overflow or underflow.
+
+Use [mask reductions](development.md#boolean-mask-reductions) for scalar
+checks without copying the selected values.
+The [scoped version](../examples/array-apps/clean-sensors.mjs) accepts
+`cleanSensors(np, table)` with these three columns in a Float64 matrix.
+It returns separate owned temperature and target buffers. The same
+call works on native and Wasm at every batch size. For repeated work,
+pass two separate Float64Array destinations sized for all rows as the
+third argument. Consume the returned prefixes before reusing them.
+
+`isfinite`
+also accepts Float32. For repeated Float32 frames use [`withFloat32Scope`](development.md#scoped-float32-computation)
+to release Wasm intermediates after each frame. `where` and
+`booleanMask` preserve Float32 or Float64 input precision. Use matching
+array dtypes. Numbers in comparisons and `where` round to the array
+dtype. See the [Float32 depth camera](../examples/array-apps/README.md#depth-camera). A row mask of shape [n] selects rows with
+`booleanMask`. Use [n, 1] to broadcast down a matrix in `where`.
+
+For repeated batches allocate two buffers once, each large enough for
+every row. This example uses the backup column when column 0 is missing.
+It drops rows with no reading or an invalid target in column 2.
+
+```js
+const buffers = [new Float64Array(32768), new Float64Array(32768)];
+function prepare(table) {
+  return np.withFloat64Scope(s =>
+    s.readFiniteColumns(s.borrow(table), [[0, 1], 2], buffers));
+}
+```
+
+Consume both returned views before the next call overwrites them.
+Each selector produces one output. To include a finite sensor ID, use
+`[[0, 1], 2, 3]` with a fourth input column and three separate backing
+buffers. Any selector without a finite value drops the whole row, including
+a missing ID. The [clean recipe](../examples/recipes/clean.ts) uses
+`s.slice(source, '0:3,:')` to query just the first three rows on its
+second pass. Read the returned lengths because unused tails can contain old values.
+Omit `buffers` for independent, exact-sized results you can keep across
+calls. See the [fresh-output Wasm measurements](benchmarking.md#fresh-wasm-outputs)
+for timing and memory use.
+
+## Fit once and predict batches
+
+For a single predictor in a raw Float64Array, run `npm run recipes -- fit`.
+The [recipe](../examples/recipes/fit.ts) adds a column of ones for the
+intercept, rejects dependent columns and flags a poorly conditioned fit.
+It reads the intercept and slope once so new batches need no matrix import.
+For a design with shape `[rows, columns]`, a target vector `[rows]`
+gives a coefficient vector `[columns]`. Use `[rows, 1]` to retain a
+column matrix `[columns, 1]` for later matrix multiplication.
+
+For multiple features, keep the coefficients as an ndarx matrix and
+borrow them for later batches. Here the flat inputs already include
+any intercept column. Keep the column order the same at prediction time.
+
+```js
+const np = require('ndarx');
+function trainModel(train, targets, columns) {
+  return np.withFloat64Scope(s => {
+    const x = s.from(train, [targets.length, columns]);
+    const y = s.from(targets, [targets.length, 1]);
+    const fit = s.lstsq(x, y, { diagnostics: true });
+    if (!fit.fullColumnRank) throw new Error('Dependent columns');
+    return { weights: s.keep(fit.coefficients), columns, conditionNumber: fit.conditionNumber };
+  });
+}
+function predict({ weights, columns }, test) {
+  return np.withFloat64Scope(s => {
+    const inputs = s.from(test, [test.length / columns, columns]);
+    return s.read(s.matmul(inputs, s.borrow(weights)));
+  });
+}
+```
+
+## Summarize sensor energy
+
+For four sensor channels and two outputs, the
+[scoped summary](development.md#scoped-float64-computation) automatically
+combines projection, squaring and averaging. For final values from raw
+buffers, use `np.projectionMeanSquareFloat64(data, 4, weights)`
+with eight row-major Float64 weights to avoid importing a matrix.
+
+## Reduce interleaved sensor samples
+
+Pass the number of channels per row. Each output keeps the input precision.
+
+```js
+import * as np from 'ndarx';
+const readings = Float32Array.of(3, 8, -3, NaN);
+np.rmsColumns(readings, 2);    // Float32Array [3, NaN]
+np.nanstdColumns(readings, 2); // { std: Float32Array [3, 0], missing: 1 }
+```
+
+RMS propagates missing readings per channel. Population standard deviation
+skips them and reports the total number skipped.
+
+## Rank alerts without losing row alignment
+
+Run `npm run recipes -- rank` for the [TypeScript example](../examples/recipes/rank.ts).
+For a flat JavaScript result, pass the severity column directly to
+scoped `argsort`. The scope chooses how to read it on each backend.
+
+```js
+const np = require('ndarx');
+const samples = Float64Array.of(8, 101, 9, 102, 8, 103, NaN, 104);
+const queue = np.withFloat64Scope(s => {
+  const table = s.from(samples, [4, 2]);
+  const order = s.argsort(table, { column: 0, descending: true });
+  return s.readRows(table, order);
+});
+console.log(queue); // Float64Array [9, 102, 8, 101, 8, 103, NaN, 104]
+```
+
+If the table is already an ndarx Float64 matrix, use `s.borrow(rows)`
+in place of `s.from(...)`. If you need the indices or a matrix for
+further operations, keep them as ndarx arrays.
+
+```js
+const np = require('ndarx');
+const rows = np.array([[8, 101], [9, 102], [8, 103], [NaN, 104]]);
+const order = np.argsort(rows.getItem(':,0'), { descending: true });
+const ranked = np.take(rows, order, 0);
+np.toTypedArray(order); // Int32Array [1, 0, 2, 3]
+ranked.getItem(':,1').copy().tolist(); // [102, 101, 103, 104]
+```
+
+Apply the same vector to timestamps or other aligned data. When each row
+has its own ordering, use `np.takeAlongAxis(x, np.argsort(x), -1)`.
+See [stable ranking](development.md#stable-ranking-and-aligned-selection)
+for supported dtypes, dimensions and scope lifetimes.
+
+## Compare predictions
+
+Use the expected values as the second argument. Pick `atol` in the
+units of the predictions, particularly when the reference can be zero.
+
+```js
+const actual = np.array([0.00000001, 100.0001, 3.2]);
+const expected = np.array([0, 100, 3]);
+const limits = { atol: 1e-7, rtol: 1e-5 };
+np.allclose(actual, expected, limits);             // false
+np.countNonzero(np.isclose(actual, expected, limits)); // 2
+```
+
+Use `equalNan: true` to accept paired NaNs, as in NumPy's
+[`isclose`](https://numpy.org/doc/stable/reference/generated/numpy.isclose.html) and
+[`allclose`](https://numpy.org/doc/stable/reference/generated/numpy.allclose.html) with `equal_nan=True`. See
+[comparison rules](development.md#comparing-predictions) for broadcasting,
+Float32 rounding and scopes.
+
+## Port a NumPy workflow
+
+| NumPy | ndarx |
+| --- | --- |
+| `np.diff(x, n=2, axis=0)` | `np.diff(x, { n: 2, axis: 0 })` computes second differences down rows |
+| `np.cumsum(x, axis=0)` | `np.cumsum(x, { axis: 0 })` accumulates each column. Omit the axis to flatten. See [time-series operations](development.md#time-series-operations). |
+| `np.isclose(a, b, equal_nan=True)` | `np.isclose(a, b, { equalNan: true })` returns a mask |
+| `np.allclose(a, b, rtol=0, atol=1e-6)` | `np.allclose(a, b, { rtol: 0, atol: 1e-6 })` returns a boolean |
+| `x[:, 1] > 2` | `np.greater(x.getItem(':,1'), 2)` or `np.less(2, x.getItem(':,1'))` |
+| `x[keep][:, [1, 0]]` | `x.booleanMask(keep, [1, 0])` gathers the columns in one copy |
+| `np.clip(x, 0, None)` | `np.clip(x, 0, null)` returns an independent array |
+| `x.astype('float64')` | Same for contiguous Float32 input. For a strided view use `x.copy().astype('float64')`. |
+| `np.std(x, axis=0, ddof=1)` | `np.std(x, { axis: 0, ddof: 1 })` |
+| `np.cov(x, rowvar=False)` | `np.cov(x)` with observations in rows |
+| `np.linalg.lstsq(x, y, rcond=None)[0]` | `np.lstsq(x, y)` returns the coefficients |
+| `np.linalg.lstsq(x, y, rcond=None)` | `np.lstsq(x, y, { diagnostics: true })` includes rank and singular values, omitting residuals |
+
+Use diagnostics when interpreting coefficients from related sensors.
+
+```ts
+const fit = np.lstsq(x, y, { diagnostics: true });
+const predictions = np.matmul(x, fit.coefficients);
+console.log(fit.rank, fit.fullColumnRank, fit.conditionNumber, fit.singularValues);
+```
+
+If `fullColumnRank` is false, the coefficients are not uniquely identified
+at the solver's cutoff. Even at full rank, a large condition number
+can signal unstable weights. Check predictions on independent data.
+See [diagnostic conventions](development.md#least-squares-diagnostics).
+
+See the [supported reference](api-reference.md) for dtypes and layouts.
+The [Float64 workflow guide](development.md#float64-workflows) covers
+reusable buffers, scoped calculations and when to retain an output.
+
+### Exchange NumPy files
+
+Copy the optional [NumPy file adapter](../examples/numpy-files.mjs)
+into an application with ndarx and `numpy-ts` 1.8.0. Only the example
+needs the codec. Use trusted little-endian, C-order Float32 or Float64
+files, for example `np.save("input.npy", np.ascontiguousarray(x, dtype="<f8"), allow_pickle=False)`.
+
+```js
+import { readFileSync, writeFileSync } from 'node:fs';
+import * as codec from 'numpy-ts';
+import { numpyFiles } from './numpy-files.mjs';
+
+const files = numpyFiles(codec);
+const matrix = files.read(readFileSync('input.npy'));
+writeFileSync('output.npy', files.write(matrix), { flag: 'wx' });
+```
+
+Read the result with `np.load("output.npy", allow_pickle=False)`.
+The example processes whole files in memory, with a 64 KiB header
+limit and up to 1 GiB of payload. Allow space for the file, owned array
+and serialization buffers. The experimental JSON format is separate.
 
 ## Local Windows engineering preview
 
@@ -29,7 +535,7 @@ node examples/preview-consumer/prepare-local.mjs --pack --destination target/my-
 ```
 
 Use a new destination. The helper defaults to cached offline installation,
-checks CJS/ESM, strict TypeScript and all three application suites, and records hashes
+checks CJS/ESM, strict TypeScript and all four application suites, and records hashes
 in `local-consumer.json`. Its normal native layout uses a sibling platform
 package. Root-only installation is a separate Wasm correctness consumer, not
 large-job memory acceptance. Read [CSV analysis](../examples/preview-consumer/README.md),
@@ -40,7 +546,9 @@ inputs, commands, output contracts and safety bounds. The supplied
 structure when copying it to a separate project. All examples use the
 supported root only. Before installation, compare the two archives and
 every example file against a trusted copy of `archives/local-preview.json`.
-Current packs have 18 example files. The retained 6f8c108 pack contains
+Current development packs have 57 example and test files including
+`condition-columns.mjs` and the array workflow controls.
+The retained 6f8c108 pack contains
 the original 14 and omits the financial application.
 From the archives directory run
 
@@ -79,9 +587,9 @@ not infer safety from a successful silent fallback. Upgrade by installing a new
 verified archive pair; rollback by reinstalling the saved prior pair. Removing
 both installed packages or deleting only that disposable consumer removes it.
 
-## Alpha-candidate installation paths
+## Candidate archive installation
 
-No public alpha is available yet. Use the exact retained archives and verified `release-packages/manifest.json` digest from the protected rehearsal for a candidate evaluation.
+Use the exact archived beta files and the independently recorded `release-packages/manifest.json` digest from the [rehearsal](development.md#beta-rehearsal).
 
 For a native exercise, create an empty project and install the matching platform archive plus the root archive. `--omit=optional` omits optional installations. npm may still query registry metadata. The explicitly installed matching package remains available to the loader.
 
@@ -108,27 +616,25 @@ npm init -y
 npm install --ignore-scripts --registry <temporary-registry-url> ndarx@<version>
 ```
 
-The following public path is intentionally **inactive until the M6 post-publication matrix passes**:
+After publication, prefer the pinned install over a moving tag.
 
 ```bash
-# Do not use before the first alpha is announced and verified.
-npm install ndarx@next
+npm install --save-exact ndarx@0.1.0-beta.1
 ```
 
 The checked-in `examples/preprocess.mjs`, `examples/preprocess-worker.mjs`,
 `examples/interop.mjs`, and `examples/matrix.mjs` import the package name
-directly. Copy them into the empty consumer and run all four with Node. Also
-copy the worker recipe's adjacent, non-executable
-`examples/preprocess-contract.mjs`; `preprocess-worker.mjs` imports it by a
-relative path. The retained native and Wasm package smokes do exactly that. The
-matrix example shows the alpha layout boundary explicitly by copying a
+directly. Before running all four with Node, copy them into the empty consumer
+along with `examples/preprocess-contract.mjs` and `examples/condition-columns.mjs`.
+The worker imports both by relative path. The
+matrix example shows the supported layout boundary explicitly by copying a
 transposed view before converting it with `tolist`.
 
 For a larger standalone application, see the
 [telemetry consumer](../examples/preview-consumer/README.md). It exercises CSV
 ingestion, column statistics, broadcasting and correlation in a worker, validates
 results independently, and records memory with and without forced collection.
-Its local archive exercise is separate from the hosted alpha-candidate gates.
+Its local archive exercise is separate from the retained beta rehearsal.
 The latest local native archives passed its fixed million-row workload on
 Node 22/24 at 694.7–771.4 MiB sampled RSS, with no forced GC or positive warm growth.
 A separate 100-batch native soak also passes; neither gives a universal process
@@ -138,25 +644,6 @@ tests does not establish safe ordinary memory behavior. Use the example's
 explicit `native` expected-tier argument for heavy native experiments, and keep
 jobs bounded. See the [current limits and next work](developer-preview.md#native-owner-lifetime-diagnosis);
 this is not a production-server recipe.
-
-## Build the native development runtime
-
-```bash
-git clone https://github.com/valerypopoff/ndarx.git
-cd ndarx
-npm ci
-npm run build:debug
-```
-
-`build:debug` builds the napi-rs addon and then compiles the TypeScript facade into `dist/`. Both outputs are required: importing `dist/index.js` without a loadable native or Wasm binding fails with an actionable loader error.
-
-Confirm which backend loaded:
-
-```bash
-node -e "const nx = require('./dist/index.js'); console.log(nx.tier, nx.wasmTierFlavor)"
-```
-
-A normal source build should print `native null`.
 
 ## Run a Tier-1 preprocessing workflow
 
@@ -185,21 +672,27 @@ const standardized = divide(subtract(samples, centers), scales);
 console.log(tolist(standardized));
 ```
 
-These operations are inside the intended Tier-1 families, but pre-alpha still means that only the precise cases marked `parity-tested` in [`compatibility.md`](compatibility.md) carry an evidence-backed NumPy compatibility claim. An exported name by itself is not a support guarantee.
+These operations are inside the intended Tier-1 families, but only the precise cases marked `parity-tested` in [`compatibility.md`](compatibility.md) carry an evidence-backed NumPy compatibility claim. An exported name by itself is not a support guarantee.
 
 ## Move the workflow to a Node.js worker
 
 Native ndarx calls are synchronous JavaScript calls. If preprocessing should not
 block the calling Node.js thread, copy `preprocess-worker.mjs` and its adjacent
-`preprocess-contract.mjs` helper into the same directory, then run the worker recipe:
+`preprocess-contract.mjs` and `condition-columns.mjs` helpers into the same directory.
+Run the worker recipe with Node.
 
 ```bash
 node examples/preprocess-worker.mjs
 ```
 
 It builds a bounded 4,096 x 8 JavaScript-owned `Float64Array` with varied,
-non-collinear columns, clones it into an owned worker, copies it into ndarx,
-standardizes columns, applies a matrix projection, and returns small copied results. The recipe rejects missing,
+non-collinear columns. The worker conditions Node's private clone in place,
+imports it into ndarx, standardizes columns and applies a matrix projection.
+The synchronous function and worker inputs backed by shared memory need a
+private copy. Coordinate concurrent writers before submitting shared data.
+It slices the first row with `projected.getItem('0,:')` before calling
+`toTypedArray`. The two returned Float64 projection values require a 16-byte
+export regardless of the number of input rows. The recipe rejects missing,
 non-finite, and constant-column input explicitly; it does not transfer native
 array handles or turn Rust parallelism into a public asynchronous ndarray API.
 For the precise accepted matmul/broadcast/layout combinations, see
@@ -220,17 +713,17 @@ PowerShell:
 
 ```powershell
 $env:NDARX_FORCE_WASM = '1'
-node examples/preprocess.mjs
+npm run recipes
 Remove-Item Env:NDARX_FORCE_WASM
 ```
 
 POSIX shells:
 
 ```bash
-NDARX_FORCE_WASM=1 node examples/preprocess.mjs
+NDARX_FORCE_WASM=1 npm run recipes
 ```
 
-The example reports `wasm` and the selected Wasm flavor. Browsers, Deno, Bun, edge workers, GPU runtimes, and other non-Node environments are outside the `v0.1` contract.
+Look for `ndarx backend: wasm` followed by the recipe results. Browsers, Deno, Bun, edge workers, GPU runtimes, and other non-Node environments are outside the `v0.1` contract.
 
 ## Verify the checkout
 
@@ -248,7 +741,7 @@ Use [`testing.md`](testing.md) for safety and fuzz checks, [`compatibility.md`](
 ## Current limitations
 
 - Public factories and array-producing operations return an exact supported proxy recognized by the non-constructible `NdArray` instance token. The native/Wasm receiver and its broad prototype remain private; `NdArrayLite` is quarantined to internal/legacy deep imports.
-- The alpha dtype inventory is role-based. Float32/Float64 support the recorded arithmetic, reductions and statistics; Float32 matmul is limited to same-dtype dense rank-2 pairs. Comparisons, joining and dot retain their Float64-only roles. Other Boolean/integer capabilities remain individually recorded; the broader `v0.1` dtype target is not a root-wide promise.
+- The beta dtype inventory is role-based. Float32/Float64 support the recorded arithmetic, reductions and statistics; Float32 matmul is limited to same-dtype dense rank-2 pairs. Comparisons and masking support both precisions. Joining requires matching Float32 or Float64 inputs. Dot remains Float64-only. Other Boolean/integer capabilities remain individually recorded; the broader `v0.1` dtype target is not a root-wide promise.
 - One logical array or newly allocated result is temporarily limited to 1 GiB. Shape-derived public allocations and JavaScript-number staging reject overflow and larger requests before reserving storage, but one operation may hold several bounded arrays at once.
 - The broad generated compatibility matrix is an inventory, not a percentage of NumPy implemented.
 - Package publication and production use remain blocked by the gates in [`ROADMAP.md`](../ROADMAP.md).

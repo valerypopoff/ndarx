@@ -1,6 +1,7 @@
 # Architecture and ownership
 
-This document explains the current checkout, including the seams that own behavior. It describes a pre-alpha implementation, not a finished public architecture. [`PRODUCT.md`](../PRODUCT.md) owns product scope; [`ROADMAP.md`](../ROADMAP.md) records which consolidation work remains.
+Use this guide to trace a call and find the code responsible for its behavior.
+[PRODUCT.md](../PRODUCT.md) defines scope and [plan.md](../plan.md) sets priorities.
 
 ## System shape
 
@@ -139,13 +140,17 @@ provide `toF64TypedArray` for the supported `toTypedArray` owned-copy path; clas
    raw array's complete immutable metadata at most once, and validates the
    supported signature and operation-specific dtype/layout role.
 2. `js/api.ts` validates nested JavaScript input, infers a shape, and normalizes a requested dtype.
-3. `js/dispatch-policy.ts` currently disables every Lite result threshold. Scalar, empty, small, threshold-boundary, and dtype-specific factories all construct the active backend class.
+3. `js/dispatch-policy.ts` currently disables every Lite result threshold.
+   Some Wasm imports defer backend materialization. See the
+   [vector and matrix ownership rules](storage-invariants.md#large-wasm-float64-vectors).
 4. Validated supported binary kernels use the loader's captured trusted raw
    dispatch. `js/ufunc.ts` still owns broader elementwise options such as
    experimental `out` handling and promotes deep-imported Lite operands when a
    backend kernel is needed. JavaScript fallbacks materialize results through
    the active backend.
-5. Native calls cross `src/lib.rs`; forced-Wasm calls cross `crates/wasm/src/lib.rs`. Both delegate supported kernels to `crates/core/`.
+5. Native calls cross `src/lib.rs` and Wasm calls cross `crates/wasm/src/lib.rs`.
+   Both use `crates/core/`. The Wasm adapter also applies bounded scalar
+   and row transforms directly to private input buffers.
 6. Calls from `ndarx/experimental` may instead reach `js/p2.ts`, stay in JavaScript, or use a mixture of JavaScript orchestration and lower-level kernels.
 
 The native and Wasm adapters both expose `transposeAxes`, `swapAxes`, `moveAxis`, and `broadcastTo` as thin core delegations. The core therefore owns their shared-storage behavior and the read-only flag on broadcast views; adapters only validate JavaScript arguments and translate errors.
@@ -196,127 +201,93 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Compatibility status | `docs/tier1-compatibility.json` | validator, direct tests/fixtures, [`compatibility.md`](compatibility.md) |
 | Stable NumPy fixture execution and backend observations | `tests/crossval/alpha-fixture-runner.ts` | root-only Vitest oracle, fresh-process native/Wasm snapshot, Tier-1 manifest |
 | Cross-library performance cases | `benchmarks/comparison-cases.json`, `benchmarks/comparison-schema.mjs` | `benchmarks/comparison-report.mjs`, [`benchmarking.md`](benchmarking.md) |
-| Controlled performance evidence and diagnostic slices | `benchmarks/regression.mjs`, `benchmarks/diagnostic-slices.mjs`, `scripts/run-regression-gate.mjs`, `.github/workflows/benchmark-gate.yml` | Initial checkout/schema-2 workflow and report-only contiguous neighbors; retained-report/numeric enforcement remains OPEN under R5.1-B in `plan.md`. Dedicated runner only; never a hosted-runner fallback |
+| Controlled performance evidence and diagnostics | [Benchmark enforcement](benchmarking.md#current-enforcement-status), `benchmarks/regression.mjs`, `scripts/run-regression-gate.mjs` | Separate checkout diagnostics from reviewed retained-package evidence. Use only the dedicated runner for the manual gate. |
 | Package platforms and artifacts | `scripts/package-contract.mjs` | platform manifests, loader, release workflow, [`releasing.md`](releasing.md) |
 | Build and CI commands | `rust-toolchain.toml`, lockfiles, package scripts | [`development.md`](development.md) and workflows |
 
-The complete experimental NEP-50 promotion matrix is owned by
-`js/experimental-dtype-policy.ts`, which is imported only through the experimental compatibility
-graph. `js/p2-core.ts` exposes the historical `promote_types` compatibility name as a thin
-delegate; it must not grow a second order/index/table copy. Stable root APIs load only the
-lightweight dtype registry from `js/dtypes.ts`, enforce their narrower dtype-role contract in
-`js/stable-api.ts`, and do not initialize or expose the experimental matrix.
+### Experimental modules
 
-`js/p2-internal.ts` is the lower-level seam for the experimental graph. It owns the shared raw
-array type guards, active-backend promotion (`toActiveBackend`), flat-data access, array
-construction, checked shape/axis/index helpers, and the shared experimental dtype-casting
-predicate. It imports low-level loader/core utilities plus the experimental dtype-policy table, and
-must not import a domain module. [`js/nested-array.ts`](../js/nested-array.ts) is one such
-utility: it owns checked nested-number normalization for both `js/api.ts` and this seam, so
-`p2-internal` does not depend on the broad experimental API merely to construct an array.
-Its transpose fallback is also kept here as an internal helper; it is not part of the public
-`p2Indexing` namespace.
+The supported entry point must load without initializing the experimental
+promotion matrix or extending backend prototypes. Keep the promotion table
+in [experimental-dtype-policy.ts](../js/experimental-dtype-policy.ts) and
+the stable dtype allowlist in [stable-api.ts](../js/stable-api.ts).
 
-`js/p2-core.ts` consumes those helpers while it remains the
-deep-import compatibility owner; domain moves can therefore replace one section at a time
-without duplicating conversion semantics or changing the supported root.
+[Shared helpers](../js/p2-internal.ts) own array checks, conversion to
+the active backend, shape and index validation and flat-data access.
+[Nested data normalization](../js/nested-array.ts) also serves the broad
+array constructors. These utilities must stay independent of domain modules.
 
-The first extracted domain owner is [`js/p2-setops.ts`](../js/p2-setops.ts). It owns the six
-one-dimensional membership and set operations (`isin`, `in1d`, `intersect1d`, `union1d`,
-`setdiff1d`, and `setxor1d`). `p2-core.ts` re-exports those functions for deep-import compatibility;
-new experimental code should import the domain module directly.
+| Domain | Implementation |
+| --- | --- |
+| Construction, grids, indexing and set operations | [Array](../js/p2-array.ts), [indexing](../js/p2-indexing.ts), [sets](../js/p2-setops.ts) |
+| Elementwise operations and broadcasting | [Ufuncs](../js/p2-ufunc.ts) and [private helpers](../js/p2-ufunc-internal.ts) |
+| Statistics, counting and sorting | [Statistics](../js/p2-stats.ts) and [shared range calculations](../js/p2-stats-internal.ts) |
+| Transforms, contractions and numerical fallbacks | [FFT](../js/p2-fft.ts), [linear algebra](../js/p2-linalg.ts) and [fallbacks](../js/p2-linalg-internal.ts) |
+| Persistence and random sampling | [I/O](../js/p2-io.ts) and [random](../js/p2-random.ts) |
+| Iteration, runtime helpers and composition | [Miscellaneous](../js/p2-misc.ts), [scalar helpers](../js/p2-misc-internal.ts) and [stacking](../js/p2-stack.ts) |
 
-The indexing domain is now extracted into [`js/p2-indexing.ts`](../js/p2-indexing.ts). It owns
-axis transforms, broadcasting, copy/fill indexing, coordinate conversion, and index-selection
-helpers. `p2-core.ts` re-exports these names for deep-import compatibility and may consume them
-from its remaining domains, but does not implement them. The module imports the shared
-`p2-internal` seam and loader kernels directly, so the move does not create a domain cycle or
-widen the supported root.
+Keep compatibility re-exports in [p2-core.ts](../js/p2-core.ts). Domain
+implementations must not import that barrel or the [array](../js/p2-array-compat.ts)
+and [miscellaneous](../js/p2-misc-compat.ts) namespace adapters. Preserve
+function identity through the adapters. Run the [experimental boundary
+checks](testing.md#experimental-boundaries) after a move.
 
-The first construction/grid slice is now extracted into [`js/p2-array.ts`](../js/p2-array.ts).
-It owns array conversion and layout helpers, dimensionality promotion, spacing, index/grid
-creation, and Vandermonde construction. `p2-core.ts` re-exports these names for deep-import
-compatibility; the remaining array helpers stay in the compatibility barrel until their own
-coherent slice is characterized. The domain depends on `p2-internal`, `p2-indexing`, allocation
-guards, and dtype definitions, but never imports `p2-core.ts`. The experimental `p2Array`
-namespace uses `js/p2-array-compat.ts` to combine this slice with the deferred barrel helpers
-without making the domain module depend on `p2-core.ts`.
+### Dense kernels and typed transfers
 
-The elementwise/logical/comparison/bitwise slice is now owned by
-[`js/p2-ufunc.ts`](../js/p2-ufunc.ts). Its private broadcast-map helpers live in the
-domain-local [`js/p2-ufunc-internal.ts`](../js/p2-ufunc-internal.ts), while `p2-core.ts` only
-re-exports the moved functions and the shared `ComplexArray` type for deep-import compatibility.
-The ufunc owner imports the low-level seam, indexing broadcast, and loader kernels directly and
-does not import `p2-core.ts`; the remaining sorting and miscellaneous helpers remain in the
-compatibility barrel until their own characterized moves.
+For contiguous same-dtype concatenation, resolve each input's byte span
+once under its ordered storage guard. The axis-zero path appends whole
+spans. Inner-axis joins interleave row chunks, skipping zero-width inputs
+before constructing the chunk iterators. Repeated views share one guard.
+Keep the promoted and strided cases on their checked conversion paths.
 
-The statistics domain is now owned by [`js/p2-stats.ts`](../js/p2-stats.ts). It contains unique,
-quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting, and sorting
-helpers (`sortComplex` plus the experimental flattened `partition`, `argpartition`, and `lexsort`
-surface). Its private `minMaxNumbers` helper is isolated in
-[`js/p2-stats-internal.ts`](../js/p2-stats-internal.ts) because a few still-unmoved compatibility
-helpers use the same range calculation. `p2-core.ts` re-exports the statistics surface for
-deep-import compatibility and does not implement it; the moved domain imports the low-level seam,
-indexing operations, and optional loader kernels directly.
+Rank-2 Float64 matmul accepts dense C/F layouts. The core borrows checked,
+aligned physical spans under storage-ID-ordered locks (one lock for aliases),
+passing column/row layout to faer, portable GEMM or optional OpenBLAS transpose
+flags. Portable F input requires the original leading dimensions. Keep
+row splitting on the C/C path. The core can decode unaligned inputs or
+copy non-dense inputs. The supported facade rejects non-dense rank-2
+inputs.
 
-The FFT domain is now owned by [`js/p2-fft.ts`](../js/p2-fft.ts). It contains the split-complex
-one-dimensional, two-dimensional, N-dimensional, real/Hermitian, frequency, and shift helpers,
-including their JS fast paths, optional native kernels, and checked resize/shape handling.
-`p2-core.ts` re-exports the FFT surface for deep-import compatibility, while the domain imports
-only the low-level array seam and loader capabilities; it does not import `p2-core.ts` or widen
-the supported root.
+Matrix multiplication selects `openblas` when enabled, then `faer` with
+`faer-matmul`, otherwise `matrixmultiply`. The native addon enables
+`faer-matmul` by default and uses `nalgebra` for decompositions.
+The optional `faer-backend` feature includes `faer-matmul` and additionally
+selects faer for supported decompositions. Standalone `ndarx-core` and Wasm
+retain their portable defaults. `--no-default-features --features parallel`
+on the root package selects the former portable native matmul path for
+comparison.
+OpenBLAS and faer own their internal threads. Only the portable path
+uses an outer Rayon row split. OpenBLAS requires the system library.
+The legacy MKL selector uses the nalgebra fallback for solve and inverse.
 
-The linear-algebra domain is now owned by [`js/p2-linalg.ts`](../js/p2-linalg.ts). It contains the
-experimental LU/eigen, contraction, norm, matrix/tensor, `einsum`, and diagonal helpers, including
-their optional native kernels and JS fallbacks. `p2-core.ts` re-exports this surface for deep-import
-compatibility; the domain owns its local dtype-result and casting helpers, imports only the low-level
-array seam, indexing operations, loader capabilities, the base linalg adapter, and its private
-[`js/p2-linalg-internal.ts`](../js/p2-linalg-internal.ts) numerical fallback seam. It does not
-import `p2-core.ts`; compatibility callers use the same private fallback without changing the
-public linalg namespace.
+`crates/core/src/accumulation.rs` owns the shared f32/f64 summation order.
+Global and fast-axis sums use eight lanes inside 128-element pairwise blocks,
+then add 8192-element partial sums in order. Native parallel Float64 sum, mean
+and nansum use bounded stack batches of 64 partials. Rayon scheduling cannot
+reorder their final fold. The 65,536 tuning chunk remains relevant to index
+and extrema operations. Keep NaNs as zero placeholders for nansum/nanmean
+and divide by the valid count for nanmean. Preserve first-index arg ties.
 
-The I/O domain is now owned by [`js/p2-io.ts`](../js/p2-io.ts). It contains the characterized
-JSON/gzip persistence, text parsing/writing, regex import, iterator/function/string construction,
-lazy archive, and intentional `memmap` stub helpers. `p2-core.ts` re-exports this surface for
-deep-import compatibility; the domain imports only Node's filesystem/compression primitives, the
-low-level array seam, and checked allocation/shape guards. It does not import `p2-core.ts` or
-promote private ndarx persistence formats to NumPy `.npy`/`.npz` interoperability.
+For `sum` and `nansum`, a single-axis reduction saves the original fast-axis
+choice across the owning C-order copy. Means, variance and standard deviation
+use pairwise groups on every axis. [Offset-aware statistics](implementation/07-numerical-correctness.md#column-statistics)
+keep a reference value and a mean residual separate until the last step.
+Float32 reads, accumulation and results stay in f32. JS scalar results round
+in that precision before conversion to numbers. Keep integer accumulation
+separate.
 
-The random-generation domain is now owned by [`js/p2-random.ts`](../js/p2-random.ts). It contains
-the experimental `random` module and `Generator`/`default_rng` adapter, including seeded state,
-distribution fallbacks, optional native random kernels, and axis-aware sampling. `p2-core.ts`
-re-exports the random surface for deep-import compatibility; the domain imports the low-level
-array seam, indexing operations, linalg adapter, and loader capabilities directly, without
-depending on `p2-core.ts`.
-
-The first miscellaneous iteration/runtime slice is now owned by [`js/p2-misc.ts`](../js/p2-misc.ts).
-It contains `FlatIter`/`flatiter`, `nditer`/`ndindex`/`ndenumerate`/`nested_iters`, broadcasting
-shape and iterator helpers, `i0`, buffer-size controls, and `show_runtime`. `p2-core.ts` only
-re-exports that characterized slice for deep-import compatibility. The experimental `p2Misc`
-namespace uses [`js/p2-misc-compat.ts`](../js/p2-misc-compat.ts) to combine the owner with the
-remaining deferred miscellaneous helpers; its partitioning names are re-exported from the
-statistics owner and its composition names from the stacking owner rather than reimplemented by
-the adapter. The shared scalar approximation is
-private to [`js/p2-misc-internal.ts`](../js/p2-misc-internal.ts), so deferred window helpers and
-`i0` cannot drift. The owner imports low-level seams and `p2-indexing.ts` directly and never
-imports `p2-core.ts`.
-
-The eight experimental composition helpers now live in [`js/p2-stack.ts`](../js/p2-stack.ts):
-`block`, `dstack`, `columnStack`, `rowStack`, `vsplit`, `hsplit`, `dsplit`, and `unstack`.
-The owner imports the low-level conversion/axis seam, loader concatenate/stack/split primitives,
-and indexing's `squeeze` fallback directly; it must not depend on `p2-core.ts` or the
-`p2Misc` adapter. `p2-core.ts` preserves the same function identities for historical deep imports
-and the adapter forwards the names directly. This remains an experimental ownership split: it
-does not create a `p2Stack` namespace or move supported `concatenate`/`stack` into the long tail.
-
-The stable NumPy fixture operation and observation policy is owned by
-`tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does
-not load a backend, the filesystem, the environment, or Vitest. Both the root-only
-`alpha-crossval.test.ts` oracle and the fresh-process `alpha-backend-snapshot.mjs` worker use it
-to select manifest-referenced fixtures, execute operations, encode special numbers, apply the
-same dtype-aware tolerance, and observe array metadata/facade invariants. The same module owns
-the supplemental alias/view, read-only facade, normalized-error, and sanitized-diagnostics
-observations. Do not add a second hand-written backend snapshot workload.
+The three public typed imports share `typedArrayFactory` in `js/loader.ts`.
+Validate the genuine view, attachment and element count, then give the
+adapter a fixed view over the exact byte range. This keeps shadowed instance
+properties out of wasm-bindgen. Snapshot shared input before entering Rust.
+Callers still need to synchronize concurrent writers. A detached view is
+`NDARX_E_TYPE` even at length zero. Shape mismatches are `NDARX_E_VALUE`.
+Native export fills the JS-owned destination under one read guard.
+Wasm can copy aligned contiguous Float32 values directly from an
+exclusively owned byte buffer into a new JS array. Shared, strided or
+unaligned inputs still stage through Rust. Keep Float32 values in
+their requested precision and preserve logical C order. Check the
+[allocation and view tests](development.md#float64-view-statistics).
 
 ## Core array and storage model
 
@@ -408,5 +379,5 @@ An experimental export follows a different rule: keep it outside the Tier-1 prom
 
 - Root `index.js` and `index.d.ts` are generated loader/binding artifacts. Change their generators or binding declarations, not generated output by hand.
 - `dist/`, `wasm-dist/`, and native `.node` files are build outputs.
-- [`documentation.md`](documentation.md) is a large historical manual. It remains useful for discovery but does not outrank the focused canonical documents.
+- [The developer index](documentation.md) links to the focused guides and their source files.
 - [`changes.md`](../changes.md) is historical work-log material. [`CHANGELOG.md`](../CHANGELOG.md) records user-facing release history from the recovery milestone onward.

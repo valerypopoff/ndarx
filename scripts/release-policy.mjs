@@ -233,6 +233,7 @@ export const assertBootstrapRegistryState = ({ session, packages }) => {
 };
 
 export const assertReleaseDocumentation = ({ version, changelog, limitations }) => {
+  const beta = version === '0.1.0-beta.1';
   const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const heading = new RegExp(
     `^## \\[${escapedVersion}\\] - \\d{4}-\\d{2}-\\d{2}\\s*$`,
@@ -250,6 +251,13 @@ export const assertReleaseDocumentation = ({ version, changelog, limitations }) 
     : changelog.slice(sectionStart, sectionStart + nextSectionOffset);
   if (!/^### Known limitations\s*$/m.test(section)) {
     throw new Error(`${version} changelog section must contain "### Known limitations"`);
+  }
+  if (beta) {
+    if (!section.includes('docs/beta.md') || typeof limitations !== 'string'
+        || !/^## Supported scope$/m.test(limitations) || !/^## Rollback and recovery$/m.test(limitations)) {
+      throw new Error('Beta changelog and support policy must link docs/beta.md and define support and recovery');
+    }
+    return;
   }
   if (!/docs\/alpha-limitations\.md|alpha-limitations\.md/.test(section)) {
     throw new Error(`${version} changelog limitations must link to docs/alpha-limitations.md`);

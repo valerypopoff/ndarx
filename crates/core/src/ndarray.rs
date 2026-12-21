@@ -110,12 +110,6 @@ fn convert_i32_to_f64(src: &[u8], offset: usize, size: usize) -> Option<Vec<u8>>
 }
 
 #[inline]
-fn convert_f32_to_f64(src: &[u8], offset: usize, size: usize) -> Option<Vec<u8>> {
-    let input = try_as_f32_region(src, offset, size)?;
-    Some(vec_f64_into_bytes(cast_f32_to_f64_vec(input)))
-}
-
-#[inline]
 fn convert_f64_to_i32(src: &[u8], offset: usize, size: usize) -> Option<Vec<u8>> {
     let input = try_as_f64_region(src, offset, size)?;
     Some(vec_i32_into_bytes(cast_f64_to_i32_vec(input)))
@@ -200,18 +194,6 @@ fn cast_f64_to_f32_vec(src: &[f64]) -> Vec<f32> {
     out
 }
 
-#[inline]
-fn cast_f32_to_f64_vec(src: &[f32]) -> Vec<f64> {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    {
-        if std::is_x86_feature_detected!("avx2") {
-            // SAFETY: guarded by runtime AVX2 feature detection.
-            return unsafe { cast_f32_to_f64_vec_avx2(src) };
-        }
-    }
-    src.iter().map(|&x| x as f64).collect()
-}
-
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 unsafe fn cast_i32_to_f64_vec_avx2(src: &[i32]) -> Vec<f64> {
@@ -227,30 +209,6 @@ unsafe fn cast_i32_to_f64_vec_avx2(src: &[i32]) -> Vec<f64> {
         let vi = unsafe { _mm_loadu_si128(src.as_ptr().add(i) as *const _) };
         let vf = _mm256_cvtepi32_pd(vi);
         unsafe { _mm256_storeu_pd(out.as_mut_ptr().add(i), vf) };
-        i += 4;
-    }
-    while i < len {
-        out[i] = src[i] as f64;
-        i += 1;
-    }
-    out
-}
-
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[target_feature(enable = "avx2")]
-unsafe fn cast_f32_to_f64_vec_avx2(src: &[f32]) -> Vec<f64> {
-    #[cfg(target_arch = "x86")]
-    use std::arch::x86::{_mm256_cvtps_pd, _mm256_storeu_pd, _mm_loadu_ps};
-    #[cfg(target_arch = "x86_64")]
-    use std::arch::x86_64::{_mm256_cvtps_pd, _mm256_storeu_pd, _mm_loadu_ps};
-
-    let len = src.len();
-    let mut out = vec![0.0f64; len];
-    let mut i = 0usize;
-    while i + 4 <= len {
-        let vf32 = unsafe { _mm_loadu_ps(src.as_ptr().add(i)) };
-        let vf64 = _mm256_cvtps_pd(vf32);
-        unsafe { _mm256_storeu_pd(out.as_mut_ptr().add(i), vf64) };
         i += 4;
     }
     while i < len {
@@ -374,6 +332,9 @@ impl Storage {
 pub struct AllocationId(usize);
 
 const COW_THRESHOLD: usize = 8 * 1024 * 1024;
+// Smaller private snapshots participate in the same physical-allocation
+// ledger, including views registered before the first snapshot.
+const VECTOR_SNAPSHOT_THRESHOLD: usize = 1024 * 1024;
 
 pub struct SharedBuffer {
     storage: Mutex<Storage>,
@@ -804,15 +765,50 @@ impl NdArray {
         if num == 1 {
             encode_f64_as_dtype(start, dtype, &mut buffer);
         } else {
-            let step = (stop - start) / (num as f64 - 1.0);
-            for i in 0..num {
-                let val = if i == num - 1 {
-                    stop // exact endpoint
-                } else {
-                    start + step * (i as f64)
-                };
-                encode_f64_as_dtype(val, dtype, &mut buffer);
+            let intervals = (num - 1) as f64;
+            let delta = stop - start;
+            let step = delta / intervals;
+            encode_f64_as_dtype(start, dtype, &mut buffer);
+            if !delta.is_finite() {
+                // Finite endpoints with opposite signs. The weighted terms
+                // cannot overflow their sum, even when the span overflows.
+                for i in 1..num - 1 {
+                    // Compute both weights directly so reversing the grid
+                    // preserves the same zero crossings.
+                    let left = (num - 1 - i) as f64 / intervals;
+                    let right = i as f64 / intervals;
+                    encode_f64_as_dtype(start * left + stop * right, dtype, &mut buffer);
+                }
+            } else if delta != 0.0 && start.abs().max(stop.abs()) <= 2.0 * f64::MIN_POSITIVE {
+                // Up to the second normal binade every point lies on the same
+                // subnormal grid. Its index fits in 53 bits, so even a usize
+                // weight leaves room in i128. Round exact ties to even once.
+                let unit = f64::from_bits(1);
+                let a = (start / unit) as i128;
+                let b = (stop / unit) as i128;
+                let n = (num - 1) as i128;
+                for i in 1..n {
+                    let numerator = a * (n - i) + b * i;
+                    let q = numerator.abs() / n;
+                    let twice_rem = 2 * (numerator.abs() % n);
+                    let up = twice_rem > n || (twice_rem == n && q % 2 == 1);
+                    let rounded = (q + i128::from(up)) as f64;
+                    let value = (rounded * unit).copysign(numerator as f64);
+                    encode_f64_as_dtype(value, dtype, &mut buffer);
+                }
+            } else if step.abs() < f64::MIN_POSITIVE && delta != 0.0 {
+                // Keep a tiny step in normal units until the final scaling.
+                let unit = f64::MIN_POSITIVE;
+                for i in 1..num - 1 {
+                    let value = start / unit + (delta / unit) * (i as f64 / intervals);
+                    encode_f64_as_dtype(value * unit, dtype, &mut buffer);
+                }
+            } else {
+                for i in 1..num - 1 {
+                    encode_f64_as_dtype(start + step * i as f64, dtype, &mut buffer);
+                }
             }
+            encode_f64_as_dtype(stop, dtype, &mut buffer);
         }
 
         let strides = checked_c_strides(&[num], itemsize, "linspace")?;
@@ -1067,6 +1063,40 @@ impl NdArray {
         Self::try_from_contiguous_output(bytes, shape, dtype)
     }
 
+    /// Widen one unsigned byte per element directly into owned floating-point
+    /// storage. No normalization, byte reinterpretation or retained input.
+    pub fn from_u8_as_float(source: &[u8], shape: Vec<usize>, dtype: DType) -> NdarxResult<Self> {
+        if !matches!(dtype, DType::Float32 | DType::Float64) {
+            return Err(NdarxError::ValueError("expected float32 or float64".into()));
+        }
+        let nbytes = checked_allocation_nbytes(&shape, dtype.itemsize(), "fromUint8Array")?;
+        if source.len() != nbytes / dtype.itemsize() {
+            return Err(NdarxError::ValueError(
+                "fromUint8Array: data length does not match shape product".into(),
+            ));
+        }
+        let mut bytes = try_take_byte_buffer("fromUint8Array", nbytes)?;
+        // Fixed groups allow vectorized conversion and one capacity check per
+        // group. Byte storage need not be aligned for either float type.
+        let (groups, tail) = source.as_chunks::<16>();
+        if dtype == DType::Float64 {
+            for group in groups {
+                bytes.extend_from_slice(bytemuck::bytes_of(&group.map(f64::from)));
+            }
+            for &value in tail {
+                bytes.extend_from_slice(&f64::from(value).to_ne_bytes());
+            }
+        } else {
+            for group in groups {
+                bytes.extend_from_slice(bytemuck::bytes_of(&group.map(f32::from)));
+            }
+            for &value in tail {
+                bytes.extend_from_slice(&f32::from(value).to_ne_bytes());
+            }
+        }
+        Self::try_from_contiguous_output(bytes, shape, dtype)
+    }
+
     /// Fallible contiguous-output constructor for untrusted API boundaries.
     pub fn try_from_contiguous_output(
         buffer: Vec<u8>,
@@ -1108,7 +1138,7 @@ impl NdArray {
     /// This is the sound no-copy output path for kernels such as GEMM that
     /// natively produce `Vec<f64>`. The allocation remains a `Vec<f64>` until
     /// drop; guarded ndarray access continues to expose it as bytes.
-    pub(crate) fn try_from_f64_contiguous_output(
+    pub fn try_from_f64_contiguous_output(
         buffer: Vec<f64>,
         shape: Vec<usize>,
     ) -> NdarxResult<Self> {
@@ -1223,6 +1253,52 @@ impl NdArray {
         self.buffer.read()
     }
 
+    /// Borrow a whole typed allocation only under exclusive ownership.
+    /// Never keep a storage lock across a host allocation or expose a view.
+    pub fn unique_f64_slice(&mut self) -> Option<&[f64]> {
+        if self.dtype != DType::Float64 || !self.is_c_contiguous() || self.offset != 0 {
+            return None;
+        }
+        let size = self.size();
+        let storage = Arc::get_mut(&mut self.buffer)?.storage.get_mut().ok()?;
+        match storage {
+            Storage::F64(values) if values.len() == size => Some(values),
+            _ => None,
+        }
+    }
+
+    /// Borrow a contiguous Float64 region for a synchronous owned export.
+    /// Exclusive access avoids holding a read lock across host allocation.
+    /// Byte-backed joins are eligible only when the region is aligned.
+    pub fn unique_f64_export_slice(&mut self) -> Option<&[f64]> {
+        if self.dtype != DType::Float64 || !self.is_c_contiguous() {
+            return None;
+        }
+        let size = self.size();
+        let storage = Arc::get_mut(&mut self.buffer)?.storage.get_mut().ok()?;
+        match storage {
+            Storage::Bytes(bytes) => try_as_f64_region(bytes, self.offset, size),
+            Storage::F64(values) => {
+                try_as_f64_region(bytemuck::cast_slice(values), self.offset, size)
+            }
+            _ => None,
+        }
+    }
+
+    /// Borrow aligned, exclusively owned Float32 bytes for a synchronous
+    /// host copy. Fall back to logical traversal for shared or strided inputs.
+    pub fn unique_f32_export_slice(&mut self) -> Option<&[f32]> {
+        if self.dtype != DType::Float32 || !self.is_c_contiguous() {
+            return None;
+        }
+        let size = self.size();
+        let storage = Arc::get_mut(&mut self.buffer)?.storage.get_mut().ok()?;
+        match storage {
+            Storage::Bytes(bytes) => try_as_f32_region(bytes, self.offset, size),
+            _ => None,
+        }
+    }
+
     /// Scoped mutable access to the underlying shared bytes.
     pub(crate) fn write_buffer(&self) -> NdarxResult<BufferWriteGuard<'_>> {
         self.buffer.write()
@@ -1280,7 +1356,8 @@ impl NdArray {
         let capacity = storage.capacity();
         (
             capacity,
-            (capacity > COW_THRESHOLD).then(|| AllocationId(storage.as_bytes().as_ptr() as usize)),
+            (capacity > VECTOR_SNAPSHOT_THRESHOLD)
+                .then(|| AllocationId(storage.as_bytes().as_ptr() as usize)),
         )
     }
 
@@ -2264,7 +2341,21 @@ impl NdArray {
 
             let fast_buffer = match (self.dtype(), target) {
                 (DType::Int32, DType::Float64) => convert_i32_to_f64(&src, offset, size),
-                (DType::Float32, DType::Float64) => convert_f32_to_f64(&src, offset, size),
+                (DType::Float32, DType::Float64) => {
+                    // Widen straight into the final byte allocation. A Vec<f64>
+                    // scratch would have to be copied again to preserve alignment
+                    // at deallocation. Byte chunks also support unaligned views.
+                    let nbytes = checked_allocation_nbytes(&self.shape, 8, "astype")?;
+                    let mut out = try_take_zeroed_byte_buffer("astype", nbytes)?;
+                    if size != 0 {
+                        let input = &src[offset..offset + size * 4];
+                        for (x, y) in input.chunks_exact(4).zip(out.chunks_exact_mut(8)) {
+                            let value = bytemuck::pod_read_unaligned::<f32>(x);
+                            y.copy_from_slice(&f64::from(value).to_ne_bytes());
+                        }
+                    }
+                    Some(out)
+                }
                 (DType::Float64, DType::Int32) => convert_f64_to_i32(&src, offset, size),
                 (DType::Float32, DType::Int32) => convert_f32_to_i32(&src, offset, size),
                 (DType::Int32, DType::Float32) => convert_i32_to_f32(&src, offset, size),
@@ -2649,6 +2740,94 @@ impl NdArray {
 
     // -- Boolean mask indexing -------------------------------------------------
 
+    /// Compress the first axis of a floating vector or matrix in logical order.
+    pub fn filter_rows(&self, mask: &NdArray, columns: Option<&[isize]>) -> NdarxResult<Self> {
+        match (self.dtype, mask.dtype) {
+            (DType::Float32, DType::Bool) => self.gather_rows::<4>(mask, columns),
+            (DType::Float64, DType::Bool) => self.gather_rows::<8>(mask, columns),
+            _ => Err(NdarxError::TypeError(
+                "expected floating data and a bool mask".into(),
+            )),
+        }
+    }
+
+    fn gather_rows<const ITEM: usize>(
+        &self,
+        mask: &NdArray,
+        columns: Option<&[isize]>,
+    ) -> NdarxResult<Self> {
+        if !(1..=2).contains(&self.ndim())
+            || mask.shape() != &self.shape[..1]
+            || !mask.is_c_contiguous()
+        {
+            return Err(NdarxError::ValueError(
+                "expected one boolean per row".into(),
+            ));
+        }
+        // Validate even when every row is excluded. Normalize once, outside
+        // the row loop, so repeated and negative columns behave like take.
+        let selected = if let Some(indices) = columns {
+            let &width = self.shape.get(1).ok_or_else(|| {
+                NdarxError::ValueError("column selection requires a matrix".into())
+            })?;
+            Some(
+                indices
+                    .iter()
+                    .map(|&index| {
+                        crate::indexing::normalize_index(index, width).map_err(|_| {
+                            NdarxError::IndexError {
+                                index,
+                                axis: 1,
+                                size: width,
+                            }
+                        })
+                    })
+                    .collect::<NdarxResult<Vec<_>>>()?,
+            )
+        } else {
+            None
+        };
+        crate::ufunc::with_ordered_binary_reads(self, mask, |source, flags| {
+            let flags = &flags[mask.offset..mask.offset + mask.size()];
+            let count = flags.iter().filter(|&&b| b != 0).count();
+            let mut shape = self.shape.clone();
+            shape[0] = count;
+            if let Some(cols) = &selected {
+                shape[1] = cols.len();
+            }
+            let bytes = checked_allocation_nbytes(&shape, ITEM, "row mask")?;
+            let mut output = try_take_byte_buffer("row mask", bytes)?;
+            if bytes != 0 {
+                let width = shape.get(1).copied().unwrap_or(1);
+                let stride = self.strides.get(1).copied().unwrap_or(ITEM as isize);
+                for (row, &keep) in flags.iter().enumerate() {
+                    if keep == 0 {
+                        continue;
+                    }
+                    let base = self.offset as isize + self.strides[0] * row as isize;
+                    if let Some(cols) = &selected {
+                        for &col in cols {
+                            let start = (base + stride * col as isize) as usize;
+                            output.extend_from_slice(&source[start..start + ITEM]);
+                        }
+                    } else if width == 1 {
+                        let start = base as usize;
+                        output.extend_from_slice(&source[start..start + ITEM]);
+                    } else if stride == ITEM as isize {
+                        let start = base as usize;
+                        output.extend_from_slice(&source[start..start + width * ITEM]);
+                    } else {
+                        for col in 0..width {
+                            let start = (base + stride * col as isize) as usize;
+                            output.extend_from_slice(&source[start..start + ITEM]);
+                        }
+                    }
+                }
+            }
+            Self::try_from_contiguous_output(output, shape, self.dtype)
+        })
+    }
+
     /// Boolean mask indexing - select elements where mask is True.
     ///
     /// Returns a 1-D copy of the selected elements (matching NumPy behavior).
@@ -2660,6 +2839,43 @@ impl NdArray {
             return Err(NdarxError::TypeError(
                 "boolean index must be Bool dtype".to_string(),
             ));
+        }
+
+        // A matching dense mask visits both buffers in storage order. Count
+        // under the same read guards as the gather so the size stays valid.
+        if mask.shape() == self.shape() && self.is_c_contiguous() && mask.is_c_contiguous() {
+            return crate::ufunc::with_ordered_binary_reads(self, mask, |source, flags| {
+                let size = self.size();
+                if size == 0 {
+                    return Self::try_from_contiguous_output(Vec::new(), vec![0], self.dtype);
+                }
+                let flags = &flags[mask.offset..mask.offset + size];
+                let kept = flags.iter().filter(|&&flag| flag != 0).count();
+                let width = self.dtype.itemsize();
+                let bytes = checked_allocation_nbytes(&[kept], width, "boolean mask")?;
+                let mut output = try_take_byte_buffer("boolean mask", bytes)?;
+                let data = &source[self.offset..self.offset + size * width];
+                if kept == size {
+                    output.extend_from_slice(data);
+                } else if kept != 0 {
+                    let mut gather = |itemsize| {
+                        for (&flag, value) in flags.iter().zip(data.chunks_exact(itemsize)) {
+                            if flag != 0 {
+                                output.extend_from_slice(value);
+                            }
+                        }
+                    };
+                    // Keep each floating gather a fixed-width copy in Wasm.
+                    if width == 8 {
+                        gather(8);
+                    } else if width == 4 {
+                        gather(4);
+                    } else {
+                        gather(width);
+                    }
+                }
+                Self::try_from_contiguous_output(output, vec![kept], self.dtype)
+            });
         }
 
         let broadcast_shape = broadcast_shapes(mask.shape(), self.shape())?;
@@ -2793,14 +3009,39 @@ impl NdArray {
                     }
                 }
             }
+        } else if ndim == 2 && axis == 1 && itemsize == 8 {
+            // A fixed-width load avoids a variable-length memcpy per feature.
+            for row in 0..out_shape[0] {
+                let base = self.offset as isize + self.strides[0] * row as isize;
+                for &col in &norm_indices {
+                    let start = (base + self.strides[1] * col as isize) as usize;
+                    buffer.extend_from_slice(&source[start..start + 8]);
+                }
+            }
+        } else if ndim == 2 && axis == 0 {
+            // A feature window usually has a gap between rows. Gather in
+            // logical order directly from the validated view, including
+            // negative strides, without packing the entire window first.
+            for &r in &norm_indices {
+                let base = self.offset as isize + self.strides[0] * r as isize;
+                if self.strides[1] == itemsize as isize {
+                    let start = base as usize;
+                    buffer.extend_from_slice(&source[start..start + out_shape[1] * itemsize]);
+                    continue;
+                }
+                for c in 0..out_shape[1] {
+                    let start = (base + self.strides[1] * c as isize) as usize;
+                    buffer.extend_from_slice(&source[start..start + itemsize]);
+                }
+            }
         } else {
-            // General path: per-element index mapping
+            // Temporarily substitute the source coordinate in the cursor.
             let mut out_indices = vec![0usize; ndim];
             for _ in 0..out_size {
-                let mut src_indices = out_indices.clone();
-                src_indices[axis] = norm_indices[out_indices[axis]];
-
-                let src_off = Self::byte_offset_for(&self.strides, self.offset, &src_indices);
+                let position = out_indices[axis];
+                out_indices[axis] = norm_indices[position];
+                let src_off = Self::byte_offset_for(&self.strides, self.offset, &out_indices);
+                out_indices[axis] = position;
                 buffer.extend_from_slice(&source[src_off..src_off + itemsize]);
 
                 for d in (0..ndim).rev() {
@@ -3091,15 +3332,60 @@ impl NdArray {
             return Ok(());
         }
 
+        self.visit_logical_f64(&buffer, |i, value| {
+            destination[i * 8..i * 8 + 8].copy_from_slice(&value.to_ne_bytes());
+        })
+    }
+
+    /// ECMAScript ToUint8Clamp in logical C order. The saturating Rust cast
+    /// maps NaN and negative values to zero, and positive overflow to 255.
+    pub fn copy_u8_clamped_into(&self, destination: &mut [u8]) -> NdarxResult<()> {
+        if !matches!(self.dtype, DType::Float32 | DType::Float64) {
+            return Err(NdarxError::DTypeError("expected float32 or float64".into()));
+        }
+        let count = checked_nbytes(self.shape(), 1, "toUint8ClampedArray")?;
+        if destination.len() != count {
+            return Err(NdarxError::ValueError(
+                "incorrect clamped destination size".into(),
+            ));
+        }
+        if count == 0 {
+            return Ok(());
+        }
+        let buffer = self.read_buffer();
+        if !self.is_c_contiguous() {
+            return self.visit_logical_f64(&buffer, |i, value| {
+                destination[i] = value.round_ties_even() as u8;
+            });
+        }
+        let source = &buffer[self.offset..self.offset + count * self.dtype.itemsize()];
+        if self.dtype == DType::Float64 {
+            for (out, &bytes) in destination.iter_mut().zip(source.as_chunks::<8>().0) {
+                *out = f64::from_ne_bytes(bytes).round_ties_even() as u8;
+            }
+        } else {
+            for (out, &bytes) in destination.iter_mut().zip(source.as_chunks::<4>().0) {
+                *out = f32::from_ne_bytes(bytes).round_ties_even() as u8;
+            }
+        }
+        Ok(())
+    }
+
+    fn visit_logical_f64(
+        &self,
+        buffer: &[u8],
+        mut visit: impl FnMut(usize, f64),
+    ) -> NdarxResult<()> {
         // Checked constructors bound rank, so traversal metadata stays on the
         // stack even for strided, broadcast and dtype-converting exports.
         let mut indices = [0usize; MAX_CROSS_BACKEND_RANK];
         let indices = &mut indices[..self.ndim()];
         let itemsize = self.dtype.itemsize();
-        for output in destination.chunks_exact_mut(8) {
-            let offset = checked_byte_offset(&self.strides, self.offset, indices, "copy_f64_into")?;
+        for i in 0..self.size() {
+            let offset =
+                checked_byte_offset(&self.strides, self.offset, indices, "logical export")?;
             let value = self.decode_element_as_f64(&buffer[offset..offset + itemsize])?;
-            output.copy_from_slice(&value.to_ne_bytes());
+            visit(i, value);
             for axis in (0..indices.len()).rev() {
                 indices[axis] += 1;
                 if indices[axis] < self.shape[axis] {
@@ -3169,6 +3455,14 @@ impl NdArray {
         let ndim = self.ndim();
         let mut result = try_vec_with_capacity::<f64>(size, "to_f64_vec output")?;
 
+        if self.dtype == DType::Float64 && self.is_c_contiguous() && size != 0 {
+            let buffer = self.read_buffer();
+            if let Some(values) = try_as_f64_region(&buffer, self.offset, size) {
+                result.extend_from_slice(values);
+                return Ok(result);
+            }
+        }
+
         if ndim == 0 {
             result.push(self.item(&[])?);
             return Ok(result);
@@ -3207,12 +3501,27 @@ impl NdArray {
     /// Native copy prototype. A copy gets a distinct logical owner and
     /// C strides. Views, partial spans and over-reserved vectors stay eager.
     pub fn try_copy_on_write(&self) -> NdarxResult<Self> {
+        match self.try_share_complete(COW_THRESHOLD)? {
+            Some(snapshot) => Ok(snapshot),
+            None => self.try_copy(),
+        }
+    }
+
+    /// Never copy a partial or oversized backing just to defer an addition.
+    pub fn try_add_snapshot(&self) -> NdarxResult<Option<Self>> {
+        if self.dtype != DType::Float64 || self.shape.len() != 1 {
+            return Ok(None);
+        }
+        self.try_share_complete(VECTOR_SNAPSHOT_THRESHOLD)
+    }
+
+    fn try_share_complete(&self, threshold: usize) -> NdarxResult<Option<Self>> {
         let nbytes = checked_allocation_nbytes(&self.shape, self.dtype.itemsize(), "copy")?;
-        if nbytes > COW_THRESHOLD && !self.is_view() && self.offset == 0 && self.is_c_contiguous() {
+        if nbytes > threshold && !self.is_view() && self.offset == 0 && self.is_c_contiguous() {
             let mut storage = self.buffer.lock();
             if storage.as_bytes().len() == nbytes && storage.capacity() == nbytes {
                 let strides = checked_c_strides(&self.shape, self.dtype.itemsize(), "copy")?;
-                return Ok(Self {
+                return Ok(Some(Self {
                     buffer: Arc::new(SharedBuffer {
                         storage: Mutex::new(storage.share()),
                     }),
@@ -3221,10 +3530,10 @@ impl NdArray {
                     offset: 0,
                     dtype: self.dtype,
                     flags: ArrayFlags::new_c_owned(&self.shape),
-                });
+                }));
             }
         }
-        self.try_copy()
+        Ok(None)
     }
 
     /// Deep copy in logical C order. Binding callers must propagate allocation errors.
@@ -3279,6 +3588,39 @@ mod tests {
     use super::*;
 
     const LARGE: usize = COW_THRESHOLD / 8 + 2;
+
+    #[test]
+    fn addition_snapshot_shares_only_complete_vectors_and_detaches_on_view_write() {
+        let n = VECTOR_SNAPSHOT_THRESHOLD / 8;
+        let small = NdArray::zeros(&[n], DType::Float64);
+        assert!(small.try_add_snapshot().unwrap().is_none());
+        let input = NdArray::from_f64_vec(&vec![1.; n + 1], &[n + 1], DType::Float64).unwrap();
+        let alias = input.view();
+        assert!(alias.try_add_snapshot().unwrap().is_none());
+        let snapshot = input.try_add_snapshot().unwrap().unwrap();
+        assert!(snapshot.allocation_info().1.is_some());
+        assert!(snapshot.allocation_info() == input.allocation_info());
+        alias.set_item_scalar(&[0], 9.).unwrap();
+        assert!(snapshot.allocation_info() != input.allocation_info());
+        assert_eq!(snapshot.item(&[0]).unwrap(), 1.);
+        assert_eq!(input.item(&[0]).unwrap(), 9.);
+    }
+
+    #[test]
+    fn byte_import_validates_and_owns_widened_values() {
+        for dtype in [DType::Float32, DType::Float64] {
+            let mut source = [255u8; 17];
+            source[16] = 128;
+            let result = NdArray::from_u8_as_float(&source, vec![17], dtype).unwrap();
+            source.fill(0);
+            assert_eq!(result.item(&[0]).unwrap(), 255.);
+            assert_eq!(result.item(&[16]).unwrap(), 128.);
+            assert!(NdArray::from_u8_as_float(&source, vec![16], dtype).is_err());
+            assert!(NdArray::from_u8_as_float(&[], vec![usize::MAX], dtype).is_err());
+        }
+        assert!(NdArray::from_u8_as_float(&[1], vec![1], DType::Int32).is_err());
+    }
+
     #[test]
     fn cow_import_preserves_bits_and_last_view_after_detach() {
         for dtype in [DType::Float64, DType::Float32, DType::Int32] {
@@ -5999,6 +6341,50 @@ mod tests {
         assert_eq!(f.item(&[0]).unwrap(), 42.0);
     }
 
+    #[test]
+    fn exclusive_snapshot_refuses_aliases_and_partial_views() {
+        let mut a = NdArray::try_from_f64_contiguous_output(vec![3., 7.], vec![2]).unwrap();
+        assert_eq!(a.unique_f64_slice().unwrap(), &[3., 7.]);
+        let mut alias = a.view();
+        assert!(a.unique_f64_slice().is_none());
+        assert!(alias.unique_f64_slice().is_none());
+        drop(alias);
+        assert_eq!(a.unique_f64_slice().unwrap(), &[3., 7.]);
+        let mut bytes = NdArray::zeros(&[2], DType::Float64);
+        assert!(bytes.unique_f64_slice().is_none());
+    }
+
+    #[test]
+    fn exclusive_export_handles_offsets_and_declines_shared_or_strided_storage() {
+        let mut a =
+            NdArray::try_from_f64_contiguous_output(vec![5., 6., 7., 8.], vec![2, 2]).unwrap();
+        let mut last = a.slice_axis(0, Some(1), None, 1).unwrap();
+        assert!(a.unique_f64_export_slice().is_none());
+        assert!(last.unique_f64_export_slice().is_none());
+        drop(a);
+        assert_eq!(last.unique_f64_export_slice().unwrap(), &[7., 8.]);
+        let mut transposed = NdArray::zeros(&[2, 3], DType::Float64).transpose();
+        assert!(transposed.unique_f64_export_slice().is_none());
+        assert!(NdArray::zeros(&[2], DType::Float32)
+            .unique_f64_export_slice()
+            .is_none());
+    }
+
+    #[test]
+    fn clamped_export_checks_destination_before_writing() {
+        for dtype in [DType::Float32, DType::Float64] {
+            let array = NdArray::from_u8_as_float(&[1, 127, 255], vec![3], dtype).unwrap();
+            let mut bytes = [42; 5];
+            assert!(array.copy_u8_clamped_into(&mut bytes[..2]).is_err());
+            assert!(array.copy_u8_clamped_into(&mut bytes).is_err());
+            assert_eq!(bytes, [42; 5]);
+            array.copy_u8_clamped_into(&mut bytes[1..4]).unwrap();
+            assert_eq!(bytes, [42, 1, 127, 255, 42]);
+        }
+        let ints = NdArray::from_f64_vec(&[1.], &[1], DType::Int32).unwrap();
+        assert!(ints.copy_u8_clamped_into(&mut [0]).is_err());
+    }
+
     // -- to_f64_vec tests --
 
     fn assert_copy_f64_into(array: &NdArray) {
@@ -6478,6 +6864,66 @@ mod tests {
     // -- boolean_mask tests --
 
     #[test]
+    fn float32_rows_preserve_bits_and_exclusive_export() {
+        let nan = f32::from_bits(0x7fc0_1234);
+        let input = [-0.0_f32, nan, 3., 4., f32::from_bits(1), f32::INFINITY];
+        let table = NdArray::try_from_contiguous_slice(
+            bytemuck::cast_slice(&input),
+            vec![3, 2],
+            DType::Float32,
+        )
+        .unwrap();
+        let mask = NdArray::from_f64_vec(&[1., 0., 1.], &[3], DType::Bool).unwrap();
+        let mut selected = table.filter_rows(&mask, Some(&[1, 0, 1])).unwrap();
+        assert_eq!(selected.dtype(), DType::Float32);
+        assert_eq!(selected.shape(), &[2, 3]);
+        let alias = selected.transpose();
+        assert!(selected.unique_f32_export_slice().is_none());
+        drop(alias);
+        let expected = [
+            nan,
+            -0.,
+            nan,
+            f32::INFINITY,
+            f32::from_bits(1),
+            f32::INFINITY,
+        ];
+        let values = selected.unique_f32_export_slice().unwrap();
+        assert_eq!(
+            bytemuck::cast_slice::<_, u8>(values),
+            bytemuck::cast_slice::<_, u8>(&expected)
+        );
+    }
+
+    #[test]
+    fn filter_rows_strided_and_projected() {
+        let a = NdArray::from_f64_vec(
+            &(0..12).map(f64::from).collect::<Vec<_>>(),
+            &[3, 4],
+            DType::Float64,
+        )
+        .unwrap();
+        let mask = NdArray::from_f64_vec(&[0., 1., 0., 1.], &[4], DType::Bool)
+            .unwrap()
+            .get_item_str("1:")
+            .unwrap();
+        let view = a.get_item_str("::-1,3:0:-2").unwrap();
+        let full = view.filter_rows(&mask, None).unwrap();
+        assert_eq!(full.to_f64_vec().unwrap(), [11., 9., 3., 1.]);
+        let selected = view.filter_rows(&mask, Some(&[-1, 0, 0])).unwrap();
+        assert_eq!(selected.shape(), &[2, 3]);
+        assert_eq!(selected.to_f64_vec().unwrap(), [9., 11., 11., 1., 3., 3.]);
+        assert_eq!(view.filter_rows(&mask, Some(&[])).unwrap().shape(), &[2, 0]);
+        assert!(view.filter_rows(&mask, Some(&[2])).is_err());
+        assert!(view.filter_rows(&a, None).is_err());
+        assert!(a
+            .get_item_str("1:")
+            .unwrap()
+            .filter_rows(&mask, None)
+            .is_err());
+    }
+
+    #[test]
     fn test_boolean_mask_1d() {
         let a =
             NdArray::from_f64_vec(&[10.0, 20.0, 30.0, 40.0, 50.0], &[5], DType::Float64).unwrap();
@@ -6493,10 +6939,35 @@ mod tests {
     fn test_boolean_mask_2d() {
         let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
         let mask = NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 1.0], &[2, 2], DType::Bool).unwrap();
+        NdArray::reset_snapshot_count_for_test();
         let r = a.boolean_mask(&mask).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 0);
+        assert!(!r.shares_storage(&a));
         assert_eq!(r.shape(), &[2]);
         assert_eq!(r.item(&[0]).unwrap(), 1.0);
         assert_eq!(r.item(&[1]).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_boolean_mask_offset_and_shared_storage() {
+        use crate::indexing::Slice;
+
+        let flags = NdArray::from_f64_vec(&[0., 1., 0., 1., 1.], &[5], DType::Bool).unwrap();
+        let mask = flags
+            .get_item(&[IndexSpec::Slice(Slice {
+                start: Some(1),
+                stop: Some(4),
+                step: 1,
+            })])
+            .unwrap();
+        let selected = mask.boolean_mask(&mask).unwrap();
+        assert_eq!(selected.shape(), &[2]);
+        assert!(!selected.shares_storage(&flags));
+        let input =
+            NdArray::from_f64_vec(&[-0., 1., f64::MIN_POSITIVE], &[3], DType::Float64).unwrap();
+        let output = input.boolean_mask(&mask).unwrap();
+        assert_eq!(output.item(&[0]).unwrap().to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(output.item(&[1]).unwrap(), f64::MIN_POSITIVE);
     }
 
     #[test]
@@ -6618,6 +7089,25 @@ mod tests {
         assert_eq!(r.item(&[0, 1]).unwrap(), 1.0);
         assert_eq!(r.item(&[1, 0]).unwrap(), 6.0);
         assert_eq!(r.item(&[1, 1]).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn take_strided_matrix_matches_packed_gather() {
+        let values: Vec<_> = (0..35).map(f64::from).collect();
+        for dtype in [DType::Float32, DType::Float64] {
+            let table = NdArray::from_f64_vec(&values, &[5, 7], dtype).unwrap();
+            for spec in ["::-1,1:6", "1::2,::-2", "::-2,1::2"] {
+                let view = table.get_item_str(spec).unwrap();
+                let packed = view.to_c_contiguous_copy();
+                for axis in 0..2 {
+                    let indices = [-1, 0, 0];
+                    let actual = view.take(&indices, axis).unwrap();
+                    let expected = packed.take(&indices, axis).unwrap();
+                    assert_eq!(actual.shape(), expected.shape());
+                    assert_eq!(*actual.read_buffer(), *expected.read_buffer());
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest';
+import * as np from '../../js/index.js';
+import { unwrapSupportedArray } from '../../js/supported-facade-internal.js';
+
+const rows = 32769;
+const width = 4;
+const matrix = (data: Float64Array) => np.fromFloat64Array(data, [rows, width]);
+const vector = (...values: number[]) => np.fromFloat64Array(Float64Array.from(values), [width]);
+const write = (a: object, index: number[], value: number) =>
+  (unwrapSupportedArray(a) as { setItemScalar(i: number[], v: number): void }).setItemScalar(index, value);
+
+describe('large dense matrix lifetime', () => {
+  it('isolates repeated statistics, option variants and results after alias writes', () => {
+    const a = matrix(new Float64Array(rows * width).fill(8));
+    const first = np.mean(a, { axis: 0 });
+    write(first, [0], 91);
+    expect(np.mean(a, { axis: -2 }).item([0])).toBe(8);
+    expect(np.mean(a, { axis: 0, keepdims: true }).shape).toEqual([1, width]);
+    const derived = np.subtract(a, vector(2, 2, 2, 2));
+    expect(np.mean(derived, { axis: 0 }).item([0])).toBe(6);
+    const alias = a.T;
+    write(alias, [0, 0], 8 + rows);
+    expect(np.mean(a, { axis: 0 }).item([0])).toBe(9);
+    expect(np.mean(derived, { axis: 0 }).item([0])).toBe(6);
+    expect(np.std(a, { axis: 0, ddof: 1 }).item([0])).toBeCloseTo(Math.sqrt(rows));
+  });
+
+  it('keeps independent inputs and copies while transpose views share writes', async () => {
+    const data = new Float64Array(rows * width + 5).subarray(5).fill(9);
+    const a = matrix(data);
+    data.fill(0);
+    structuredClone(data.buffer, { transfer: [data.buffer] });
+    const t = a.T, copy = t.copy(), originalCopy = a.copy();
+    const bias = vector(1, 2, 3, 4), scale = vector(2, 1, 4, 5);
+    const centered = np.subtract(a, bias);
+    const result = np.divide(centered, scale);
+    write(bias, [0], 99);
+    write(scale, [0], 99);
+    write(centered, [0, 0], 99);
+    write(t, [0, 0], 32);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(a.item([0, 0])).toBe(32);
+    expect(t.sharesMemory(a)).toBe(true);
+    expect(originalCopy.item([0, 0])).toBe(9);
+    expect(copy.item([0, 0])).toBe(9);
+    expect(copy.sharesMemory(a)).toBe(false);
+    expect(result.item([0, 0])).toBe(4);
+    const out = np.toTypedArray(result);
+    out.fill(0);
+    expect(result.item([0, 0])).toBe(4);
+  });
+
+  it('matches materialized reductions, broadcasts and Gram products', () => {
+    const data = Float64Array.from({ length: rows * width }, (_, i) =>
+      (i % 4 === 0 ? 2 ** 40 : -0.5) + (i % 73) / 3);
+    const a = matrix(data), control = matrix(data);
+    // Force the ordinary backend owner before running reference operations.
+    unwrapSupportedArray(control);
+    const options = { axis: -2, keepdims: true, ddof: 1 };
+    for (const op of [np.std, np.variance]) {
+      expect(np.toTypedArray(op(a, options))).toEqual(np.toTypedArray(op(control, options)));
+    }
+    const normalize = (x: typeof a) => np.divide(np.subtract(x, np.mean(x, { axis: 0 })), np.std(x, { axis: 0 }));
+    const fast = normalize(a), baseline = normalize(control);
+    const gram = (x: typeof a) => np.toTypedArray(np.matmul(x.T.copy(), x));
+    expect(gram(fast)).toEqual(gram(baseline));
+    const actual = np.toTypedArray(fast);
+    expect(Buffer.from(actual.buffer).equals(Buffer.from(np.toTypedArray(baseline).buffer))).toBe(true);
+    expect(actual.length).toBe(data.length);
+  });
+
+  it('preserves exceptional values and recovers after invalid options and shapes', () => {
+    const data = new Float64Array(new SharedArrayBuffer(rows * width * 8)).fill(1);
+    data.set([-0, Infinity, -Infinity, NaN]);
+    const a = matrix(data);
+    data.fill(42);
+    expect(() => np.std(a, { axis: 0, ddof: 2 })).toThrow();
+    const out = np.toTypedArray(np.divide(a, vector(2, 1, 0, 1)));
+    expect(Array.from(out.subarray(0, 4))).toEqual([-0, Infinity, -Infinity, NaN]);
+    expect(() => np.subtract(a, np.ones([3]))).toThrow();
+    expect(a.item([1, 1])).toBe(1);
+  });
+});
+
+describe('large Float64 vector scalar operations', () => {
+  it('isolates forks, repeat exports and mutable views after import', () => {
+    const n = 100000;
+    const data = new Float64Array(n + 2).subarray(1, -1).fill(3);
+    const source = np.fromFloat64Array(data, [n]);
+    data.fill(99);
+    structuredClone(data.buffer, { transfer: [data.buffer] });
+    const shifted = np.subtract(source, 2);
+    const scaled = np.multiply(shifted, 7);
+    const branch = np.add(shifted, 8);
+    expect(scaled.shape).toEqual([n]);
+    expect(scaled.dtype).toBe('float64');
+    np.toTypedArray(scaled).fill(0);
+    write(source, [0], 11);
+    const view = shifted.reshape([2, n / 2]);
+    write(view, [0, 0], 17);
+    expect(shifted.item([0])).toBe(17);
+    expect(np.toTypedArray(scaled)[0]).toBe(7);
+    expect(np.toTypedArray(branch)[0]).toBe(9);
+    expect(np.toTypedArray(np.add(source, 1))[0]).toBe(12);
+  });
+
+  it.each([65535, 65536, 100000])('matches eager rounding across long chains at length %i', n => {
+    const values = new Float64Array(new SharedArrayBuffer(n * 8)).fill(0.1);
+    values.set([-0, 0, Number.MIN_VALUE, Number.MAX_VALUE, 2 ** 53, -Infinity, Infinity, NaN]);
+    const a = np.fromFloat64Array(values, [n]), control = np.fromFloat64Array(values, [n]);
+    unwrapSupportedArray(control);
+    values.fill(123);
+    const apply = (x: typeof a) => {
+      for (let i = 0; i < 3; i++) {
+        x = np.add(np.divide(np.multiply(np.subtract(x, 0.1), 0.3), 7), 0.01);
+      }
+      return x;
+    };
+    const result = apply(a);
+    expect(Buffer.from(np.toTypedArray(result).buffer).equals(Buffer.from(np.toTypedArray(apply(control)).buffer))).toBe(true);
+    expect(Array.from(np.toTypedArray(np.divide(a, 0)).slice(0, 3))).toEqual([NaN, NaN, Infinity]);
+    expect(Object.is(np.toTypedArray(np.multiply(a, 1))[0], -0)).toBe(true);
+    expect(np.subtract(10, result).item([n - 1])).toBe(10 - result.item([n - 1]));
+    expect(() => np.fromFloat64Array(values, [n + 1])).toThrow();
+  });
+});
+
+it('centered affine chains round every operation before independent export', () => {
+  const values = new Float64Array(100000).fill(2 ** 53);
+  values.set([-0, 1, 1 + 2 ** -27, -Infinity, Infinity, NaN, Number.MIN_VALUE]);
+  const input = np.fromFloat64Array(values, [values.length]);
+  const centered = np.subtract(np.subtract(input, 0), 0);
+  const scaled = np.multiply(centered, 1 - 2 ** -27);
+  const output = np.add(np.add(scaled, -1), 0);
+  const actual = np.toTypedArray(output);
+  const expected = values.map(x => ((x - 0 - 0) * (1 - 2 ** -27) - 1) + 0);
+  expect(actual[2]).toBe(0);
+  expect(actual.every((value, i) => Object.is(value, expected[i]))).toBe(true);
+  actual.fill(42);
+  expect(np.toTypedArray(output)[2]).toBe(0);
+  expect(np.toTypedArray(scaled)[2]).toBe(1);
+});
+
+it('handles offset scalar operations in both orders with independent exports', () => {
+  const data = Float64Array.of(99, -0, 3, -7, Infinity, -Infinity, NaN, Number.MIN_VALUE, 9, 2);
+  const a = np.fromFloat64Array(data, [data.length]).getItem('1:');
+  for (const [result, expected] of [
+    [np.subtract(2, a), data.slice(1).map(x => 2 - x)],
+    [np.divide(a, 2), data.slice(1).map(x => x / 2)],
+    [np.divide(2, a), data.slice(1).map(x => 2 / x)],
+  ] as const) {
+    expect(result.sharesMemory(a)).toBe(false);
+    np.toTypedArray(result).fill(42);
+    expect(Array.from(np.toTypedArray(result))).toEqual(Array.from(expected));
+  }
+  expect(Array.from(np.toTypedArray(a))).toEqual(Array.from(data.slice(1)));
+});
+
+it('keeps centered products and squares independent after writes through aliases', () => {
+  const data = new Float64Array(768).fill(4);
+  data[0] = 260;
+  const x = np.fromFloat64Array(data, [256, 3]);
+  const center = np.mean(x, { axis: 0 });
+  const centered = np.subtract(x, center);
+  const rawSquares = np.multiply(x, x);
+  write(x.T, [0, 0], 0);
+  write(center, [0], 1);
+  const weights = np.fromFloat64Array(Float64Array.of(2, 1, 0), [3, 1]);
+  const scores = np.matmul(centered, weights);
+  const squares = np.multiply(scores, scores);
+  write(weights, [0, 0], 0);
+  write(centered, [0, 0], 0);
+  expect(scores.item([0, 0])).toBe(510);
+  write(scores, [0, 0], 1);
+  expect(np.mean(squares, { axis: 0 }).item([0])).toBe(1020);
+  expect(squares.item([0, 0])).toBe(510 ** 2);
+  expect(rawSquares.item([0, 0])).toBe(260 ** 2);
+  expect(x.item([0, 0])).toBe(0);
+  expect(x.sharesMemory(centered)).toBe(false);
+  expect(scores.sharesMemory(squares)).toBe(false);
+});
+
+it('exports deferred vectors into disjoint views without consuming the expression', () => {
+  const n = 65536;
+  const data = Float64Array.from({ length: n }, (_, i) => (i % 27) / 3);
+  data.set([-0, 0, Number.MIN_VALUE, 2 ** 53, Number.MAX_VALUE, -Infinity, Infinity, NaN]);
+  const x = np.fromFloat64Array(data, [n]);
+  const centered = np.subtract(np.subtract(x, 0.1), 0.2);
+  const y = np.add(np.add(np.multiply(centered, 1.25), 0.7), 100);
+  const backing = new Float64Array(n + 2).fill(17);
+  const out = backing.subarray(1, -1);
+  Object.defineProperty(out, 'set', { value() { throw new Error('unexpected set'); } });
+  expect(() => np.copyToFloat64Array(y, backing)).toThrow();
+  expect(backing.every(v => v === 17)).toBe(true);
+  expect(() => np.copyToFloat64Array(y, new Float64Array(new SharedArrayBuffer(n * 8)))).toThrow();
+  for (const expr of [x, centered, y, np.divide(centered, 7)]) {
+    expect(np.copyToFloat64Array(expr, out)).toBe(out);
+    const first = np.toTypedArray(expr);
+    expect(first.every((value, i) => Object.is(value, out[i]))).toBe(true);
+    expect(backing[0]).toBe(17);
+    expect(backing[n + 1]).toBe(17);
+    out.fill(0);
+    const transferred = structuredClone(first, { transfer: [first.buffer] });
+    expect(first.byteLength).toBe(0);
+    expect(np.toTypedArray(expr)).toEqual(transferred);
+  }
+});

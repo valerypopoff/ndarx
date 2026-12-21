@@ -5,7 +5,7 @@ set -euo pipefail
 profile=$1
 major=$2
 case "$profile:$major" in
-  debug:22|debug:24|release:22|release:24) ;;
+  debug:22|debug:24|debug:26|release:22|release:24|release:26) ;;
   *) echo "Unexpected macOS test configuration: $profile $major" >&2; exit 1 ;;
 esac
 
@@ -35,6 +35,8 @@ if [[ $profile == debug ]]; then
   node examples/preprocess-worker.mjs
   node examples/interop.mjs
   node examples/matrix.mjs
+  npm run package:loader
+  npm run test:app
 else
   inputs="$RUNNER_TEMP/inputs"
   cp "$inputs/bindings/ndarx.darwin-arm64.node" .

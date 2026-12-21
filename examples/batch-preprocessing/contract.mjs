@@ -30,7 +30,16 @@ function inspectValues(values, bytes, label, dtype, owned = false) {
     throw new TypeError(`${label}: expected attached ordinary ${arrayType(dtype).name} of exact length`);
   }
   const length = Reflect.get(typedArray, 'length', values);
-  for (let i = 0; i < length; i++) {
+  // Check independent lanes together on both sides of the transfer.
+  // Keep the intrinsic view length even for the final partial group.
+  let i = 0;
+  for (; i + 3 < length; i += 4) {
+    if (!Number.isFinite(values[i]) || !Number.isFinite(values[i + 1]) ||
+        !Number.isFinite(values[i + 2]) || !Number.isFinite(values[i + 3])) {
+      throw new TypeError(`${label}: values must be finite`);
+    }
+  }
+  for (; i < length; i++) {
     if (!Number.isFinite(values[i])) throw new TypeError(`${label}: values must be finite`);
   }
   return buffer;

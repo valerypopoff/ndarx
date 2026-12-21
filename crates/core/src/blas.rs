@@ -888,6 +888,111 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     build_c_contiguous_array(buf, shape, result_dtype)
 }
 
+// Faer 0.19.4 selects GEMM at 32^3 scalar products. On ARM64, smaller
+// tiles can switch to nano-gemm and change the contraction rounding.
+// For narrow outputs accumulate each row in GEMM's fused feature order.
+#[cfg(all(
+    target_arch = "aarch64",
+    feature = "faer-matmul",
+    not(feature = "openblas")
+))]
+fn centered_fma<const N: usize>(data: &[f64], center: &[f64], weights: &[f64], output: &mut [f64]) {
+    let weights = weights.as_chunks::<N>().0;
+    for (row, dst) in data
+        .chunks_exact(center.len())
+        .zip(output.chunks_exact_mut(N))
+    {
+        let mut scores = [0.; N];
+        for ((&x, &offset), w) in row.iter().zip(center).zip(weights) {
+            let delta = x - offset;
+            for j in 0..N {
+                scores[j] = delta.mul_add(w[j], scores[j]);
+            }
+        }
+        dst.copy_from_slice(&scores);
+    }
+}
+
+/// Center row blocks directly before GEMM. Use the same backend and dot
+/// order as a materialized C-order product, including the final short block.
+pub fn centered_product(a: &NdArray, center: &[f64], weights: &[f64]) -> NdarxResult<Vec<f64>> {
+    if a.dtype() != DType::Float64
+        || !a.is_c_contiguous()
+        || a.ndim() != 2
+        || a.shape()[1] != center.len()
+    {
+        return Err(NdarxError::ValueError("invalid centered input".into()));
+    }
+    let storage = a.read_buffer();
+    let data = try_as_f64(&storage, a.offset(), a.size())
+        .ok_or_else(|| NdarxError::ValueError("invalid centered storage".into()))?;
+    let width = center.len();
+    if !(1..=16).contains(&width)
+        || data.is_empty()
+        || weights.is_empty()
+        || !data.len().is_multiple_of(width)
+        || !weights.len().is_multiple_of(width)
+    {
+        return Err(NdarxError::ValueError("invalid centered product".into()));
+    }
+    let rows = data.len() / width;
+    let cols = weights.len() / width;
+    let size = checked_shape_size(&[rows, cols], "centered product")?;
+    checked_nbytes(&[rows, cols], 8, "centered product")?;
+    let mut output = try_f64_work_buffer(size, "centered product")?;
+    #[cfg(all(
+        target_arch = "aarch64",
+        feature = "faer-matmul",
+        not(feature = "openblas")
+    ))]
+    if width >= 3 && (2..=16).contains(&cols) && rows >= 32768usize.div_ceil(weights.len()) {
+        let kernel = match cols {
+            2 => centered_fma::<2>,
+            3 => centered_fma::<3>,
+            4 => centered_fma::<4>,
+            5 => centered_fma::<5>,
+            6 => centered_fma::<6>,
+            7 => centered_fma::<7>,
+            8 => centered_fma::<8>,
+            9 => centered_fma::<9>,
+            10 => centered_fma::<10>,
+            11 => centered_fma::<11>,
+            12 => centered_fma::<12>,
+            13 => centered_fma::<13>,
+            14 => centered_fma::<14>,
+            15 => centered_fma::<15>,
+            _ => centered_fma::<16>,
+        };
+        kernel(data, center, weights, &mut output);
+        return Ok(output);
+    }
+    let mut block = [0.; 2048];
+    let step = (block.len() / width / 8) * 8;
+    let mut start = 0;
+    while start < rows {
+        // Faer uses a differently rounded small GEMM below 32 combined
+        // rows and columns. Leave at least 32 rows for the last call.
+        let remaining = rows - start;
+        let count = if remaining <= step {
+            remaining
+        } else {
+            step.min((remaining - 32) / 8 * 8)
+        };
+        let end = start + count;
+        let input = &data[start * width..end * width];
+        let out = &mut output[start * cols..end * cols];
+        let part = &mut block[..input.len()];
+        for (row, source) in part.chunks_exact_mut(width).zip(input.chunks_exact(width)) {
+            for ((dst, &v), &offset) in row.iter_mut().zip(source).zip(center) {
+                *dst = v - offset;
+            }
+        }
+        dgemm_auto(part, weights, out, count, width, cols);
+        start = end;
+    }
+    Ok(output)
+}
+
 /// Dense f64 output, preserving C/F input layouts under their storage guards.
 fn matmul_2d_2d_dgemm(
     a_slice: &[f64],

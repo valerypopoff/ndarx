@@ -1,8 +1,8 @@
 /**
  * Binding loader with native-first, Wasm-fallback strategy.
  *
- * Tier 1: Try to load the native .node addon (fastest — BLAS, SIMD, threading)
- * Tier 2: Fall back to the WebAssembly build (portable — ~2-5x slower)
+ * Tier 1: Try to load the native .node addon (fastest вЂ” BLAS, SIMD, threading)
+ * Tier 2: Fall back to the WebAssembly build (portable вЂ” ~2-5x slower)
  *
  * This module is the single point of entry for all binding access.
  * It re-exports everything the native or wasm binding provides so that
@@ -92,7 +92,7 @@ if (!binding) {
       );
     }
   }
-  // Both tiers failed — keep the original native error as primary.
+  // Both tiers failed вЂ” keep the original native error as primary.
   if (!binding && !loadError && wasmErrors.length > 0) {
     loadError = wasmErrors[0];
   }
@@ -114,10 +114,15 @@ if (!binding) {
     primaryErrorLabel,
     loadError?.message ?? 'unknown',
     '',
-    'To fix this:',
-    '  1. Run `npm run build:rs:debug` to build the native addon, or',
-    '  2. Run `npm run build:wasm` to build the Wasm fallback, or',
-    '  3. Install a prebuilt binary: `npm install` (on a supported platform)',
+    ...(forceWasm ? [
+      'Remove NDARX_FORCE_WASM to allow native loading, or install a root archive built with Wasm.',
+    ] : [
+      'In a standalone app, install the matching native platform archive alongside ndarx,',
+      'or use a root archive built with Wasm. A native checkout build alone does not bundle the addon.',
+    ]),
+    'Run build commands in the ndarx source checkout only.',
+    forceWasm ? 'Run `npm run build:wasm` before packing again.'
+      : 'Run `npm run build:debug`, then `npm run create:app -- ../my-app` for a new local app.',
   ].join('\n');
   throw new Error(msg);
 }
@@ -191,7 +196,9 @@ const STABLE_BACKEND_METHODS = [
   'astype',
   'booleanMask',
   'broadcastTo',
+  'clip',
   'copy',
+  'filterRows',
   'flatten',
   'getItem',
   'item',
@@ -215,6 +222,17 @@ const STABLE_BACKEND_METHODS = [
   'prodAxis',
   'reshape',
   'sharesMemory',
+  'sensorEnergy',
+  'sensorMeans',
+  'sensorScores',
+  'stableArgsort', 'gatherIndices', 'toI32TypedArray', 'readRowsF64',
+  'diff', 'cumsum',
+  'normAll',
+  'normAxis',
+  'rmsAll',
+  'rmsAxis',
+  'nanSpreadAll',
+  'nanSpreadAxis',
   'stdAll',
   'stdAxis',
   'sumAll',
@@ -223,6 +241,14 @@ const STABLE_BACKEND_METHODS = [
   'toF32TypedArray',
   'toF64Array',
   'toF64TypedArray',
+  'toF64TypedArrayInto',
+  'finiteColumnPair',
+  'refillF64',
+  'snapshotForAdd',
+  'addIntoF64',
+  'copyF64Into',
+  'addToF64',
+  'toUint8ClampedArray',
   'varAll',
   'varAxis',
 ] as const;
@@ -263,6 +289,23 @@ for (const name of STABLE_BACKEND_METHODS) {
 }
 
 const intrinsicApply = Reflect.apply;
+
+/** @internal Older native builds keep the eager binary kernel. */
+export const nativeVectorAdd = bindingTier === 'native'
+  && stableBackendMethods.has('snapshotForAdd') && stableBackendMethods.has('addToF64');
+export const nativeReadRows = bindingTier === 'native' && stableBackendMethods.has('readRowsF64');
+export const nativeCopyInto = bindingTier === 'native' && stableBackendMethods.has('copyF64Into');
+export const wasmCopyInto = bindingTier === 'wasm' && stableBackendMethods.has('toF64TypedArrayInto');
+export const wasmFinitePair = bindingTier === 'wasm' && stableBackendMethods.has('finiteColumnPair');
+export const nativeAddInto = bindingTier === 'native' && stableBackendMethods.has('addIntoF64');
+// Older addons and Wasm use the JS projection tree.
+export const nativeProjectionSums = bindingTier === 'native' && typeof binding.projectionSquareSums === 'function'
+  ? binding.projectionSquareSums as (data: Float64Array, means: Float64Array, weights: Float64Array) => number[]
+  : undefined;
+export const nativeProjectionSums64 = bindingTier === 'native' && typeof binding.projectionSquareSums64 === 'function'
+  ? binding.projectionSquareSums64 as typeof nativeProjectionSums
+  : undefined;
+export const hasRowMask = stableBackendMethods.has('filterRows');
 
 const requireTrustedBackendReceiver = (receiver: unknown): object => {
   if (!isTrustedNdArray(receiver)) {
@@ -409,7 +452,7 @@ const wrapPrototypeMethod = (name: string, promoteLiteArguments = true): void =>
 
 const AXIS_VECTOR_METHODS = new Set([
   'sumAxis', 'meanAxis', 'minAxis', 'maxAxis', 'argminAxis', 'argmaxAxis', 'prodAxis',
-  'nansumAxis', 'nanmeanAxis', 'nanminAxis', 'nanmaxAxis', 'varAxis', 'stdAxis',
+  'nansumAxis', 'nanmeanAxis', 'nanminAxis', 'nanmaxAxis', 'varAxis', 'stdAxis', 'nanSpreadAxis', 'normAxis', 'rmsAxis',
 ]);
 
 const preflightPrototypeVectorArguments = (
@@ -485,6 +528,7 @@ const _rawMultiplyBinding = binding.multiply as RawBinaryBinding | undefined;
 const _rawDivideBinding = binding.divide as RawBinaryBinding | undefined;
 const _rawZerosBinding = binding.zeros as
   (shape: number[], dtype?: string | null) => INdArray;
+const rawFull = binding.full as (shape: number[], value: number, dtype: string) => INdArray;
 const _rawFromFloat64Array = binding.fromFloat64Array as
   (data: Float64Array, shape: number[]) => INdArray;
 const _rawAddInto = binding.addInto as RawBinaryIntoBinding | undefined;
@@ -504,7 +548,35 @@ const _rawLogInto = binding.logInto as RawUnaryIntoBinding | undefined;
 const _rawKernelFma = binding.kernelFma as
   | ((a: INdArray, b: INdArray, c: INdArray) => INdArray)
   | undefined;
+const rawPercentileVector = binding.percentileVector as (
+  a: Float64Array, levels: number[], keep: boolean, list: boolean,
+) => INdArray;
+const rawPercentile = binding.linearPercentile as (
+  a: INdArray, levels: number[], axis: number, keep: boolean, list: boolean,
+) => INdArray;
+const rawStableQr = binding.linalgQr as RawQrBinding;
+const rawLstsqDiagnostics = binding.linalgLstsqDiagnostics as Function;
+const rawStableSvd = binding.linalgSvd as RawSvdBinding;
+// Only for non-escaping results owned by a synchronous operation.
+const wasmFree = bindingTier === 'wasm' ? findPrototypeDescriptor('free')?.value : undefined;
+export function releasePrivateTemporary(value: unknown): void {
+  if (wasmFree) intrinsicApply(wasmFree, requireTrustedBackendReceiver(value), []);
+}
+
+const rawFrameFilter = binding.filterRealFrame as Function | undefined;
+const rawInverseRealSpectrum = binding.inverseRealSpectrum as Function;
+const rawRealSpectrum = binding.realSpectrum as Function;
+const rawFourierTransform = binding.fourierTransform as Function;
+const _rawStableMatrixKernels = {
+  corrcoef: binding.linalgCorrcoef as RawUnaryBinding,
+  cov: binding.linalgCov as RawUnaryBinding,
+  cholesky: binding.linalgCholesky as RawUnaryBinding,
+} as const;
+const rawMask = { isfinite: binding.isfinite as RawUnaryBinding, logicalNot: binding.logicalNot as RawUnaryBinding };
+const rawWhere = binding.where as (condition: INdArray, x: INdArray, y: INdArray) => INdArray;
 const _rawStableBinaryKernels = {
+  logicalAnd: binding.logicalAnd as RawBinaryBinding,
+  logicalOr: binding.logicalOr as RawBinaryBinding,
   add: binding.add as RawBinaryBinding,
   subtract: binding.subtract as RawBinaryBinding,
   multiply: binding.multiply as RawBinaryBinding,
@@ -517,6 +589,8 @@ const _rawStableBinaryKernels = {
   greater: binding.greater as RawBinaryBinding,
   greaterEqual: binding.greaterEqual as RawBinaryBinding,
   dot: binding.dot as RawBinaryBinding,
+  solve: binding.linalgSolve as RawBinaryBinding,
+  lstsq: binding.linalgLstsq as RawBinaryBinding,
   matmul: binding.matmul as RawBinaryBinding,
 } as const;
 export type StableBinaryKernel = keyof typeof _rawStableBinaryKernels;
@@ -557,19 +631,19 @@ const _rawMaxAllScalar = binding.maxAllScalar as RawScalarReductionBinding | und
 
 const ARENA_RESULT_FUNCTIONS = [
   // Creation
-  'zeros', 'ones', 'empty', 'fromFloat32Array', 'fromFloat64Array', 'fromInt32Array', 'array', 'linspace', 'full',
+  'zeros', 'ones', 'empty', 'fromFloat32Array', 'fromFloat64Array', 'fromInt32Array', 'fromUint8Array', 'array', 'linspace', 'full',
   'eye', 'diag', 'tril', 'triu',
   // Ufuncs / comparisons
   'addScalar', 'subtractScalar', 'multiplyScalar', 'divideScalar', 'power', 'powerScalar',
   'negative', 'abs', 'sqrt', 'exp', 'log',
   'equal', 'notEqual', 'less', 'lessEqual', 'greater', 'greaterEqual',
   // Linalg / where / clip
-  'dot', 'matmul', 'where', 'clipArray',
+  'dot', 'matmul', 'matmulUint8', 'denseFloat64', 'denseRead', 'where', 'clipArray',
   // Sort / concat
   'sort', 'argsort', 'searchsorted',
   'concatenate', 'stack', 'vstack', 'hstack', 'split', 'splitEqual',
   // Linalg namespace functions
-  'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv', 'linalgEigvalsComplex',
+  'percentileVector', 'linearPercentile', 'fourierTransform', 'realSpectrum', 'inverseRealSpectrum', 'linalgCorrcoef', 'linalgCov', 'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv', 'linalgEigvalsComplex',
   // 5.1 native hot-path kernels
   'kernelQuantileAll', 'kernelQuantileAxis', 'kernelHistogramFromEdges',
   'kernelRavelMultiIndex', 'kernelUnravelIndex', 'kernelVecdot',
@@ -595,10 +669,10 @@ const ARENA_RESULT_METHODS = [
   'booleanMask', 'take', 'flatten',
   'sumAxis', 'meanAxis', 'minAxis', 'maxAxis', 'argminAxis', 'argmaxAxis', 'prodAxis',
   'nansumAxis', 'nanmeanAxis', 'nanminAxis', 'nanmaxAxis',
-  'varAxis', 'stdAxis', 'cumsum', 'cumprod',
+  'varAxis', 'stdAxis', 'nanSpreadAxis', 'normAxis', 'rmsAxis', 'stableArgsort', 'gatherIndices', 'diff', 'cumsum', 'cumprod',
 ];
 
-// Methods that accept NdArray arguments but aren't arena-tracked — still need arg promotion.
+// Methods that accept NdArray arguments but aren't arena-tracked вЂ” still need arg promotion.
 const NDARRAY_ARG_METHODS = [
   'sharesMemory', 'mayShareMemory',
   'setSliceArray', 'setBooleanMaskScalar', 'setItem',
@@ -615,8 +689,8 @@ const DIRECT_OUTPUT_METHODS = ['cumsumInto', 'cumprodInto'];
 //
 // Shape, strides, dtype, ndim, size, and nbytes are immutable for a given
 // NdArray instance (mutations change data values, not array metadata).
-// Caching them on the JS side eliminates ~0.57 µs FFI cost per repeated
-// access — critical for tight loops like `for (let i = 0; i < a.shape[0]; i++)`.
+// Caching them on the JS side eliminates ~0.57 Вµs FFI cost per repeated
+// access вЂ” critical for tight loops like `for (let i = 0; i < a.shape[0]; i++)`.
 // ---------------------------------------------------------------------------
 
 const _shapeCache = new WeakMap<object, readonly number[]>();
@@ -1107,11 +1181,12 @@ export const loaderRuntimeMetadata: LoaderRuntimeMetadata = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
-// Universal NdArrayLite → native promotion for raw binding exports.
+// Universal NdArrayLite в†’ native promotion for raw binding exports.
 // Every exported native function auto-promotes NdArrayLite args so callers
 // never hit "Failed to recover NdArray type from napi value".
 // ---------------------------------------------------------------------------
-function _promoteArg(a: unknown): unknown {
+const joinInput = bindingTier === 'wasm' ? findPrototypeDescriptor('joinInput')?.value : undefined;
+function _promoteArg(a: unknown, join?: string): unknown {
   if (isNdArrayLite(a)) return promote(a);
   if (Array.isArray(a)) {
     let hasLite = false;
@@ -1121,11 +1196,14 @@ function _promoteArg(a: unknown): unknown {
     const promoted = hasLite ? a.map((x: unknown) => promote(x)) : a;
 
     // wasm-bindgen converts `NdArray[]` parameters through owned class values,
-    // which consumes the JavaScript wrappers in the supplied list. Pass copies
-    // so concatenate/stack-style facade calls never invalidate caller inputs.
+    // which consumes the supplied wrappers. For synchronous read-only joins
+    // give it fresh handles, retaining copy semantics on older adapters.
     if (bindingTier === 'wasm' && promoted.some(isNdArrayInstance)) {
       return promoted.map((x: unknown) => {
-        if (isTrustedNdArray(x)) return invokeStableBackendMethod(x, 'copy');
+        if (isTrustedNdArray(x)) {
+          if (join && typeof joinInput === 'function') return intrinsicApply(joinInput, x, [join !== 'stack']);
+          return invokeStableBackendMethod(x, 'copy');
+        }
         return isNdArrayInstance(x) ? (x as INdArray).copy() : x;
       });
     }
@@ -1139,9 +1217,10 @@ const ARENA_RESULT_FUNCTION_SET = new Set(ARENA_RESULT_FUNCTIONS);
 for (const key of Object.keys(binding)) {
   const val = (binding as Record<string, unknown>)[key];
   if (typeof val === 'function' && key !== 'NdArray') {
+    const joining = key === 'concatenate' || key === 'stack' || key === 'vstack' || key === 'hstack';
     _wrappedBinding[key] = function (this: unknown, ...args: unknown[]) {
       try {
-        for (let i = 0; i < args.length; i++) args[i] = _promoteArg(args[i]);
+        for (let i = 0; i < args.length; i++) args[i] = _promoteArg(args[i], joining && i === 0 ? key : undefined);
         const result = trustNdArrayResults(intrinsicApply(val as Function, this, args));
         if (!ARENA_RESULT_FUNCTION_SET.has(key) || activeArenaDepth === 0) return result;
         return trackArenaResultIn(result, currentArena());
@@ -1166,6 +1245,7 @@ type ArrayFactoryBindings = {
   fromFloat64Array(data: Float64Array, shape: number[]): INdArray;
   fromFloat32Array(data: Float32Array, shape: number[]): INdArray;
   fromInt32Array(data: Int32Array, shape: number[]): INdArray;
+  fromUint8Array(data: Uint8Array, shape: number[], single: boolean): INdArray;
   array(data: number[], shape: number[], dtype?: string | null): INdArray;
   linspace(start: number, stop: number, num?: number | null, dtype?: string | null): INdArray;
 };
@@ -1180,25 +1260,27 @@ const requireOptionalBinding = <T>(name: string, binding: T | undefined): T => {
 const emptyBinding = requireOptionalBinding('empty', arrayFactoryBindings.empty);
 export const empty = (shape: readonly number[], dtype?: string | null): INdArray =>
   emptyBinding(validateShapeVector(shape, 'empty shape'), dtype ?? null);
-type TypedInput = Float32Array | Float64Array | Int32Array;
+type TypedInput = Float32Array | Float64Array | Int32Array | Uint8Array;
 const validateTypedArrayAttachment = Uint8Array.prototype.values;
 const typedArrayByteOffset = Object.getOwnPropertyDescriptor(
   Object.getPrototypeOf(Uint8Array.prototype), 'byteOffset',
 )?.get;
 
-function typedArrayFactory<T extends TypedInput>(
+function typedArrayFactory<T extends TypedInput, R = INdArray>(
   Storage: {
     readonly name: string;
     readonly BYTES_PER_ELEMENT: number;
     new (buffer: ArrayBufferLike, offset: number, length: number): T;
     new (source: T): T;
   },
-  importArray: (data: T, shape: number[]) => INdArray,
+  importArray: (data: T, shape: number[]) => R,
+  outputItemSize = Storage.BYTES_PER_ELEMENT,
+  ownSnapshot: boolean | ((view: T) => T) = false,
 ) {
   const name = `from${Storage.name}`;
-  return (data: T, shape: readonly number[]): INdArray => {
+  return (data: T, shape: readonly number[]): R => {
     const normalizedShape = validateShapeVector(shape, `${name} shape`);
-    const expected = checkedArrayByteSize(normalizedShape, Storage.BYTES_PER_ELEMENT, `${name} output`);
+    const expected = checkedArrayByteSize(normalizedShape, outputItemSize, `${name} output`);
     if (intrinsicTypedArrayName(data) !== Storage.name) {
       throw new TypeError(`${name} expects a ${Storage.name}`);
     }
@@ -1209,17 +1291,115 @@ function typedArrayFactory<T extends TypedInput>(
       throw new RangeError(`[NDARX_E_VALUE] ${name}: data length ${length} does not match shape size ${expected}`);
     }
     // wasm-bindgen reads .length. Give both adapters a fixed view with no
-    // caller properties and copy only shared storage before entering Rust.
+    // caller properties. A deferred import must own even ordinary bytes.
     if (!typedArrayByteOffset) throw new TypeError('TypedArray byteOffset getter is unavailable');
     const buffer = intrinsicTypedArrayBuffer(data);
     const view = new Storage(buffer, intrinsicApply(typedArrayByteOffset, data, []), length);
-    return importArray(isSharedArrayBuffer(buffer) ? new Storage(view) : view, normalizedShape);
+    if (typeof ownSnapshot === 'function') return importArray(ownSnapshot(view), normalizedShape);
+    return importArray(ownSnapshot || isSharedArrayBuffer(buffer) ? new Storage(view) : view, normalizedShape);
   };
 }
 
+export const nativeColumns = bindingTier === 'native'
+  && typeof binding.scoreMeans === 'function'
+  && typeof binding.centeredProduct === 'function' && typeof binding.snapshotMeans === 'function'
+  ? Object.freeze({
+      energy: typeof binding.centeredEnergy === 'function' && process.arch === 'arm64'
+        ? binding.centeredEnergy as (data: INdArray, center: Float64Array, weights: Float64Array) => Float64Array
+        : undefined,
+      product: binding.centeredProduct as (data: INdArray, center: Float64Array, weights: Float64Array) => Float64Array,
+      scoreMeans: binding.scoreMeans as (data: Float64Array, width: number, square: boolean) => Float64Array,
+      means: binding.snapshotMeans as (data: INdArray, square: boolean) => Float64Array,
+    })
+  : undefined;
+
+// Older adapters keep their existing product and reduction paths.
+export const sensorFusion = stableBackendMethods.has('sensorEnergy')
+  && (nativeColumns !== undefined || (bindingTier === 'wasm'
+    && stableBackendMethods.has('sensorMeans') && stableBackendMethods.has('sensorScores')));
+
 export const fromFloat64Array = typedArrayFactory<Float64Array>(Float64Array, arrayFactoryBindings.fromFloat64Array);
+// Use the same shape, attachment, offset and shared-input checks as a new
+// import. Never recycle an experimental arena's tracked wrapper.
+export const canReuseScopedMatrix = () => bindingTier === 'native'
+  && stableBackendMethods.has('refillF64') && activeArenaDepth === 0;
+export function refillScopedMatrix(raw: INdArray, data: Float64Array, shape: number[]): INdArray {
+  return typedArrayFactory<Float64Array>(Float64Array, (view, dimensions) =>
+    invokeStableBackendMethod(raw, 'refillF64', [view]) ? raw : arrayFactoryBindings.fromFloat64Array(view, dimensions)
+  )(data, shape);
+}
+
+// Synchronous read only. Snapshot shared storage once across both passes.
+export const float64ReadView = typedArrayFactory<Float64Array, Float64Array>(Float64Array, view => view);
+export const float32ReadView = typedArrayFactory<Float32Array, Float32Array>(Float32Array, view => view);
 export const fromFloat32Array = typedArrayFactory<Float32Array>(Float32Array, arrayFactoryBindings.fromFloat32Array);
 export const fromInt32Array = typedArrayFactory<Int32Array>(Int32Array, arrayFactoryBindings.fromInt32Array);
+// Some repeated Wasm exports leave many fixed ArrayBuffer pages resident
+// after GC. A bounded resizable backing uses V8's page allocator. Always
+// expose a fixed-length view and never share the destination with an input.
+function boundedVector(length: number): Float64Array {
+  const bytes = length * Float64Array.BYTES_PER_ELEMENT;
+  // The project targets ES2022 declarations, before this Node 22 overload.
+  const Backing = ArrayBuffer as new (size: number, options: { maxByteLength: number }) => ArrayBuffer;
+  const backing = new Backing(bytes, { maxByteLength: bytes });
+  return new Float64Array(backing, 0, length);
+}
+// Limit the different backing-store contract to the measured runtime.
+// Older modules continue to allocate inside toF64TypedArray.
+export const wasmMatrixOutput = bindingTier === 'wasm' && process.platform === 'win32'
+  && process.arch === 'x64' && process.versions.node.startsWith('22.')
+  && stableBackendMethods.has('toF64TypedArrayInto') ? boundedVector : undefined;
+
+const vectorInto = bindingTier === 'wasm'
+  && typeof _wrappedBinding.scalarVectorInto === 'function'
+  ? _wrappedBinding.scalarVectorInto as (data: Float64Array, ops: string, scalars: Float64Array, out: Float64Array) => void
+  : undefined;
+const copyVector = (data: Float64Array): Float64Array => {
+  if (!vectorInto || process.platform !== 'darwin') return new Float64Array(data);
+  const copy = boundedVector(data.length);
+  copy.set(data);
+  return copy;
+};
+export const wasmDense = bindingTier === 'wasm'
+  && ['denseFloat64', 'denseSource', 'denseSnapshot', 'denseRead'].every(name => typeof _wrappedBinding[name] === 'function')
+  ? Object.freeze({
+      vector: typeof _wrappedBinding.scalarVector === 'function' ? Object.freeze({
+        privateBuffer: boundedVector,
+        snapshot: typedArrayFactory<Float64Array, Float64Array>(Float64Array, data => data, 8, copyVector),
+        copy: copyVector,
+        into: vectorInto,
+        run: vectorInto && process.platform === 'darwin' ? (data: Float64Array, ops: string, scalars: Float64Array) => {
+          const out = boundedVector(data.length);
+          vectorInto(data, ops, scalars, out);
+          return out;
+        } : _wrappedBinding.scalarVector as (data: Float64Array, ops: string, scalars: Float64Array) => Float64Array,
+      }) : undefined,
+      source: typedArrayFactory<Float64Array, object>(Float64Array,
+        _wrappedBinding.denseSource as (data: Float64Array, shape: number[]) => object),
+      snapshot: _wrappedBinding.denseSnapshot as (source: object) => Float64Array,
+      read: _wrappedBinding.denseRead as (source: object, op: string, ddof: number, keepdims: boolean) => INdArray,
+      run: _wrappedBinding.denseFloat64 as (
+        data: Float64Array, width: number, center: Float64Array, scale: Float64Array,
+        operation: string, ddof: number, keepdims: boolean,
+      ) => INdArray,
+    })
+  : undefined;
+export const wasmByteProjection = bindingTier === 'wasm'
+  && typeof _wrappedBinding.matmulUint8 === 'function'
+  && typeof _wrappedBinding.matmulUint8Clamped === 'function'
+  ? Object.freeze({
+      snapshot: typedArrayFactory<Uint8Array, Uint8Array>(Uint8Array, data => data, 8, true),
+      product: _wrappedBinding.matmulUint8 as (bytes: Uint8Array, rows: number, weights: INdArray) => INdArray,
+      clamped: _wrappedBinding.matmulUint8Clamped as (bytes: Uint8Array, rows: number, weights: INdArray) => Uint8ClampedArray,
+    })
+  : undefined;
+const bytesToDouble = typedArrayFactory<Uint8Array>(Uint8Array,
+  (data, shape) => arrayFactoryBindings.fromUint8Array(data, shape, false), 8);
+const bytesToSingle = typedArrayFactory<Uint8Array>(Uint8Array,
+  (data, shape) => arrayFactoryBindings.fromUint8Array(data, shape, true), 4);
+export function fromUint8Array(data: Uint8Array, shape: readonly number[], dtype: 'float32' | 'float64'): INdArray {
+  return (dtype === 'float32' ? bytesToSingle : bytesToDouble)(data, shape);
+}
 // Route Lite promotion through the validated factory, including SAB snapshots.
 __setNativePromoter((data, shape) => fromFloat64Array(data, shape));
 export const array = (
@@ -1380,9 +1560,9 @@ interface WrappedBindingCapabilities {
   kernelRfft?: (real: INdArray) => INdArray[];
   kernelRfftInto?: RawFftRealIntoBinding;
   kernelIrfft?: RawIrfftBinding;
-  kernelSin?: RawUnaryBinding;
-  kernelCos?: RawUnaryBinding;
-  kernelTan?: RawUnaryBinding;
+  kernelSin: RawUnaryBinding;
+  kernelCos: RawUnaryBinding;
+  kernelTan: RawUnaryBinding;
   kernelAsin?: RawUnaryBinding;
   kernelAcos?: RawUnaryBinding;
   kernelAtan?: RawUnaryBinding;
@@ -1393,14 +1573,14 @@ interface WrappedBindingCapabilities {
   kernelAcosh?: RawUnaryBinding;
   kernelAtanh?: RawUnaryBinding;
   kernelExp2?: RawUnaryBinding;
-  kernelLog2?: RawUnaryBinding;
-  kernelLog10?: RawUnaryBinding;
-  kernelLog1p?: RawUnaryBinding;
-  kernelExpm1?: RawUnaryBinding;
-  kernelFloor?: RawUnaryBinding;
-  kernelCeil?: RawUnaryBinding;
-  kernelRound?: RawUnaryBinding;
-  kernelTrunc?: RawUnaryBinding;
+  kernelLog2: RawUnaryBinding;
+  kernelLog10: RawUnaryBinding;
+  kernelLog1p: RawUnaryBinding;
+  kernelExpm1: RawUnaryBinding;
+  kernelFloor: RawUnaryBinding;
+  kernelCeil: RawUnaryBinding;
+  kernelRound: RawUnaryBinding;
+  kernelTrunc: RawUnaryBinding;
   kernelSign?: RawUnaryBinding;
   kernelSquare?: RawUnaryBinding;
   kernelReciprocal?: RawUnaryBinding;
@@ -1480,7 +1660,7 @@ export const {
   linalgMatrixRank: linalgMatrixRankBinding,
   linalgPinv: linalgPinvBinding,
   linalgEigvalsComplex: linalgEigvalsComplexBinding,
-  // 5.1 native hot-path kernels (optional on wasm tier)
+  // Shared kernels and optional backend accelerators
   kernelQuantileAll,
   kernelQuantileAxis,
   kernelHistogramFromEdges,
@@ -1589,6 +1769,81 @@ const trackIfArenaActive = <T>(value: T): T => {
   return trackArenaResultIn(value, currentArena());
 };
 
+/** @internal The facade supplies validated levels and a normalized axis. */
+export const invokeStablePercentile = (
+  input: unknown, levels: number[], axis: number, keep: boolean, list: boolean,
+): INdArray => {
+  const result = ArrayBuffer.isView(input)
+    ? intrinsicApply(rawPercentileVector, binding, [input, levels, keep, list]) as INdArray
+    : intrinsicApply(rawPercentile, binding, [requireTrustedBackendReceiver(input), levels, axis, keep, list]) as INdArray;
+  return trackIfArenaActive(trustNdArrayResults(result));
+};
+
+export function invokeLstsqDiagnostics(design: unknown, targets: unknown, report: Float64Array): INdArray {
+  const args = [requireTrustedBackendReceiver(design), requireTrustedBackendReceiver(targets), report];
+  const fit = intrinsicApply(rawLstsqDiagnostics, binding, args) as INdArray;
+  return trackIfArenaActive(trustNdArrayResults(fit));
+}
+
+/** @internal Capture both reduced factors before experimental adapter wrapping. */
+export const invokeStableQr = (input: unknown): [INdArray, INdArray] => {
+  const array = requireTrustedBackendReceiver(input) as INdArray;
+  return trackIfArenaActive(trustNdArrayResults(intrinsicApply(rawStableQr, binding, [array])));
+};
+
+/** @internal Capture all three factors before experimental adapter wrapping. */
+export const invokeStableSvd = (input: unknown): [INdArray, INdArray, INdArray] => {
+  const array = requireTrustedBackendReceiver(input) as INdArray;
+  const factors = intrinsicApply(rawStableSvd, binding, [array]);
+  return trackIfArenaActive(trustNdArrayResults(factors));
+};
+
+// Older bindings keep the composed path. Give wasm-bindgen a clean span
+// so caller properties cannot override its length or byte offset.
+export const filterRealFrame = typeof rawFrameFilter === 'function' && typedArrayByteOffset
+  ? (samples: Float64Array, length: number, gain: unknown, output: Float64Array): void => {
+      const view = new Float64Array(intrinsicTypedArrayBuffer(samples),
+        intrinsicApply(typedArrayByteOffset, samples, []), length);
+      const response = requireTrustedBackendReceiver(gain);
+      const buffer = intrinsicTypedArrayBuffer(output);
+      const offset = intrinsicApply(typedArrayByteOffset, output, []);
+      if (bindingTier === 'wasm') {
+        intrinsicApply(rawFrameFilter, binding, [view, response, new Float64Array(buffer, offset, length)]);
+      } else {
+        intrinsicApply(rawFrameFilter, binding, [view, response, buffer, offset]);
+      }
+    }
+  : undefined;
+
+export const invokeStableInverseRealSpectrum = (real: unknown, imag: unknown, n: number): INdArray => {
+  const result = intrinsicApply(rawInverseRealSpectrum, binding,
+    [requireTrustedBackendReceiver(real), requireTrustedBackendReceiver(imag), n]) as INdArray;
+  return trackIfArenaActive(trustNdArrayResults(result));
+};
+
+export const invokeStableRealSpectrum = (real: unknown): INdArray[] => {
+  const result = intrinsicApply(rawRealSpectrum, binding, [requireTrustedBackendReceiver(real)]) as INdArray[];
+  return trackIfArenaActive(trustNdArrayResults(result));
+};
+
+/** @internal Both bindings borrow the real input twice for real-only calls. */
+export const invokeStableFourier = (real: unknown, imag: unknown, inverse: boolean): INdArray[] => {
+  const re = requireTrustedBackendReceiver(real);
+  const im = imag === undefined ? re : requireTrustedBackendReceiver(imag);
+  const result = intrinsicApply(rawFourierTransform, binding, [re, im, imag !== undefined, inverse]) as INdArray[];
+  return trackIfArenaActive(trustNdArrayResults(result));
+};
+
+/** @internal Invoke a captured unary matrix operation after validation. */
+export const invokeStableMatrixKernel = (
+  name: keyof typeof _rawStableMatrixKernels,
+  input: unknown,
+): INdArray => {
+  const array = requireTrustedBackendReceiver(input) as INdArray;
+  const result = intrinsicApply(_rawStableMatrixKernels[name], binding, [array]) as INdArray;
+  return trackIfArenaActive(trustNdArrayResults(result));
+};
+
 /** @internal Invoke a captured binary kernel after the stable facade validates its operands. */
 export const invokeStableBinaryKernel = (
   name: StableBinaryKernel,
@@ -1606,6 +1861,77 @@ export const invokeStableBinaryKernel = (
   );
   return trackIfArenaActive(result);
 };
+
+const rawInfinityMask = binding.infinityMask as (a: INdArray, sign: number) => INdArray;
+const rawNanToNum = binding.nanToNum as (a: INdArray, nan: number, pos: number, neg: number) => INdArray;
+
+export function invokeInfinityMask(a: INdArray, sign: -1 | 0 | 1): INdArray {
+  return trackIfArenaActive(trustNdArrayResults(intrinsicApply(rawInfinityMask, binding,
+    [requireTrustedBackendReceiver(a), sign]) as INdArray));
+}
+
+export function invokeNanToNum(a: INdArray, nan: number, pos: number, neg: number): INdArray {
+  return trackIfArenaActive(trustNdArrayResults(intrinsicApply(rawNanToNum, binding,
+    [requireTrustedBackendReceiver(a), nan, pos, neg]) as INdArray));
+}
+
+export function invokeMask(name: keyof typeof rawMask, a: INdArray): INdArray {
+  return trackIfArenaActive(trustNdArrayResults(intrinsicApply(rawMask[name], binding,
+    [requireTrustedBackendReceiver(a)]) as INdArray));
+}
+
+export const channelSpread32 = binding.channelSpread32 as (data: Float32Array, width: number) => Float64Array;
+export const channelSpread64 = binding.channelSpread64 as (data: Float64Array, width: number) => Float64Array;
+const rawIsclose = binding.isclose as (a: INdArray, b: INdArray, r: number, t: number, nan: boolean) => INdArray;
+const rawAllclose = binding.allclose as (a: INdArray, b: INdArray, r: number, t: number, nan: boolean) => boolean;
+
+export function invokeClose(name: 'isclose' | 'allclose', x: INdArray | number, y: INdArray | number,
+  dtype: string, rtol: number, atol: number, equalNan: boolean): INdArray | boolean {
+  const value = typeof x === 'number' ? x : y;
+  const scalar = typeof value === 'number'
+    ? trustNdArrayResults(intrinsicApply(rawFull, binding, [[], value, dtype])) : undefined;
+  try {
+    const a = typeof x === 'number' ? scalar! : requireTrustedBackendReceiver(x);
+    const b = typeof y === 'number' ? scalar! : requireTrustedBackendReceiver(y);
+    if (name === 'allclose') return intrinsicApply(rawAllclose, binding, [a, b, rtol, atol, equalNan]) as boolean;
+    return trackIfArenaActive(trustNdArrayResults(intrinsicApply(rawIsclose, binding, [a, b, rtol, atol, equalNan]) as INdArray));
+  } finally {
+    if (scalar) releasePrivateTemporary(scalar);
+  }
+}
+
+export function invokeWhere(condition: INdArray, x: INdArray | number, y: INdArray | number, dtype: 'float32' | 'float64'): INdArray {
+  const operand = (value: INdArray | number) => typeof value === 'number'
+    ? trustNdArrayResults(intrinsicApply(rawFull, binding, [[], value, dtype]))
+    : requireTrustedBackendReceiver(value) as INdArray;
+  const mask = requireTrustedBackendReceiver(condition);
+  const left = operand(x);
+  try {
+    const right = operand(y);
+    try {
+      return trackIfArenaActive(trustNdArrayResults(intrinsicApply(rawWhere, binding, [mask, left, right]) as INdArray));
+    } finally {
+      if (typeof y === 'number') releasePrivateTemporary(right);
+    }
+  } finally {
+    if (typeof x === 'number') releasePrivateTemporary(left);
+  }
+}
+
+/** The comparison kernel broadcasts a rank-zero value without copying the column.
+ * Keep this private scalar out of any surrounding arena and release it immediately. */
+export function compareWithScalar(
+  name: StableBinaryKernel, array: INdArray, value: number, scalarOnLeft: boolean, dtype: string,
+): INdArray {
+  const scalar = trustNdArrayResults(intrinsicApply(rawFull, binding, [[], value, dtype]));
+  try {
+    return scalarOnLeft
+      ? invokeStableBinaryKernel(name, scalar, array)
+      : invokeStableBinaryKernel(name, array, scalar);
+  } finally {
+    releasePrivateTemporary(scalar);
+  }
+}
 
 /** @internal Invoke a captured scalar binary kernel after the stable facade validates its operands. */
 export const invokeStableScalarBinaryKernel = (
@@ -1631,7 +1957,7 @@ export const invokeStableScalarBinaryKernel = (
   return trackIfArenaActive(result);
 };
 
-// JS fast-path *Into functions: avoid triple NdArrayLite→native promotion
+// JS fast-path *Into functions: avoid triple NdArrayLiteв†’native promotion
 function _sameLiteShape(left: NdArrayLite, right: NdArrayLite): boolean {
   return left.shape.length === right.shape.length
     && left.shape.every((dimension, index) => dimension === right.shape[index]);
@@ -1763,7 +2089,7 @@ export const maxAllScalar = (a: INdArray): number =>
   typeof maxAllScalarBinding === 'function' ? maxAllScalarBinding(promoteBindingArg(a)) : a.maxAll();
 
 // Internal raw exports for hot paths that handle arena tracking separately.
-// These bypass the auto-promotion wrapper — callers must promote NdArrayLite themselves.
+// These bypass the auto-promotion wrapper вЂ” callers must promote NdArrayLite themselves.
 export const __rawAdd = _rawAddBinding;
 export const __rawSubtract = _rawSubtractBinding;
 export const __rawMultiply = _rawMultiplyBinding;

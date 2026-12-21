@@ -1,28 +1,29 @@
 # Runtime support contract
 
-This page owns the deliberately narrow `0.1.0-alpha.N` runtime floors. [`scripts/package-contract.mjs`](../scripts/package-contract.mjs) owns the machine-readable values, and `npm run runtime:check` prevents package metadata and the retained-package rehearsal or public-promotion workflows from drifting away from them. The validator parses `.github/workflows/release.yml` for concrete retained-package rows and `.github/workflows/publish-candidate.yml` for the public-install rows; missing, duplicate, or extra tuples fail instead of passing because a required string happens to occur elsewhere in YAML. It also parses executable `run` blocks in each native runtime job and requires that job's exact target/floor assertion; comments and unrelated steps do not count as runtime evidence.
+This page owns the `0.1.0-beta.1` runtime floors. [`scripts/package-contract.mjs`](../scripts/package-contract.mjs) owns the machine-readable values, and `npm run runtime:check` prevents package metadata and the retained-package rehearsal or public-promotion workflows from drifting away from them. The validator parses `.github/workflows/release.yml` for concrete retained-package rows and `.github/workflows/publish-candidate.yml` for the public-install rows; missing, duplicate, or extra tuples fail instead of passing because a required string happens to occur elsewhere in YAML. It also parses executable `run` blocks in each native runtime job and requires that job's exact target/floor assertion; comments and unrelated steps do not count as runtime evidence.
 
-Until the first alpha candidate passes the complete retained-artifact workflow and application gates, these are candidate support boundaries rather than a claim that prebuilt packages are publicly available.
+Until the first beta candidate passes the complete retained-artifact workflow and application gates, these are candidate support boundaries rather than a claim that prebuilt packages are publicly available.
 
 ## Node.js
 
 | Runtime | Status |
 |---|---|
-| Node.js 22.x | Supported alpha major; source and retained native/Wasm evidence required |
-| Node.js 24.x | Supported alpha major and release build runtime |
+| Node.js 22.x | Beta target; source and retained native/Wasm evidence required |
+| Node.js 24.x | Beta target and release build runtime |
 | Node.js 23.x | Unsupported non-LTS line |
-| Node.js 25.x and later | Outside `engines` and unsupported; untested future majors are not implied |
+| Node.js 26.x | Beta target. Require the [retained package matrix](development.md#beta-rehearsal). |
+| Node.js 25.x and 27+ | Outside `engines` and unsupported; untested future majors are not implied |
 
-The package engine is exactly <!-- ndarx-claim: node-engine-range -->`>=22 <23 || >=24 <25`<!-- /ndarx-claim -->. The disjoint range intentionally declares only the two target LTS majors supported and leaves Node 23, Node 25, and later outside the contract. The internal workflow predicate accepts only complete stable numeric Node versions (optionally prefixed with `v`) before checking that major, so malformed suffixes cannot pass as runtime evidence. npm reports an engine mismatch as a warning by default and rejects installation only when `engine-strict` is enabled; ndarx does not add a surprise load-time major-version gate. Support is re-evaluated explicitly when the matrix changes.
+The package engine is exactly <!-- ndarx-claim: node-engine-range -->`>=22 <23 || >=24 <25 || >=26 <27`<!-- /ndarx-claim -->. The disjoint range intentionally declares only the three target LTS majors supported and leaves Node 23, Node 25 and 27+ outside the contract. The internal workflow predicate accepts only complete stable numeric Node versions (optionally prefixed with `v`) before checking that major, so malformed suffixes cannot pass as runtime evidence. npm reports an engine mismatch as a warning by default and rejects installation only when `engine-strict` is enabled; ndarx does not add a surprise load-time major-version gate. Support is re-evaluated explicitly when the matrix changes.
 
 ## Native targets and floors
 
-| Package target | Declared alpha floor | Retained-package evidence |
+| Package target | Declared beta floor | Retained-package evidence |
 |---|---|---|
-| `darwin-arm64`, `darwin-x64` | macOS 15 | Node 22 and 24 on explicit `macos-15`/`macos-15-intel` runners |
-| `win32-x64-msvc` | Windows 11 24H2 or Windows Server 2025 | Node 22 and 24 on the explicit `windows-2025` runner; A5 also requires a Windows 11 x64 application run |
-| `linux-arm64-gnu`, `linux-x64-gnu` | glibc 2.36, represented by Debian 12 | Node 22 and 24 in digest-pinned Bookworm images on both architectures |
-| `linux-arm64-musl`, `linux-x64-musl` | musl 1.2.6, represented by Alpine 3.24 | Node 22 and 24 in digest-pinned Alpine images on both architectures |
+| `darwin-arm64`, `darwin-x64` | macOS 15 | Node 22, 24 and 26 on explicit `macos-15`/`macos-15-intel` runners |
+| `win32-x64-msvc` | Windows 11 24H2 or Windows Server 2025 | Node 22, 24 and 26 on the explicit `windows-2025` runner; A5 also requires a Windows 11 x64 application run |
+| `linux-arm64-gnu`, `linux-x64-gnu` | glibc 2.36, represented by Debian 12 | Node 22, 24 and 26 in digest-pinned Bookworm images on both architectures |
+| `linux-arm64-musl`, `linux-x64-musl` | musl 1.2.6, represented by Alpine 3.24 | Node 22, 24 and 26 in digest-pinned Alpine images on both architectures |
 
 These are minimum claimed release environments, not all environments on which the code might happen to load. Older operating systems, older libc versions, Windows arm64, Linux architectures other than x64/arm64, and macOS before 15 are unsupported for the first alpha.
 
@@ -32,7 +33,7 @@ The same target assertion runs on the direct host jobs before and after publicat
 
 ## Node-targeted Wasm
 
-The experimental alpha targets **bounded Node fallback**. Use native for
+The beta targets **bounded Node fallback**. Use native for
 repeated large jobs. These limits apply to the example applications on all
 supported platforms. The general loader still selects Wasm when native is
 missing. It cannot enforce application budgets for arbitrary calling code.
@@ -58,40 +59,33 @@ before calling numerical kernels.
 These engineering limits bound the tested workloads. They do not guarantee
 a memory ceiling for every mix of inputs.
 
-The Wasm package is a fallback for Node.js 22 and 24. The retained scalar artifact is mandatory; SIMD and relaxed-SIMD flavors are optional accelerators selected by feature probing. Release CI runs the full forced-Wasm suite and the packed root-only fallback smoke on both Node majors.
+The Wasm package is a fallback for Node.js 22, 24 and 26. The retained scalar artifact is mandatory; SIMD and relaxed-SIMD flavors are optional accelerators selected by feature probing. Release CI runs the full forced-Wasm suite and the packed root-only fallback smoke on all three Node majors.
 
 This does not establish browser, Deno, Bun, edge-worker, or WASI support.
 
-**Known pre-release memory limitation:** local Wasm archives still fail ordinary
-million-row telemetry stress on Windows/Node 22/24 at the application's 1 GiB
-process stop, despite passing numerical and explicit-GC checks. The last measured
-variance/std-copy-reduced candidate failed once on each major; repeated failing
-runs were stopped. The [statistics packet](developer-preview.md#next-packet-read-only-statistics-without-input-sized-scratch)
-records the latest exact archives and failures. The earlier
-[memory-reliability packet](developer-preview.md#memory-reliability-implementation-2026-10-11)
-records raw/facade controls, delayed wrapper finalization and reusable linear
-high-water, with an explicit storage/lifetime design hold and unchanged
-acceptance target. Correctness and fallback loading do not establish bounded
-memory for repeated large jobs. This remains an open product issue, not a
-change to the runtime matrix or permission to claim the fallback ready.
+The [installed Float64 checks](testing.md#installed-wasm-lifetime) passed
+on Windows x64 with Node 22 and 24 after the December ownership repair.
+Earlier [memory failures](developer-preview.md#memory-reliability-implementation-2026-10-11)
+remain relevant for eager paths. The local evidence covers specific dense
+matrix operations. Keep the preview limits above for distributed examples.
 
 ## Changing the matrix
 
-Local product work currently targets Windows x64 with Node 22/24. The
+Local product checks cover Windows x64 with Node 22, 24 and 26. The
 [local preview helper](../examples/preview-consumer/prepare-local.mjs) verifies
 the actual selected backend and retains root/native hashes. This engineering
 route does not change any target floor or satisfy the seven-target publisher.
 For large repeated work, assert native selection explicitly; fallback loading
 and small numerical parity do not establish the Wasm ordinary-memory contract.
-The [Wasm ownership disposition](developer-preview.md#p3b-wasm-ownership-disposition)
-is DESIGN HOLD, not a successful storage repair.
+See the [Wasm ownership disposition](developer-preview.md#p3b-wasm-ownership-disposition)
+for the exact scope and remaining package check.
 
 Changing a runtime claim requires one coordinated change:
 
 1. update `NODE_ENGINE_RANGE`, `SUPPORTED_NODE_MAJORS`, `RUNTIME_FLOORS`, and `PLATFORM_PACKAGES` in [`scripts/package-contract.mjs`](../scripts/package-contract.mjs), including the structured Linux family, distro, and version-prefix fields;
 2. update the retained-package jobs in `.github/workflows/release.yml` and the public-install jobs in `.github/workflows/publish-candidate.yml` with the complete exact matrix tuple sets, explicit runners or digest-pinned runtime images, and the matching runtime-floor assertion;
 3. synchronize platform manifests and the npm lockfile;
-4. update this page, [`PRODUCT.md`](../PRODUCT.md), and the alpha limitations/checklist; and
+4. update this page, [`PRODUCT.md`](../PRODUCT.md), and the beta criteria; and
 5. run `npm run runtime:check`, package verification, and the complete release rehearsal.
 
 A newer hosted runner or container tag must not silently widen the support promise.

@@ -7,7 +7,10 @@ const schedule = [[1024, 8, 4, 'summary'], [4096, 16, 8, 'full'],
   [16384, 4, 16, 'summary'], [100000, 8, 8, 'full'], [1000000, 8, 8, 'full']];
 const limit = 1024 ** 3, growthLimit = 128 * 1024 ** 2;
 const dtype = process.argv[2] ?? 'float64';
-assert.ok(process.argv.length <= 3 && ['float32', 'float64'].includes(dtype), 'Usage: node soak.mjs [float64|float32]');
+const extended = process.argv[3] === '--extended';
+assert.ok(process.argv.length <= (extended ? 4 : 3) && ['float32', 'float64'].includes(dtype),
+  'Usage: node soak.mjs [float64|float32 [--extended]]');
+const windows = extended ? 3 : 1;
 assert.equal(typeof global.gc, 'undefined', 'ordinary controls require no exposed GC');
 const client = new BatchClient({ expectedTier: 'native' });
 const report = { evidenceClass: 'ordinary local engineering; not release or independent adoption',
@@ -70,7 +73,7 @@ function verify(result, config, preparation) {
 }
 
 try {
-  for (let block = 0; block < 5; block++) {
+  for (let block = 0; block < 5 * windows; block++) {
     const pending = [];
     let submitted = 0;
     const enqueue = () => {
@@ -100,9 +103,17 @@ try {
     assert.equal(client.status.generation, 1);
     assert.ok(report.peakRss < limit, 'sampled RSS must remain below 1 GiB');
   }
-  assert.equal(report.fullJobs, 60); assert.equal(report.summaryJobs, 40);
-  assert.equal(report.fullValueChecks, 176655360); assert.equal(report.summaryValueChecks, 1600);
+  assert.equal(report.fullJobs, 60 * windows); assert.equal(report.summaryJobs, 40 * windows);
+  assert.equal(report.fullValueChecks, 176655360 * windows); assert.equal(report.summaryValueChecks, 1600 * windows);
   report.warmGrowth = report.samples[4].rss - report.samples[0].rss;
+  if (extended) {
+    // Keep the original 20-to-100 measurement and check the entire run as well.
+    report.windowGrowth = Array.from({ length: windows }, (_, i) =>
+      report.samples[5 * i + 4].rss - report.samples[5 * i].rss);
+    report.totalGrowth = report.samples.at(-1).rss - report.samples[0].rss;
+    assert.ok(report.windowGrowth.every(bytes => bytes < growthLimit), '100-job window grew by 128 MiB or more');
+    assert.ok(report.totalGrowth < growthLimit, 'RSS300 - RSS20 must remain below 128 MiB');
+  }
   assert.ok(report.warmGrowth < growthLimit, 'RSS100 - RSS20 must remain below 128 MiB');
   report.passed = true;
 } catch (error) {

@@ -23,6 +23,8 @@ mod float32;
 pub mod indexing;
 pub mod linalg;
 pub mod ndarray;
+#[cfg(any(test, feature = "benchmark-diagnostics"))]
+pub mod normalization;
 pub mod pool;
 pub mod reduce;
 pub mod shape;

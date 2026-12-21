@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on the tested ARM64 host, with no dependencies or binaries from either debug leg.
+# Run on the tested ARM64 host, with no dependencies or binaries from any debug leg.
 set -euo pipefail
 # Bash 3.2 does not apply errexit to standalone [[ ... ]] commands.
 [[ $GITHUB_EVENT_NAME == workflow_dispatch && $DISPATCH_MODE == rehearsal ]] || {

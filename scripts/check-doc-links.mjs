@@ -119,6 +119,9 @@ function parseTarget(rawTarget) {
   return { path, fragment };
 }
 
+// The root README also ships in the npm archive. Check its repository
+// links against this source tree even before it reaches the default branch.
+const repositoryLink = 'https://github.com/valerypopoff/ndarx/blob/codex/beta1-rehearsal/';
 const markdownFiles = walkMarkdown(repoRoot).sort();
 const markdownCache = new Map();
 const anchorCache = new Map();
@@ -130,8 +133,11 @@ for (const source of markdownFiles) {
   markdownCache.set(source, markdown);
 
   for (const { target, line } of extractTargets(markdown)) {
-    if (/^[a-z][a-z\d+.-]*:/i.test(target) || target.startsWith('//')) continue;
-    const parsed = parseTarget(target);
+    const local = toRepoPath(source) === 'README.md' && target.startsWith(repositoryLink)
+      ? target.slice(repositoryLink.length)
+      : target;
+    if (/^[a-z][a-z\d+.-]*:/i.test(local) || local.startsWith('//')) continue;
+    const parsed = parseTarget(local);
     if (parsed.error) {
       failures.push(`${toRepoPath(source)}:${line}: ${parsed.error}`);
       continue;

@@ -27,6 +27,17 @@ test('the synchronous proof depends on live allocations, independently of RSS an
   assert.throws(() => summarize('burst-marking', earlyRelease), /sample 3/);
 });
 
+test('yielding writes allow older batches to drain but still require every new owner', () => {
+  const samples = sequence([4, 8, 8, 8, 4], 'after-three-turns');
+  summarize('write-yield', samples, 'cow');
+  assert.throws(() => summarize('write-all', samples, 'cow'), /sample 3/);
+  // A turn offers an opportunity to finalize. No collection is guaranteed.
+  summarize('write-yield', sequence([4, 8, 12, 16, 16], 'after-three-turns'), 'cow');
+  for (const invalid of [[4, 3, 4, 4, 0], [4, 9, 8, 8, 4]]) {
+    assert.throws(() => summarize('write-yield', sequence(invalid, 'after-three-turns'), 'cow'));
+  }
+});
+
 test('use strict limits and measure growth from three to ten, excluding cleanup', () => {
   const samples = sequence([...Array(9).fill(4), 8, 0]);
   samples[0].rss = 768 * MiB;

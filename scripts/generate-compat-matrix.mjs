@@ -885,6 +885,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.nanmax', ndarx: 'nanmax', category: 'Reductions', status: 'implemented', notes: '' },
   { numpy: 'np.var', ndarx: 'variance(a, { ddof?, axis? })', category: 'Reductions', status: 'implemented', notes: '' },
   { numpy: 'np.std', ndarx: 'std(a)', category: 'Reductions', status: 'implemented', notes: '' },
+  { numpy: 'np.diff', ndarx: 'diff(a, { n?, axis? })', category: 'Reductions', status: 'implemented', notes: 'Successive floating differences without prepend or append.' },
   { numpy: 'np.cumsum', ndarx: 'cumsum(a)', category: 'Reductions', status: 'implemented', notes: '' },
   { numpy: 'np.cumprod', ndarx: 'cumprod(a)', category: 'Reductions', status: 'implemented', notes: '' },
   { numpy: 'np.count_nonzero', ndarx: 'countNonzero / countNonzeroWithAxis', category: 'Reductions', status: 'implemented', notes: 'Full + axis/keepdims via countNonzeroWithAxis.' },
@@ -981,7 +982,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.linalg.tensorinv', ndarx: 'linalg.tensorinv(a, ind?)', category: 'Linear Algebra', status: 'implemented', notes: '' },
   { numpy: 'np.linalg.tensorsolve', ndarx: 'linalg.tensorsolve(a, b, axes?)', category: 'Linear Algebra', status: 'implemented', notes: '' },
   { numpy: 'np.linalg.matrix_norm', ndarx: 'linalg.matrix_norm(x, ord?)', category: 'Linear Algebra', status: 'implemented', notes: '' },
-  { numpy: 'np.linalg.vector_norm', ndarx: 'linalg.vector_norm(x, ord?)', category: 'Linear Algebra', status: 'implemented', notes: '' },
+  { numpy: 'np.linalg.vector_norm', ndarx: 'norm(x, options?)', category: 'Linear Algebra', status: 'implemented', notes: 'Supported root covers Euclidean length over one axis or all values. Experimental linalg.vector_norm also accepts ord.' },
   { numpy: 'np.linalg.svdvals', ndarx: 'linalg.svdvals(a)', category: 'Linear Algebra', status: 'implemented', notes: '' },
 
   // -- Random --

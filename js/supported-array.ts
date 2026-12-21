@@ -4,7 +4,7 @@ export type SupportedList = number | number[] | number[][] | number[][][];
 
 type SupportedCastTarget<DType extends SupportedDType> =
   [DType] extends ['bool'] ? 'int32'
-    : [DType] extends ['int32'] ? 'float64'
+    : [DType] extends ['int32' | 'float32'] ? 'float64'
       : [DType] extends ['uint32'] ? 'float32'
         : [DType] extends ['float64'] ? 'int32'
           : never;
@@ -39,15 +39,16 @@ interface SupportedFloatCapabilities<DType extends 'float32' | 'float64'> {
   copy(): SupportedNdArray<DType>;
 
   getItem(index: number | string): SupportedNdArray<DType>;
-}
 
-interface SupportedFloat64Capabilities extends SupportedFloatCapabilities<'float64'> {
-  booleanMask(mask: SupportedNdArray<'bool'>): SupportedNdArray<'float64'>;
-  take(indices: number[], axis: number): SupportedNdArray<'float64'>;
+  /** A vector mask selects rows. A same-shape matrix mask returns a flat selection. Both copy. */
+  booleanMask(mask: SupportedNdArray<'bool'>): SupportedNdArray<DType>;
+  /** Select rows and gather columns in the requested order in one copy. */
+  booleanMask(mask: SupportedNdArray<'bool'>, columns: number[]): SupportedNdArray<DType>;
+  take(indices: number[] | SupportedNdArray<'int32'>, axis: number): SupportedNdArray<DType>;
 }
 
 type SupportedCapabilities<DType extends SupportedDType> =
-  DType extends 'float64' ? SupportedFloat64Capabilities
+  DType extends 'float64' ? SupportedFloatCapabilities<'float64'>
     : DType extends 'float32' ? SupportedFloatCapabilities<'float32'> : object;
 
 /**

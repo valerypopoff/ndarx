@@ -69,6 +69,314 @@ pub fn argsort(a: &NdArray, axis: Option<isize>) -> NdarxResult<NdArray> {
     }
 }
 
+// Stable counting sort for long lanes of byte-range categories (e.g.
+// severities). The extra bucket always follows finite keys in both orders.
+// No position is written until the complete lane qualifies.
+fn rank_categories(order: &mut [i32], descending: bool, key: &impl Fn(usize) -> f64) -> bool {
+    const MISSING: usize = 256;
+    let bucket = |x: f64| {
+        if x.is_nan() {
+            Some(MISSING)
+        } else if x == (x as u8) as f64 {
+            Some(if descending {
+                255 - x as usize
+            } else {
+                x as usize
+            })
+        } else {
+            None
+        }
+    };
+    let mut offsets = [0usize; MISSING + 1];
+    for i in 0..order.len() {
+        let Some(b) = bucket(key(i)) else {
+            return false;
+        };
+        offsets[b] += 1;
+    }
+    let mut start = 0;
+    for slot in &mut offsets {
+        let count = *slot;
+        *slot = start;
+        start += count;
+    }
+    // The caller holds the same read guard across both passes.
+    for i in 0..order.len() {
+        let Some(b) = bucket(key(i)) else {
+            return false;
+        };
+        order[offsets[b]] = i as i32;
+        offsets[b] += 1;
+    }
+    true
+}
+
+/// Sort positions, leaving the keys in their owner. The original position
+/// breaks ties even in descending order, so the in-place sort needs no
+/// merge buffer. Signed zeros compare equal and NaNs always come last.
+fn rank_line(order: &mut [i32], descending: bool, key: impl Fn(usize) -> f64) {
+    if order.len() >= 1024 && rank_categories(order, descending, &key) {
+        return;
+    }
+    for (i, index) in order.iter_mut().enumerate() {
+        *index = i as i32;
+    }
+    order.sort_unstable_by(|&i, &j| {
+        let x = key(i as usize);
+        let y = key(j as usize);
+        let by_value = match x.partial_cmp(&y) {
+            Some(ord) if descending => ord.reverse(),
+            Some(ord) => ord,
+            None => x.is_nan().cmp(&y.is_nan()),
+        };
+        by_value.then(i.cmp(&j))
+    });
+}
+
+pub fn stable_argsort(a: &NdArray, axis: Option<usize>, descending: bool) -> NdarxResult<NdArray> {
+    use crate::accumulation::{axis_base, logical_offset};
+    use crate::shape::{allocation_error, checked_nbytes, try_vec_with_capacity};
+    if !matches!(a.dtype(), DType::Float32 | DType::Float64 | DType::Int32) {
+        return Err(NdarxError::ValueError(
+            "expected floating or int32 keys".into(),
+        ));
+    }
+    let (shape, len, inner) = match axis {
+        Some(ax) if ax >= a.ndim() => {
+            return Err(NdarxError::AxisError {
+                axis: ax,
+                ndim: a.ndim(),
+            })
+        }
+        Some(ax) => (
+            a.shape().to_vec(),
+            a.shape()[ax],
+            checked_shape_size(&a.shape()[ax + 1..], "argsort")?,
+        ),
+        None => (vec![a.size()], a.size(), 1),
+    };
+    let bytes = checked_nbytes(&shape, 4, "argsort")?;
+    if bytes == 0 {
+        return NdArray::try_from_contiguous_output(Vec::new(), shape, DType::Int32);
+    }
+    if len > i32::MAX as usize {
+        return Err(NdarxError::ValueError("argsort axis exceeds int32".into()));
+    }
+    let mut out =
+        pool::try_take_zeroed_buffer(bytes).map_err(|e| allocation_error("argsort", bytes, e))?;
+    let direct = inner == 1 && bytemuck::try_cast_slice::<u8, i32>(&out).is_ok();
+    let mut scratch = if direct {
+        Vec::new()
+    } else {
+        try_vec_with_capacity::<i32>(len, "argsort line")?
+    };
+    if !direct {
+        scratch.resize(len, 0);
+    }
+    let data = a.read_buffer();
+    for line in 0..a.size() / len {
+        let base = axis.map_or(a.offset(), |ax| axis_base(a, ax, line));
+        let stride = axis.map_or(a.dtype().itemsize() as isize, |ax| a.strides_bytes()[ax]);
+        let index = (line / inner) * len * inner + line % inner;
+        let order = if direct {
+            bytemuck::cast_slice_mut(&mut out[index * 4..(index + len) * 4])
+        } else {
+            &mut scratch[..]
+        };
+        let flat_view = axis.is_none() && !a.is_c_contiguous();
+        macro_rules! sort_keys {
+            ($ty:ty) => {
+                rank_line(order, descending, |i| {
+                    let pos = if flat_view {
+                        logical_offset(a, i)
+                    } else {
+                        base.wrapping_add_signed(stride * i as isize)
+                    };
+                    bytemuck::pod_read_unaligned::<$ty>(
+                        &data[pos..pos + std::mem::size_of::<$ty>()],
+                    ) as f64
+                })
+            };
+        }
+        match a.dtype() {
+            DType::Float64 => sort_keys!(f64),
+            DType::Float32 => sort_keys!(f32),
+            _ => sort_keys!(i32),
+        }
+        if !direct {
+            for (k, &v) in scratch.iter().enumerate() {
+                let pos = (index + k * inner) * 4;
+                out[pos..pos + 4].copy_from_slice(&v.to_ne_bytes());
+            }
+        }
+    }
+    NdArray::try_from_contiguous_output(out, shape, DType::Int32)
+}
+
+/// Read a shared index vector (take) or an independent permutation per
+/// lane (takeAlongAxis). Copy bytes so even NaN payloads survive selection.
+pub fn gather_indices(
+    a: &NdArray,
+    indices: &NdArray,
+    axis: usize,
+    along: bool,
+) -> NdarxResult<NdArray> {
+    let shape = gather_shape(a, indices, axis, along)?;
+    let bytes = crate::shape::checked_nbytes(&shape, a.dtype().itemsize(), "index gather")?;
+    let mut out = pool::try_take_buffer(bytes)
+        .map_err(|e| crate::shape::allocation_error("index gather", bytes, e))?;
+    gather_chunks(a, indices, axis, along, &shape, bytes, |chunk| {
+        out.extend_from_slice(chunk)
+    })?;
+    NdArray::try_from_contiguous_output(out, shape, a.dtype())
+}
+
+pub fn read_rows_f64(a: &NdArray, indices: &NdArray, destination: &mut [u8]) -> NdarxResult<()> {
+    let shape = gather_shape(a, indices, 0, false)?;
+    if a.ndim() != 2
+        || a.dtype() != DType::Float64
+        || crate::shape::checked_nbytes(&shape, 8, "readRows")? != destination.len()
+    {
+        return Err(NdarxError::ValueError(
+            "readRows needs a Float64 matrix and matching output".into(),
+        ));
+    }
+    let mut pos = 0;
+    gather_chunks(a, indices, 0, false, &shape, destination.len(), |chunk| {
+        destination[pos..pos + chunk.len()].copy_from_slice(chunk);
+        pos += chunk.len();
+    })
+}
+
+fn gather_shape(
+    a: &NdArray,
+    indices: &NdArray,
+    axis: usize,
+    along: bool,
+) -> NdarxResult<Vec<usize>> {
+    if axis >= a.ndim() {
+        return Err(NdarxError::AxisError {
+            axis,
+            ndim: a.ndim(),
+        });
+    }
+    if indices.dtype() != DType::Int32
+        || !indices.is_c_contiguous()
+        || !matches!(a.dtype(), DType::Float32 | DType::Float64 | DType::Int32)
+    {
+        return Err(NdarxError::ValueError(
+            "expected numeric data and contiguous int32 indices".into(),
+        ));
+    }
+    let mut shape = a.shape().to_vec();
+    if along {
+        if indices.ndim() != a.ndim()
+            || shape
+                .iter()
+                .enumerate()
+                .any(|(i, &d)| i != axis && d != indices.shape()[i])
+        {
+            return Err(NdarxError::ValueError(
+                "takeAlongAxis needs matching non-selected dimensions".into(),
+            ));
+        }
+        shape[axis] = indices.shape()[axis];
+    } else {
+        if indices.ndim() != 1 {
+            return Err(NdarxError::ValueError(
+                "take expects an index vector".into(),
+            ));
+        }
+        shape[axis] = indices.size();
+    }
+    Ok(shape)
+}
+
+fn gather_chunks(
+    a: &NdArray,
+    indices: &NdArray,
+    axis: usize,
+    along: bool,
+    shape: &[usize],
+    bytes: usize,
+    mut emit: impl FnMut(&[u8]),
+) -> NdarxResult<()> {
+    use crate::accumulation::logical_offset;
+    let item = a.dtype().itemsize();
+    let dim = a.shape()[axis];
+    crate::ufunc::with_ordered_binary_reads(a, indices, |data, ids| -> NdarxResult<()> {
+        let position = |i: usize| {
+            let p = indices.offset() + i * 4;
+            let index = bytemuck::pod_read_unaligned::<i32>(&ids[p..p + 4]) as isize;
+            crate::indexing::normalize_index(index, dim).map_err(|_| NdarxError::IndexError {
+                index,
+                axis,
+                size: dim,
+            })
+        };
+        if bytes == 0 {
+            for i in 0..indices.size() {
+                position(i)?;
+            }
+            return Ok(());
+        }
+        let inner = checked_shape_size(&shape[axis + 1..], "index gather")?;
+        let count = shape[axis];
+        let contiguous = a.is_c_contiguous();
+        for block in 0..bytes / item / inner / count {
+            for slot in 0..count {
+                let base = (block * count + slot) * inner;
+                if !along && contiguous {
+                    let start = a.offset() + (block * dim + position(slot)?) * inner * item;
+                    emit(&data[start..start + inner * item]);
+                    continue;
+                }
+                for j in 0..inner {
+                    let id = position(if along { base + j } else { slot })?;
+                    let flat = (block * dim + id) * inner + j;
+                    let start = if contiguous {
+                        a.offset() + flat * item
+                    } else {
+                        logical_offset(a, flat)
+                    };
+                    emit(&data[start..start + item]);
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+pub fn copy_index_bytes(a: &NdArray, out: &mut [u8]) -> NdarxResult<()> {
+    if a.dtype() != DType::Int32 || !a.is_c_contiguous() || out.len() != a.size() * 4 {
+        return Err(NdarxError::ValueError(
+            "expected contiguous int32 data".into(),
+        ));
+    }
+    if !out.is_empty() {
+        out.copy_from_slice(&a.read_buffer()[a.offset()..a.offset() + out.len()]);
+    }
+    Ok(())
+}
+
+pub fn index_values(a: &NdArray) -> NdarxResult<Vec<i32>> {
+    if a.dtype() != DType::Int32 || !a.is_c_contiguous() {
+        return Err(NdarxError::ValueError(
+            "expected contiguous int32 data".into(),
+        ));
+    }
+    let mut out = crate::shape::try_vec_with_capacity::<i32>(a.size(), "index readback")?;
+    let data = a.read_buffer();
+    if a.size() > 0 {
+        out.extend(
+            data[a.offset()..a.offset() + a.size() * 4]
+                .chunks_exact(4)
+                .map(bytemuck::pod_read_unaligned::<i32>),
+        );
+    }
+    Ok(out)
+}
+
 /// Binary search in a sorted 1-D array.
 ///
 /// Returns indices where values should be inserted to maintain order.

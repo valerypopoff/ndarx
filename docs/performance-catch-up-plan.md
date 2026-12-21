@@ -1,28 +1,13 @@
 # Native and Wasm performance catch-up plan
 
-**Historical performance backlog, reconciled 2026-10-23.** Current priorities
-and local installed-package measurements are owned by [plan.md](../plan.md) and
-[the competitive plan](competitive-improvement-plan.md#performance-answer-and-optimization-rules).
-This page preserves July–September findings, experiment budgets and acceptance
-contracts. Dated "current" or "next" instructions below are not the active queue;
-source drift must be checked before reusing any comparator.
+This historical backlog preserves July–September 2026 findings, retry
+budgets and acceptance criteria. Use [the execution queue](../plan.md)
+for current work and [benchmarking](benchmarking.md) for measurement
+rules. [Plan history](../plan-history.md) records the original Q1/Q2
+decisions and R5.1 gate design. Check source drift before reusing a
+comparator. Release observations alone cannot establish beta speed gates.
 
-This document turns the preserved July–September 2026 benchmark evidence into an execution plan.
-It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
-uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
-replace the detailed status ledger in [`../plan.md`](../plan.md).
-
-The [alpha delivery milestone](alpha-delivery-plan.md) requires one candidate,
-verified applications, blind AI integrations and a reviewed decision.
-The local Q1/Q2 performance decisions below continue alongside that delivery work, with
-unchanged retry budgets and acceptance floors. Alpha observations are not beta speed gates;
-an explicit alpha-only risk disposition cannot be reported as performance acceptance.
-
-September 23 execution update: the post-repair `afbda2d` source passed a historical local
-A3 matrix; subsequent release-pack/Git-provenance source hardening is committed and the
-`b68396b` successor passed its own complete local A3 matrix. The later
-release-integrity hardening passed a separate complete local A3 at `c247570`.
-The later package/publication snapshot repair reopens A3; hosted A4 remains OPEN.
+**September 23 observation**
 Q1/Q2 timing remains OPEN. An eight-second host sample showed
 34.26–45.57% total CPU, so no timed packet was started or retry consumed. The
 explicit owner-context CPython 3.12.10 / NumPy 2.2.6 / threadpoolctl 3.6.0 /
@@ -45,7 +30,7 @@ can proceed while timing waits; existing Q1/Q2 retry and preservation policies d
 Performance priority revised on 2026-09-07: current-build reduction reliability and the pool
 decision come first; local product experiments and trusted release integration are separate
 tracks. The detailed immediate performance packet is the local performance section of
-[`../plan.md`](../plan-history.md#local-performance-execution-plan--reliability-and-speed-quickly-2026-09-07).
+[plan history](../plan-history.md#local-performance-execution-plan--reliability-and-speed-quickly-2026-09-07).
 The [delivery-control rules](../plan-history.md#delivery-control--fewer-detours-completed-product-decisions)
 now make that sequence bounded: close Q1, close Q2, then deliver one supported Add/matmul
 gain. Q1 evaluates sums before spending the neighbor/preservation/memory budget; all stages
@@ -102,7 +87,7 @@ the cases that are already competitive or faster than NumPy.
 
 ### September 7 reprioritization — current evidence first
 
-**DONE locally: Q0 in [the active plan](../plan-history.md#q0--finish-fast-reliable-local-feedback-before-more-timing).**
+**DONE locally: Q0 in [plan history](../plan-history.md#q0--finish-fast-reliable-local-feedback-before-more-timing).**
 Pool TLS-teardown safety and allocation-free reduction benchmark registration are
 implemented and locally tested. The initial localized smoke discovered archived source
 copies and failed; archive-safe resolved Vitest discovery is now verified by nine real
@@ -335,7 +320,7 @@ acceptance is not. The metadata follow-up below investigates the preallocated
 warning; choosing an idle-cache budget or separating the large-bucket repair from
 surplus retention remains OPEN.
 Do not relax benchmark floors or growth limits to accept the candidate. The exact
-tests, observations and remaining gates are in the R5.1-B3 ledger in `plan.md`.
+tests, observations and remaining gates are in the R5.1-B3 ledger in `plan-history.md`.
 
 ### Preallocated metadata cleanup assessment, 2026-09-06
 
@@ -450,7 +435,7 @@ original eight-slot pool's roughly 74 MB idle observation, and none of these
 dirty/snapshot diagnostics meet retained-package provenance requirements.
 Keep the candidate performance-unaccepted. The focused isolation below advances the
 investigation, but a policy decision still needs same-class misses, timing and memory
-together; see the executable R5.1-B3 work in [`plan.md`](../plan.md).
+together; see the executable R5.1-B3 work in [plan history](../plan-history.md).
 
 ### Preallocated call-seam and placement isolation — 2026-09-06
 
@@ -768,7 +753,7 @@ exclude wrappers/allocator overhead, RSS checkpoints are not peaks, and GC settl
 does not prove finalizer completion.
 
 **Next executable evidence packet remains OPEN:** establish quiet-host conditions and
-repeat the matched native Add/canary and memory packet specified in R5.1-B3 of `plan.md`,
+repeat the matched native Add/canary and memory packet specified in R5.1-B3 of `plan-history.md`,
 using three fresh processes per side and new report paths. Once a gap is reproducible,
 use the new explicit layout selections and adjacent shapes to narrow it, then add only
 the bounded component instrumentation needed in the facade/adapter/core owners to explain
@@ -940,7 +925,7 @@ reduction cases.
 ## Phase 0 - Establish trustworthy before/after evidence
 
 Priority: P0. Status: PARTIAL. Source work and external evidence are separate;
-see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptance.
+see R5.1-B1–B4 in [plan history](../plan-history.md) for file-level tasks and acceptance.
 Run Q1's bounded current-build reduction A/A and history packet first, then Q2's matched
 pool/canary/memory decision. Use selected observations for the inner loop; after those
 preflights pass, collect three full 23-case fixed-thread NumPy reports. Complete trusted
@@ -1024,7 +1009,7 @@ work. A current-build diagnostic scorecard remains labelled unaccepted until B2/
 
 ## Immediate workstream — reduction reliability and pool decision
 
-Priority: P0; **OPEN**. Follow Q1/Q2 in `plan.md` before the numbered historical workstreams.
+This historical workstream followed Q1/Q2 in [plan history](../plan-history.md).
 
 - Pin current source/native/JS/build features and run sum 100K/1M/10M alone and after
   explicitly recorded Add history; compare stable, experimental, raw and, only if needed,

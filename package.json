@@ -1,6 +1,6 @@
 {
   "name": "ndarx",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-beta.1",
   "description": "NumPy-inspired dense numerical arrays for Node.js, powered by Rust",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -47,12 +47,15 @@
     "build": "npm run build:rs && npm run build:ts",
     "build:debug": "npm run build:rs:debug && npm run build:ts",
     "build:all": "npm run build:rs && npm run build:wasm && npm run build:ts",
+    "recipes": "node examples/recipes/run.cjs",
+    "create:app": "node scripts/create-app.mjs",
+    "test:app": "node --test scripts/create-app.test.mjs",
     "test": "vitest",
     "test:ci": "node scripts/run-vitest.mjs",
     "test:ci:native": "node scripts/run-vitest.mjs tests/spec/phase-a-api-contract.test.ts tests/spec/phase-a-error-snapshots.test.ts",
     "test:ci:wasm": "node scripts/run-vitest.mjs --force-wasm tests/spec/phase-a-api-contract.test.ts tests/spec/phase-a-error-snapshots.test.ts",
     "test:ci:wasm:all": "node scripts/run-vitest.mjs --force-wasm",
-    "test:preview-consumer": "node --test examples/preview-consumer/analyze.test.mjs examples/batch-preprocessing/client.test.mjs examples/financial-time-series/rolling.test.mjs tests/support/application-matrix.test.mjs tests/support/blind/blind.test.mjs",
+    "test:preview-consumer": "node --test examples/preview-consumer/analyze.test.mjs examples/batch-preprocessing/client.test.mjs examples/financial-time-series/rolling.test.mjs tests/support/application-matrix.test.mjs tests/support/array-apps.test.mjs tests/support/blind/blind.test.mjs",
     "memory:soak:native": "node tests/support/native-memory-child.mjs soak",
     "memory:trace:native": "node tests/support/native-memory-child.mjs soak-trace",
     "memory:repro:native": "node scripts/reproduce-native-overlap.mjs",
@@ -70,6 +73,7 @@
     "bench:parallel": "node --expose-gc benchmarks/run-vitest-benches.mjs --threads inherited --output benchmarks/reports/current-vitest.inherited-threads.json",
     "bench:elementwise": "node --expose-gc benchmarks/run-vitest-benches.mjs --filter benchmarks/elementwise.bench.ts --output benchmarks/reports/current-elementwise-vitest.json",
     "bench:install": "npm ci --prefix benchmarks --ignore-scripts",
+    "bench:install:pyodide": "node benchmarks/pyodide-runtime.mjs --prepare",
     "bench:install:python": "node benchmarks/install-comparison-python.mjs",
     "bench:comparisons": "node --expose-gc benchmarks/comparison-report.mjs --output benchmarks/reports/current-comparison.json",
     "bench:comparisons:quick": "node --expose-gc benchmarks/comparison-report.mjs --quick --output benchmarks/reports/current-comparison.quick.json",
@@ -101,7 +105,13 @@
     "bench:regression:save": "node benchmarks/regression.mjs --save",
     "bench:diagnostic:slices": "node benchmarks/diagnostic-slices.mjs",
     "bench:workflow": "node --expose-gc benchmarks/workflow-diagnostics.mjs",
-    "bench:workflow:test": "node --test benchmarks/workflow-diagnostics.test.mjs",
+    "bench:pyodide": "node --expose-gc benchmarks/workflow-diagnostics.mjs --implementation ndarx-stable --implementation numpy-ts --implementation pyodide-numpy",
+    "bench:pyodide:test": "node --test benchmarks/pyodide-numpy.test.mjs",
+    "bench:workflow:test": "node --test benchmarks/workflow-diagnostics.test.mjs benchmarks/transfer-study.test.mjs benchmarks/transfer-timing.test.mjs benchmarks/transfer-lifetime.test.mjs benchmarks/transfer-throughput.test.mjs",
+    "bench:transfer:throughput": "node benchmarks/transfer-throughput.mjs",
+    "bench:transfer:lifetime": "node benchmarks/transfer-lifetime.mjs",
+    "bench:transfer:timing": "node benchmarks/transfer-timing.mjs",
+    "bench:transfer:preflight": "node benchmarks/transfer-study.mjs",
     "bench:snapshot": "node benchmarks/regression.mjs --save --baseline benchmarks/reports/current-native.json",
     "bench:legacy:phase0": "node benchmarks/phase0-gate.mjs",
     "bench:legacy:phase0:save": "node benchmarks/phase0-gate.mjs --save",
@@ -132,6 +142,8 @@
     "package:verify:release": "npm run package:check-platforms && node scripts/verify-package-layout.mjs --with-platforms",
     "test:package:wasm": "node scripts/smoke-packed-wasm.mjs",
     "test:package:native": "node scripts/smoke-packed-native.mjs",
+    "beta:check": "node scripts/check-beta.mjs && node --test scripts/beta-policy.test.mjs",
+    "beta:rehearse": "node scripts/rehearse-beta.mjs",
     "release:check-tag": "node scripts/check-release-tag.mjs",
     "release:check-channel": "node scripts/check-release-channel.mjs",
     "release:pack": "node scripts/pack-release.mjs",
@@ -164,13 +176,13 @@
     "url": "https://github.com/valerypopoff/ndarx/issues"
   },
   "optionalDependencies": {
-    "ndarx-darwin-arm64": "0.1.0-alpha.1",
-    "ndarx-darwin-x64": "0.1.0-alpha.1",
-    "ndarx-linux-arm64-gnu": "0.1.0-alpha.1",
-    "ndarx-linux-arm64-musl": "0.1.0-alpha.1",
-    "ndarx-linux-x64-gnu": "0.1.0-alpha.1",
-    "ndarx-linux-x64-musl": "0.1.0-alpha.1",
-    "ndarx-win32-x64-msvc": "0.1.0-alpha.1"
+    "ndarx-darwin-arm64": "0.1.0-beta.1",
+    "ndarx-darwin-x64": "0.1.0-beta.1",
+    "ndarx-linux-arm64-gnu": "0.1.0-beta.1",
+    "ndarx-linux-arm64-musl": "0.1.0-beta.1",
+    "ndarx-linux-x64-gnu": "0.1.0-beta.1",
+    "ndarx-linux-x64-musl": "0.1.0-beta.1",
+    "ndarx-win32-x64-msvc": "0.1.0-beta.1"
   },
   "dependencies": {
     "@types/node": "^22.19.0",
@@ -186,6 +198,6 @@
     "vitest": "4.1.12"
   },
   "engines": {
-    "node": ">=22 <23 || >=24 <25"
+    "node": ">=22 <23 || >=24 <25 || >=26 <27"
   }
 }

@@ -1,7 +1,7 @@
 export const NATIVE_BINARY_NAME = 'ndarx';
 
-export const NODE_ENGINE_RANGE = '>=22 <23 || >=24 <25';
-export const SUPPORTED_NODE_MAJORS = Object.freeze([22, 24]);
+export const NODE_ENGINE_RANGE = '>=22 <23 || >=24 <25 || >=26 <27';
+export const SUPPORTED_NODE_MAJORS = Object.freeze([22, 24, 26]);
 
 export const nodeVersionSatisfiesContract = (version) => {
   const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(version));
@@ -30,6 +30,7 @@ export const RUNTIME_FLOORS = Object.freeze({
     images: Object.freeze({
       22: 'node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365',
       24: 'node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989',
+      26: 'node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be',
     }),
   }),
   musl: Object.freeze({
@@ -41,6 +42,7 @@ export const RUNTIME_FLOORS = Object.freeze({
     images: Object.freeze({
       22: 'node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2',
       24: 'node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd',
+      26: 'node:26-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f',
     }),
   }),
 });

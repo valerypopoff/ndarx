@@ -32,6 +32,77 @@ selection and all [worker limits](runtime-support.md#node-targeted-wasm).
 A5 uses bounded fallback inputs. Large repeated jobs require native.
 A4 still has separate detector, runtime-floor, scalar and SIMD requirements.
 
+Before collecting, check the [local setup findings](a5-local-rehearsal-2026-12-15.md#evidence-boundary-and-setup-findings).
+Use a named Linux account that resolves a home directory even with `HOME`
+unset. Keep access logs outside the frozen trial and grading directories.
+
+## Local preflight for Release 32
+
+On 16 December 2026, clean checkouts of
+`e518d17a59c4d12cacbce0db7851f6a282c7cff0` passed offline tooling checks.
+No A5 plan, candidate installations, blind sessions or approval came from
+this preflight. Keep the [A4 campaign](qualification-campaign.md#authorized-execution-only)
+and [ledger](alpha-candidate-evidence.md) as the entry gate.
+
+| Environment | Offline checks | Private log under `target/a5-e518d17-prep/` |
+| --- | --- | --- |
+| Windows 11 Pro x64 build 26300, Node 22.22.3 | Consumer dependencies and 16/16 tests | `windows-22.log` |
+| Same Windows host, Node 24.15.0 | Consumer dependencies and 16/16 tests | `windows-24.log` |
+| Debian 12 x64, glibc 2.36, Node 24.22.3 | Consumer dependencies and 16/16 tests | `debian-offline.log` |
+
+The three suites cover evidence replay, the application matrix and blind
+grading. Run them with `node --test --test-concurrency=1 scripts/application-evidence.test.mjs tests/support/application-matrix.test.mjs tests/support/blind/blind.test.mjs`.
+The locked project install alone missed a consumer dependency on both
+hosts. The lock pins `@types/node` 22.20.1 and a clean install from the
+cached metadata selected 22.20.8. Keep both tarballs in the offline cache.
+Run the dependency probe **inside** an empty project with only the root
+runtime dependencies. Using `npm install --prefix` from the checkout on
+Node 22 also linked the checkout. Discard that probe for acceptance.
+
+### Resume after verified A4
+
+1. Use a clean clone owned by the Windows collection account. Verify the
+   SHA and clean status under that account. Git rejected the preflight
+   clone owned by the sandbox. Leave global Git trust settings unchanged.
+   Use `target/product-20261026-input-1m.csv` from the development repository.
+   Its SHA-256 matched `csvHash` in the frozen `scripts/application-evidence.mjs`.
+   Use the matching npm for each Node major and keep installation offline.
+2. Recreate the disposable Debian host from the private `offline.tar`
+   (SHA-256 `9f61a6e0d477ac8f0a0031c3174e68b6f3a7a7e0761e7f36800ee89feed5c810`).
+   Use the local image ID in `image.txt` as user `node` with networking
+   disabled. Extract the verified tar into an empty writable `/tmp` and run
+   `bash /tmp/prepare.sh`. It clones the bundled source into `/tmp/ndarx`,
+   installs locked tooling and repeats the checks. Keep the new host and
+   original inbox through grading and export the complete workspace before
+   removing it. The initial `debian.tar` lacks the consumer tarball.
+3. Extract the original artifact to `candidate-evidence/` on each host.
+   Verify the retained record with `node scripts/candidate-record.mjs verify`
+   using the ledger's repository, full SHA, actual run ID, attempt and both
+   manifest hashes. For the Windows checkout soak extract the verified
+   root's **`package/index.js` and `package/dist/`**, including the complete
+   build identity sidecar. Place `index.js` and the Windows package's
+   `ndarx.win32-x64-msvc.node` beside the checkout's `dist/` directory.
+   Confirm `require('./dist/index.js').showRuntime()` loads the native
+   tier at the exact release revision before starting collection.
+   A separate replay on #30 verified the sidecar and binding and rejected
+   a mismatched revision and attempt. Never copy historical files into #32.
+4. After those setup checks, create one new plan as described below.
+   Before starting either blind clock, confirm two isolated contexts with
+   the frozen profile (`gpt-6.3-astra`, high reasoning). Arrange for one
+   public packet read per session and capture the original tool and reply logs.
+   Check the [verified relay record](alpha-candidate-evidence.md#blind-results-for-release-32)
+   for the original #32 session and host boundaries.
+
+On 16 December the first #32 Windows collection stopped before writing
+any group. The installed consumer loaded correctly, but the checkout soak
+could not resolve the generated root `index.js`. The sidecar and binding
+checks alone had passed. A direct import reproduced the missing loader.
+The failed run is preserved in `target/a5-49750877257-1/win22.log` and
+`win22/`. After restoring the archived loader, both Node majors matched
+the A4 loader digest and native revision. The [fresh collection](alpha-candidate-evidence.md#a5-on-run-49750877257)
+used the same plan and unexpired bytes. Both hosts replayed all 100 records
+with identical summaries. No blind session had started at the time of repair.
+
 ## Prepare once on the exact source
 
 1. Verify the selected run and attempt, tag, expiry and SHA against the
@@ -94,6 +165,15 @@ at different instants. Both must stay below 1 GiB and warm growth below
 128 MiB.
 
 ## Blind evaluation
+
+For [#32](alpha-candidate-evidence.md#a5-on-run-49750877257), both fresh
+subagents and new projectless desktop chats received prior ndarx memory.
+The memory-disabled CLI rejected the required model. The successful
+sessions used fresh projectless desktop chats with memory disabled for
+the duration of the tests. Before a new attempt,
+confirm the evaluation environment supports the frozen model and excludes
+automatic memory injection. Stop on exposure, preserve the session logs
+and invalidate the attempt even if no packet read occurred.
 
 Use [the blind protocol](testing.md#blind-integration-evaluations) with
 two new contexts. Replace the preview-only prepare commands with the

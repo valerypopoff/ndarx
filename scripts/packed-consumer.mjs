@@ -41,13 +41,32 @@ const batchConsumerFiles = Object.freeze([
 
 const financialConsumerFiles = ['rolling.mjs', 'rolling.test.mjs', 'prices.csv', 'README.md'];
 
+const arrayTests = ['telemetry', 'telemetry-frame', 'signal', 'prepare', 'forecast', 'influence', 'network', 'anomaly', 'populations',
+  'alerts', 'energy', 'sensor-spread', 'depth', 'clean-sensors', 'repair-telemetry']
+  .map(name => 'array-apps/' + name + '.test.mjs');
+const arraySources = [
+  ...arrayTests,
+  ...arrayTests.map(test => test.replace('.test.mjs', '.mjs')),
+  'array-apps/arrays.mjs',
+  'array-apps/calibration.mjs',
+  'array-apps/image.mjs',
+  'array-apps/regression.mjs',
+  'array-apps/samples.mjs',
+  'array-apps/run.mjs',
+];
+
 export const consumerSources = Object.freeze(Object.fromEntries([
+  ...arraySources.map(name => [name, 'examples/' + name]),
+  ['array-apps/installed.test.mjs', 'tests/support/array-apps.test.mjs'],
+  ['array-apps/array-reference.mjs', 'tests/support/array-reference.mjs'],
+  ['condition-columns.mjs', 'examples/condition-columns.mjs'],
   ...csvConsumerFiles.map(name => [name, 'examples/preview-consumer/' + name]),
   ...financialConsumerFiles.map(name => ['financial-time-series/' + name, 'examples/financial-time-series/' + name]),
   ...batchConsumerFiles.map(name => ['batch-preprocessing/' + name, 'examples/batch-preprocessing/' + name]),
 ]));
 
 export function copyConsumerExamples(root, consumer) {
+  mkdirSync(join(consumer, 'array-apps'));
   mkdirSync(join(consumer, 'batch-preprocessing'));
   mkdirSync(join(consumer, 'financial-time-series'));
   for (const [name, source] of Object.entries(consumerSources)) {
@@ -55,15 +74,34 @@ export function copyConsumerExamples(root, consumer) {
   }
 }
 
+const baseSuites = [
+  ['example-tests.log', 'analyze.test.mjs'],
+  ['batch-tests.log', 'batch-preprocessing/client.test.mjs'],
+];
+const financeSuite = ['financial-tests.log', 'financial-time-series/rolling.test.mjs'];
+
 export function runConsumerSuites(cwd, env, record = (_, output) => process.stdout.write(output)) {
-  for (const [log, test] of [
-    ['example-tests.log', 'analyze.test.mjs'],
-    ['batch-tests.log', 'batch-preprocessing/client.test.mjs'],
-    ['financial-tests.log', 'financial-time-series/rolling.test.mjs'],
-  ]) {
-    const output = run(process.execPath, ['--test', '--test-reporter=tap', test], { cwd, env, capture: true });
+  runSuites(cwd, env, record, [
+    ...baseSuites,
+    ['array-apps-tests.log', ...arrayTests, 'array-apps/installed.test.mjs'],
+    financeSuite,
+  ]);
+}
+
+// Only the historical 6f8c108 replay verifies the original 30/44/5 counts.
+// Never infer the suite from missing files in a current installation.
+export function runRetainedPreviewSuites(cwd, env, record) {
+  runSuites(cwd, env, record, [...baseSuites, financeSuite]);
+}
+
+function runSuites(cwd, env, record, suites) {
+  const childEnv = { ...env, NDARX_ARRAY_CONSUMER: resolve(cwd) };
+  delete childEnv.NODE_TEST_CONTEXT;
+  for (const [log, ...tests] of suites) {
+    const output = run(process.execPath, ['--test', '--test-reporter=tap', ...tests], { cwd, env: childEnv, capture: true });
     record(log, output);
-    assert.match(output, /^# pass [1-9]\d*$/m, test + ' must run installed tests');
-    assert.match(output, /^# skipped 0$/m, test + ' must run without skips');
+    assert.match(output, /^# pass [1-9]\d*$/m, log + ' must run installed tests');
+    assert.match(output, /^# skipped 0$/m, log + ' must run without skips');
+    assert.match(output, /^# todo 0$/m, log + ' must run without placeholders');
   }
 }

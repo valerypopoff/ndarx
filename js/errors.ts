@@ -61,7 +61,7 @@ const classifyLegacyMessage = (message: string): NdarxErrorCode => {
     /allocat|overflow|too large|exceeds? (?:the )?(?:cross-backend )?limit|temporary per-array limit|metadata length|maximum (?:nested )?rank|shape product|finite integer|safe integer/i
       .test(message)
   ) return 'NDARX_E_VALUE';
-  if (/must be|expected|requires|invalid signature/i.test(message)) return 'NDARX_E_VALUE';
+  if (/must be|expected|requires|invalid signature|singular matrix in solve|matrix is not positive definite/i.test(message)) return 'NDARX_E_VALUE';
   return 'NDARX_E_UNKNOWN';
 };
 

@@ -1,65 +1,20 @@
 # Alpha delivery on one retained candidate
 
-**Reconciled 2026-12-14.** [plan.md](../plan.md) owns scheduling.
-The [application protocol](implementation/08-application-acceptance.md)
-replaces the former external tester requirement. The [A3 successor](alpha-candidate-evidence.md#a3-successor-b42992f)
-passed locally at `b42992f`. Repeat A3 on the [ARM64 repairs](alpha-candidate-evidence.md#arm64-repair-controls)
-before validating both [Release #16 blockers](alpha-candidate-evidence.md#a4-run-49181733061) in a newly authorized
-[single non-publishing campaign](qualification-campaign.md).
-Historical approvals apply only to their original attempts.
-
-**Historical status from 2026-09-26.** A1/A2 source work
-is DONE locally. The corrective `ddac1b4` source passed its own clean A3
-matrix after `8ab8eaa`'s first hosted A4 failed prerequisites. Replacement
-A4 run `36235951260` exposed an empty-view indexing defect, Node 24 API-check
-drift and stale compatibility inventory. Its `09e696e` successor passed A3,
-but hosted run `36237563777` found an adjacent slice defect and portability/
-test-runner failures. That attempt required a new source freeze.
-
-Forward execution is detailed in [candidate delivery and competitive value](alpha-execution-plan.md).
-The A1.4/A2 commit is DONE at `2bcb8f4a37d7a84fe9c92986270640bea2282610`; its focused
-Node-CLI transform/workflow successor is `b84eda531886d18fc14699c510cebc42bb3c21c4`.
-`b84eda5` is not an A3 candidate: its clean checkout stopped at a false stale API-reference
-result caused by CRLF/LF comparison. Its `9c604c8` line-ending-invariant successor then found
-an LF-only workflow-fixture mutation in the full native suite. Its `2050c9b` fixture-
-normalizing successor then found a benchmark-worker CLI hashbang outside the `scripts/`-only
-test transform. Its `cca93f7` CLI-transform successor passed both full backend suites, then
-the Phase-A snapshot rewrite dirtied its Windows `core.autocrlf` checkout before the SIMD
-identity build. Its snapshot-LF successor `e9984d2` then passed both backend suites, all
-identity-bearing Wasm builds, package smokes and diagnostics, but generated fixture JSON
-became operationally dirty under `core.autocrlf`. Its fixture-LF successor `a3be8bc` passed
-the local suite/build/package/harness/fixture rows, but failed the full development audit on
-two high stale permitted transitives. `77deec0` committed the inspected audit-lockfile
-repair. Its package-contract successor `e5c2af6` passed product rows but found a new
-RustSec `rustls` advisory. The narrow lockfile repair `c641dcf` passed a complete fresh A3
-matrix with captured original output. Later review found a Git-status fail-open diagnostic
-and ambient-Git build-identity redirection; their fixes postdate `c641dcf`, so that SHA
-must not advance to A4. The hardened `6dc2055` successor has its own complete clean A3
-record, now historical for the changed source. The post-repair `afbda2d` successor
-passed its own clean A3 matrix, but the subsequent pack/SBOM/baseline Git guard
-changes are not in that SHA. Their `b68396b` successor passed its own clean
-48-command A3 matrix; the original log index and artifact audit are recorded in
-the evidence ledger. Later release-integrity hardening is not in `b68396b`;
-its `c247570` successor passed a new A3. The later package/publication and
-retained-workflow successor `8ab8eaa` passed a fresh 48-command A3, but its
-authorized non-publishing A4 run `36233525958` attempt 1 found four independent
-hosted prerequisite problems. The exact failure record is in the
-[evidence ledger](alpha-candidate-evidence.md). Its repair needs another A3;
-no A4 archive/observation bundle has been accepted. The corrective `ddac1b4`
-passed a new 51-command A3 and started a replacement non-publishing rehearsal.
+**Archived campaign. Public distribution is on hold.** See the
+[execution queue](../plan.md#execution-queue) for local work and
+[release progress](development.md#release-progress) for candidate status.
+The [candidate ledger](alpha-candidate-evidence.md) preserves the individual
+failures and repairs. The [application protocol](implementation/08-application-acceptance.md)
+supersedes earlier external tester requirements.
 
 ## Outcome and authority
 
-Deliver one immutable `0.1.0-alpha.1` candidate and evaluate it in fresh
-projects outside the checkout. Every report must identify the same source,
-run, attempt and archive manifest. A5 ends with an evidence-backed decision.
-A6 owns protected publication and seven monitored days.
-
-This is the active delivery sequence under [plan.md](../plan.md). It composes existing
-R1, R2 and R6 work; it does not replace [PRODUCT.md](../PRODUCT.md), the
-[alpha release checklist](alpha-release-checklist.md), or the mechanics in
-[releasing.md](releasing.md). The September performance queue remains the bounded local
-optimization track, not a prerequisite to universal NumPy parity before alpha.
+The historical campaign evaluated one immutable candidate in fresh
+projects. Every report had to identify the same source, run, attempt
+and archive manifest. A5 covered the application decision. A6 required
+separate publication approval and seven monitored days.
+See the [release checklist](alpha-release-checklist.md) and
+[distribution procedure](releasing.md) for those gates.
 
 Planning does not authorize contacting testers, uploading private data, pushing commits,
 creating tags, dispatching hosted jobs, provisioning credentials, changing repository
@@ -140,10 +95,10 @@ the separate protected publication approval and authority requirements.
 | Packet | Deliverable and dependency | Planning allowance | Status |
 | --- | --- | --- | --- |
 | A0 | Ledger, operator access, matrix, blind grading and authority | Prepare alongside A1–A3 | PARTIAL. Confirm access and task readiness. |
-| A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
+| A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally. One historical [NumPy 2.5.3 scorecard](node-readiness-2026-12-14.md#what-changes-when-python-is-available) was timed. A controlled current result remains open. |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | PASSED on a complete repeat at `b42992f`. Repeat for any source change. |
-| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 1–2 hours plus queues for one attempt. Replan any repair. | OPEN. Run `49181733061` stopped on ARM64 Alpine Node 22. macOS ARM64 Node 24 exceeded the absolute RSS limit in the release build. |
+| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | PASSED at `c1c239d`. Repeat for any source change. |
+| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 1–2 hours plus queues for one attempt. Replan any repair. | BLOCKED. Run `49313036898` exceeded the 768 MiB peak. Verify both macOS ARM64 Node 24 profiles after repair, then packaged SPDX checks and finalization. |
 | A5 | Same-bundle installed applications, blind grading and decision after A4 | Rehearse before freeze and finish within candidate lifetime | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
 
@@ -390,7 +345,7 @@ The optional tooling repair did not become a new alpha speed prerequisite.
 
 ## A2 — finish current performance decisions without making alpha equal beta
 
-**Owners:** Q1/Q2 in `plan.md`; `crates/core/src/{reduce,pool}.rs`, their existing tests,
+**Historical owners** include Q1/Q2 in [plan history](../plan-history.md), `crates/core/src/{reduce,pool}.rs`, their existing tests,
 `benchmarks/local-comparison.mjs`, `compare-local-reports.mjs`, `memory-check.mjs`, and
 `docs/performance-catch-up-plan.md`. Reuse the prepared TLS-safe Q1 pair while valid.
 
@@ -558,15 +513,8 @@ it validated. This is not beta approval, a production SLA or evidence of widespr
 
 ## Review discipline and next action
 
-At each packet close, update its status, exact evidence, unresolved risks and one next
-action in the ledger and `plan.md`; synchronize `ROADMAP.md` milestone state. Keep existing
-DONE source slices DONE and every unexecuted external gate OPEN. Review a reproduced defect
-and adjacent boundaries once, then run the relevant checks; do not repeatedly reopen whole
-frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
-
-**Current next action:** use [plan.md](../plan.md). The old `ddac1b4` run
-and subsequent candidate attempts remain historical evidence, not dispatch
-instructions. Once the Windows product is ready and a hosted run is separately
-authorized, freeze the then-current source and follow the current A3/A4 matrix.
-Rehearse the installed applications, blind tasks and enforcement before
-requesting hosted work. Keep feedback from any users as supplementary evidence.
+Keep revision-specific results and unresolved risks in the
+[evidence ledger](alpha-candidate-evidence.md). The
+[archived campaign](../plan.md#archived-alpha-campaign) closed without
+publication. Local checks and previous approvals cannot authorize a new
+campaign.

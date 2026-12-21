@@ -5,14 +5,67 @@ of `0.1.0-alpha.1`. The [evidence ledger](alpha-candidate-evidence.md)
 identifies the immutable local A3 result and any stop conditions. This plan
 does not authorize a transfer, a charge, a tag or a registry operation.
 
-The [previous A3 freeze](alpha-candidate-evidence.md#native-copy-successor-baseline)
-at `c1c239d` failed the rapid-copy control on macOS. Preserve that
-revision. The [successor review](native-memory-ownership.md#successor-review)
-does not replace the clean A3 matrix. Require all four native memory
-controls on macOS ARM64 Node 24, debug and optimized, including RSS
-below 768 MiB and warm growth below 128 MiB. Verify the pinned Cargo
-fetch and offline SPDX generation under the original deadline.
-Obtain fresh authorization before a hosted attempt. Require all
+**Current matrix, 21 December 2026.** The three-major workflow has
+[58 jobs](../tests/spec/release-workflow-policy.test.ts) with a combined
+timeout of 1,509 runner minutes. Linux has 45 jobs and 1,104 minutes,
+Windows 7 and 160, macOS 6 and 245. These are ceilings. The 47-job
+estimates below describe the completed two-major alpha campaign.
+Use the [current queue](../plan.md#execution-queue) for beta preparation.
+
+**16 December 2026.** [Release #30](alpha-candidate-evidence.md#a4-run-49722861977)
+verified the macOS guards after the capacity stops in #28 and #29.
+[Release #31](alpha-candidate-evidence.md#a4-run-49745626665) and
+[Release #32](alpha-candidate-evidence.md#a4-run-49750877257) each passed
+all 47 jobs on their first attempt. Each required the immediately preceding
+completed Release and its matching launch record. Both one-time dispatches
+are complete. Use only #32 for A5. For future campaigns confirm no active
+Release, no duplicate dispatch and the expected remote SHA before launch.
+Stop on a shared technical blocker, identity change, uncertain dispatch
+or cost risk. Do not retry automatically.
+The earlier post-push inventory recorded 95 cache entries
+totaling 11,959,403,403 bytes with the cap still at 10 GB. Recheck before
+dispatch. Keep the cap unchanged and standard public runners at $0.
+No tags or publication. Never combine results across these revisions.
+Verify the [shared build](releasing.md#macos-arm64-runner-allocation)
+and the optimized pair on the resulting archives.
+[Release #26](alpha-candidate-evidence.md#a4-run-49535941461) had passed
+debug checks but could not acquire a separate ARM64 build runner.
+
+The [previous A3](alpha-candidate-evidence.md#a3-successor-6c78e53)
+at `6c78e53` stalled on Node 24 allocation in [Release #24](alpha-candidate-evidence.md#a4-run-49504274709)
+and [#25](alpha-candidate-evidence.md#a4-run-49522269795).
+The parent `493d30f` passed [local A3](alpha-candidate-evidence.md#a3-successor-493d30f).
+The [mapped import repair](alpha-candidate-evidence.md#macos-verification-of-493d30f)
+also passed both focused macOS profiles on this SHA. [Release #22](alpha-candidate-evidence.md#a4-run-49412522746)
+stopped before macOS Node 24 acquired a runner.
+[Release #23](alpha-candidate-evidence.md#a4-run-49415735562) passed all
+prerequisites and stopped on a native/Wasm benchmark host mismatch.
+Preserve the remote branch. The [local profile replay](alpha-candidate-evidence.md#local-observation-repair-replay)
+passed with Rust 1.95.0 pinned across both working directories. The repair
+retains strict host equality and records the differing keys on failure.
+Qualify any changed source through fresh A3 before a separately approved
+complete A4 attempt.
+
+The [previous A3 freeze](alpha-candidate-evidence.md#a3-successor-c1c239d)
+on `codex/p61-native-reclaim` was `c1c239d27ad8425c88c7e17ff11ef127bc743119`.
+[Release #17](alpha-candidate-evidence.md#a4-run-49222420026) passed both preceding ARM64 regressions
+but stopped on the macOS ARM64 Node 24 SPDX and notices timeout.
+[Release #18](alpha-candidate-evidence.md#a4-run-49284618898) stopped
+before packaging because GitHub could not allocate a macOS ARM64 runner.
+[Release #19](alpha-candidate-evidence.md#a4-run-49289608828) reached both
+macOS runners and failed the Node 24 debug composition at 792.03 MiB.
+The successor passed all four [native memory controls](testing.md#native-memory-controls)
+locally. [Release #20](alpha-candidate-evidence.md#a4-run-49304969146)
+stopped when both macOS jobs failed to acquire runners.
+[Release #21](alpha-candidate-evidence.md#a4-run-49313036898) obtained both
+runners and failed the rapid-copy control at 772.72 MiB. Preserve the
+[existing branch](https://github.com/valerypopoff/ndarx/tree/codex/p61-native-reclaim)
+for diagnosis. Verify the original serial composition and the ordinary, live-graph
+and rapid-copy controls on macOS ARM64 Node 24 in both debug and optimized
+builds. Keep peak RSS below 768 MiB and growth below 128 MiB for each.
+Check the separate pinned Cargo activation and locked fetch steps, then the
+offline native and Wasm suites with the unchanged SPDX deadline.
+Obtain fresh authorization before another attempt. Require all
 runtime jobs, observations and finalization together.
 
 ## Scope and access
@@ -31,8 +84,8 @@ runtime jobs, observations and finalization together.
   Review all outgoing commits, logs and artifact inputs for public exposure.
 - All eight public npm package lookups returned 404 on that date. Names
   are unreserved. Recheck before any separately approved bootstrap.
-  The protected `npm-publication` environment lookup returned 404. Verify
-  actual reviewer protection and credential isolation **before A6**.
+  The earlier environment lookup returned 404. The [first-alpha protections](releasing.md#first-alpha-publication-protection)
+  were subsequently configured. Recheck them **before A6**.
   Never assume an environment name provides protection. No npm credentials
   or changes to repository settings are needed for A4.
 
@@ -71,8 +124,8 @@ The estimates allow the same total minutes until hosted results are available.
 | Packed Wasm, temporary registry | 4 L | Incomplete | 2 × 7, 2 × 10 | 20, 30 |
 | Four observations, final evidence | 2 L | Incomplete | 60, 4 | 90, 10 |
 
-The [workflow regression](../tests/spec/release-workflow-policy.test.ts)
-checks the 47 jobs, runner classes and aggregate limits. All labels are
+The historical workflow regression
+checked the 47 jobs, runner classes and aggregate limits. All labels are
 [standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories).
 **Runner compute costs US$0 while the repository is public and these
 standard labels are used.** Check visibility, runner classes, cache and
@@ -105,15 +158,17 @@ excludes recovery and human time.
 ## Local observation replay
 
 To check a change to the runner against a failed attempt, use a disposable
-checkout with the pinned Linux Node and Python versions from
+checkout with the pinned Linux Node, Rust and Python versions from
 [`release.yml`](../.github/workflows/release.yml). Install the locked
 benchmark dependencies as in the observations job. Validate the original
 archive ZIP digest before extracting it into `release-packages/`. Match
 the full source revision to the retained **package** build identity.
 Record the runner changes separately. Use a fresh output path and an
-explicitly local repository and run identity.
+explicitly local repository and run identity. Export the same Rust pin
+for the checkout and temporary package workers.
 
 ```sh
+export RUSTUP_TOOLCHAIN=1.95.0 RUSTUP_AUTO_INSTALL=0
 npm run release:observe -- \
   --release-directory release-packages \
   --output-directory local-observations \
@@ -127,11 +182,51 @@ attempts. Check all four reports with `verifyCandidateObservationBundle`
 against the local identity and original archives, then check that the
 hosted identity is rejected. Only a new hosted run can supply A4 evidence.
 
+## Before another full attempt
+
+Use the [failure history](alpha-candidate-evidence.md) to identify the
+next unanswered question. The frozen workflow offers a full rehearsal only.
+The [macOS 15 comparison](alpha-candidate-evidence.md#macos-15-baseline-and-repair-comparison)
+reproduced [#21](alpha-candidate-evidence.md#a4-run-49313036898).
+The earlier pressure schedule at `f8f13a3` failed verification. Keep
+that branch isolated. GitHub's initial runner capacity failures and the
+executed copy failures require different responses.
+
+1. Keep the [within-batch evidence](alpha-candidate-evidence.md#within-batch-allocation-and-mapped-copies).
+   Mappings at `a649ad3` returned pages after release. The optimized
+   ownership trial still grew 164.89 MiB with eight live backings.
+   Preserve this failure even if debug passes. The [local prototype](native-memory-ownership.md#development-checkout-validation)
+   reduces physical overlap before finalization. Retain its eager comparison,
+   mutation and parent-lifetime tests. Windows and Linux results leave macOS open.
+2. Recheck all four controls on
+   macOS 15 ARM64 Node 24.23.0 in debug and optimized builds. Preserve
+   the input, three copies, three turns per batch and both strict limits.
+   Keep instrumented diagnostic results separate from ordinary acceptance.
+3. Verify the repair without instrumentation, forced GC or extra waits.
+   Requalify changed source through A3. Require a fresh complete A4
+   including offline SPDX generation on the downloaded package.
+
+- Check that the [A5 hosts, five installations and two fresh sessions](application-evidence.md#what-promotion-consumes)
+  can be arranged within the 30-day candidate lifetime. Identify outstanding
+  publication setup early. Keep credentials and changes to publisher
+  settings outside this non-publishing rehearsal.
+- After a capacity stop, confirm that the affected job never started.
+  Preserve the same source if its qualification still holds.
+- After a test failure, capture the first failing stage and any independent
+  failures. For a recurrence, prefer a focused replay on the affected runner
+  before another full attempt. If that requires separate hosted diagnostics,
+  scope and authorize them separately. When direct replay is unavailable,
+  record the missing evidence, the closest local reproduction and what has
+  changed before proposing another campaign. A diagnostic result cannot
+  replace any hosted job. Requalify changed source.
+
 ## Authorized execution only
 
 1. Confirm a passing [A3 matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix)
    and explicit approval for the ledger SHA, branch and budget. Check for
-   running or queued duplicates. For a new source, push only the approved
+   running or queued duplicates. The [previous branch](https://github.com/valerypopoff/ndarx/tree/codex/p61-spdx-repair)
+   belongs to the Release #19 investigation at `483a86d`.
+   Keep the later peer and optimization work separate. For a new source, push only the approved
    local SHA to a **new** candidate branch. After a runner-capacity stop,
    verify the unchanged frozen branch against the A3 ledger before any
    approved fresh dispatch. Do not push main, open a PR, move an existing

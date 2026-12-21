@@ -1,14 +1,10 @@
 # Implementation task guides
 
-These guides turn the [current queue](../../plan.md) into small, reviewable work
-units. They were specified on 2026-10-23 and reconciled on 2026-12-13. Completed
-cards retain their regression contracts; a specified future card is **not
-evidence that the work is DONE**. The
-[competitive plan](../competitive-improvement-plan.md) owns rationale and scope;
-`plan.md` alone owns ordering and completion status. Its
-[task-card completion map](../../plan.md#task-card-completion-map) separates
-implemented code from unfinished validation, unimplemented work and design holds.
-Status labels in the guides are synchronized summaries, not separate queues.
+Use the [execution queue](../../plan.md#execution-queue) to choose work and
+the [completion map](../../plan.md#task-card-completion-map) to check status.
+The [competitive plan](../competitive-improvement-plan.md) explains scope.
+These guides preserve regression checks and design prerequisites. A proposed
+API or command may still be unimplemented.
 
 ## Read only the relevant context
 
@@ -25,7 +21,7 @@ Status labels in the guides are synchronized summaries, not separate queues.
 | Guide | Cards and prerequisite | Execution readiness |
 | --- | --- | --- |
 | [07 Numerical correctness](07-numerical-correctness.md) | P2.3–2.4, P5.2 and affected app checks | Focused and installed checks passed locally. Keep NumPy parity separate from application accuracy. |
-| [03 Workers and lifetime](03-workers-and-lifetime.md#reopened-batch-acceptance) | P3a admission and recovery | Reentrant submission and constant rejection fixed locally. Preserve the controls in both dtypes. P3b design hold remains. |
+| [03 Workers and lifetime](03-workers-and-lifetime.md#reopened-batch-acceptance) | P3a admission and recovery | Reentrant submission and constant rejection fixed locally. Preserve both dtypes. P3b passed local dense Float64 checks. |
 | [04 Preview and release](04-preview-and-release.md) | P4.0–4.2 local checks passed | [Windows handoff](../developer-preview.md#windows-qualification-6f8c108) and [feedback kit](../developer-preview.md#windows-feedback-kit-6f8c108) rehearsed. External reports optional. |
 | [08 Application acceptance](08-application-acceptance.md) | P4.3–4.5 rehearsed locally | T/B/F and both blind tasks passed locally. Rehearsed the [promotion checks](../application-evidence.md) with fixtures. Use A5 for the exact bundle and M7 for published applications. |
 | [02 Float64 composition](02-float64-composition.md#p25-materialize-supported-views-through-the-public-api) | P2.5 materialization implemented | Installed layouts passed at freeze. Preserve the accepted CSV copy and axis ownership. |
@@ -61,50 +57,17 @@ implied. **Proposed** symbols/files/flags do not exist until implemented; do not
 try to execute their future commands in advance.
 
 ## Build and check correctly
+Follow [build order](../development.md#building), then run the
+[local checks](../development.md#required-local-checks) for the changed
+code and verify the actual backend and Wasm flavor. `test:ci:native`
+covers only two API files. Vitest aliases exercise source, so also check
+the installed package. Use the [ordered matrix](../alpha-candidate-preparation.md#52-ordered-verification-matrix)
+at source freeze.
 
-- Rust native edits require `npm run build:rs`; TypeScript edits require
-  `npm run build:ts`. The latter cleans `dist`, not the native binary.
-- Core changes used by Wasm require a new Wasm build before reporting current
-  fallback results. Assert the actual flavor in each process. For scalar
-  suites, run them before adding other flavors. Scalar `npm run build:wasm` removes generated flavors;
-  build scalar, SIMD, relaxed SIMD in that order when all are required, then
-  `npm run build:ts`. Do not hand-edit generated binding glue.
-- Run builds and `scripts/run-vitest.mjs` invocations sequentially. That runner
-  refreshes build identity; concurrent writers can invalidate evidence.
-- Use `node scripts/run-vitest.mjs <test files>` and the same command with
-  `--force-wasm`. `npm test` is watch-capable. `test:ci:native` covers only two
-  API files, not the full suite. Vitest source aliases do not prove installed
-  `dist` works. Run affected smokes early and reuse the integrated result at freeze.
-- Run focused tests while editing; affected adapter/package checks when the
-  packet settles; the full current [source-freeze matrix](../alpha-candidate-preparation.md#52-ordered-verification-matrix)
-  once at freeze. Do not copy an obsolete command count from a past run.
-- Use the pinned NumPy **2.2.6** environment for fixtures. Current performance
-  uses a separate **2.5.3** environment. Never upgrade one in place for the other.
-- Commands containing `<...>` are templates: substitute verified absolute paths.
-  On PowerShell, invoke an executable path variable with `& $Node ...`. Run
-  commands separately and inspect `$LASTEXITCODE`; do not mask earlier failures.
-
-For behavior/test inventory changes, update the owning contracts and docs, then:
-
-```powershell
-npm run compat:matrix
-npm run compat:check
-npm run compat:validate
-npm run api:check
-npm run adapter:check
-npm run typecheck:public
-npm run typecheck:harness
-npm run docs:api
-node scripts/generate-api-reference.mjs --check
-npm run docs:claims
-node scripts/check-doc-links.mjs
-git diff --check
-```
-
-For documentation-only edits, use the last three checks; do not rebuild or time
-the product just to validate prose. Rust changes also need formatting, focused
-core tests and Clippy as specified in development. Generated inventory changes
-must be inspected, not accepted blindly.
+Replace `<...>` arguments with verified paths. In PowerShell invoke an
+executable path variable with `& $Node` and check `$LASTEXITCODE` after
+each command. Review regenerated [inventory and fixture changes](../development.md#compatibility-matrix).
+For prose alone, follow the [documentation checks](../development.md#checks-by-change).
 
 ## Invariants that no card may waive
 

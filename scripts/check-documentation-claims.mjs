@@ -91,7 +91,7 @@ function rustToolchainVersion(source, errors) {
 function renderClaim(id, value) {
   const inlineCode = new Set([
     'checkout-package-version',
-    'planned-alpha-version',
+    'planned-release-version',
     'node-engine-range',
     'rust-toolchain-version',
   ]);
@@ -152,7 +152,7 @@ export function deriveDocumentationClaims({ root = process.cwd() } = {}) {
     if (value !== null && value !== undefined) claims.set(id, renderClaim(id, String(value)));
   };
   add('checkout-package-version', packageVersion);
-  add('planned-alpha-version', contractVersion);
+  add('planned-release-version', contractVersion);
   add('node-engine-range', engine);
   add('node-target-majors', engine ? nodeMajorLines(engine, errors) : null);
   add('rust-toolchain-version', rustToolchainVersion(toolchain, errors));

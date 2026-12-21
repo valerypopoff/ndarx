@@ -58,6 +58,20 @@ test('documentation scanning excludes historical local benchmark snapshots only'
   assert.match(result.stdout, /2 local links across 3 Markdown files/);
 });
 
+test('the packaged README must link to real repository files and anchors', { timeout: 45000 }, async t => {
+  const base = 'https://github.com/valerypopoff/ndarx/blob/codex/beta1-rehearsal/';
+  const run = await fixture(t, {
+    'README.md': `[guide](${base}docs/guide.md#missing)\n[recipe](${base}examples/gone.ts)\n`,
+    'docs/guide.md': '# Usage\n',
+  });
+  await assert.rejects(run(), error => {
+    assert.equal(error.status, 1);
+    assert.match(error.stderr, /missing Markdown anchor #missing/);
+    assert.match(error.stderr, /missing or case-mismatched target .*examples\/gone\.ts/);
+    return true;
+  });
+});
+
 test('ordinary docs, report docs and other local-named directories remain checked', { timeout: 45000 }, async (t) => {
   const sources = [
     'docs/guide.md',

@@ -347,6 +347,19 @@ fn merge_pool(finished: BufferPool, destination: &mut BufferPool) {
     }
 }
 
+/// Idle capacity on this thread, including nested arenas. Excludes buffers
+/// checked out to callers and memory returned to the system allocator.
+#[cfg(feature = "benchmark-diagnostics")]
+pub fn pooled_bytes() -> usize {
+    let global = BUFFER_POOL.with(|pool| pool.borrow().retained_bytes);
+    ARENA_POOL_STACK.with(|stack| {
+        stack
+            .borrow()
+            .iter()
+            .fold(global, |sum, pool| sum + pool.retained_bytes)
+    })
+}
+
 /// Enter a native arena scope for pooled buffers.
 #[inline]
 pub fn arena_enter() {
@@ -599,6 +612,25 @@ pub fn take_i64_buffer(count: usize) -> Vec<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "benchmark-diagnostics")]
+    #[test]
+    fn pooled_bytes_counts_idle_capacity_once_across_arenas() {
+        return_buffer(Vec::with_capacity(4096));
+        assert_eq!(pooled_bytes(), 4096);
+        arena_enter();
+        return_buffer(Vec::with_capacity(8192));
+        arena_enter();
+        return_buffer(Vec::with_capacity(16384));
+        assert_eq!(pooled_bytes(), 4096 + 8192 + 16384);
+        let checked_out = take_buffer(16384);
+        assert_eq!(pooled_bytes(), 4096 + 8192);
+        arena_exit();
+        arena_exit();
+        assert_eq!(pooled_bytes(), 4096 + 8192);
+        return_buffer(checked_out);
+        assert_eq!(pooled_bytes(), 4096 + 8192 + 16384);
+    }
 
     fn assert_pool_invariants(pool: &BufferPool) {
         let mut retained = 0;

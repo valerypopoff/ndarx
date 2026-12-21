@@ -412,7 +412,7 @@ describe('P2 completeness: ufunc + logic + reduction helpers', () => {
     expect(items(fmod(x, y))).toEqual([-2, 2]);
     expect(items(floor(array([1.9, -1.1], [2])))).toEqual([1, -2]);
     expect(items(ceil(array([1.1, -1.9], [2])))).toEqual([2, -1]);
-    expect(items(round(array([1.4, 1.5, -1.5], [3])))).toEqual([1, 2, -1]);
+    expect(items(round(array([1.4, 1.5, -1.5], [3])))).toEqual([1, 2, -2]);
   });
 
   it('max/min/heaviside and logical helpers work', () => {

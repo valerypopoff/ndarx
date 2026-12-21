@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "dependencies": {
+    "@stdlib/blas-ext-base-dsum": "0.3.1",
+    "ml-matrix": "6.15.1",
+    "ndarray": "1.1.1",
+    "ndarray-gemm": "1.0.0",
+    "numpy-ts": "1.8.0",
+    "pyodide": "314.0.8"
+  }
+}

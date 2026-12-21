@@ -6,6 +6,7 @@ import { setImmediate } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parentPort } from 'node:worker_threads';
 import { createMemoryTrace } from './memory-trace.mjs';
+import { columnUnit, conditionColumns } from './condition-columns.mjs';
 
 export const columns = [
   'temp_c', 'pressure_bar', 'vibration_mm_s', 'power_kw',
@@ -71,6 +72,67 @@ function add(sums, corrections, j, term) {
   sums[j] = next;
 }
 
+// A finite binary64 magnitude is an integer multiple of 2^-1074.
+// Positive bit patterns sort in numerical order, including subnormals.
+const fraction = (1n << 52n) - 1n;
+function magnitude(bits) {
+  const exponent = bits >> 52n;
+  return exponent ? ((bits & fraction) | (1n << 52n)) << (exponent - 1n) : bits;
+}
+
+// Round sqrt(square) / count in those units. Compare squared midpoints
+// exactly so neither division nor the square root incurs double rounding.
+function roundedRoot(square, count) {
+  let lo = 0n, hi = 0x7ff0000000000000n;
+  while (hi - lo > 1n) {
+    const mid = (lo + hi) >> 1n;
+    const scaled = magnitude(mid) * count;
+    if (scaled * scaled <= square) lo = mid;
+    else hi = mid;
+  }
+  const midpoint = (magnitude(lo) + magnitude(hi)) * count;
+  const difference = 4n * square - midpoint * midpoint;
+  const bits = difference > 0n || (difference === 0n && (lo & 1n)) ? hi : lo;
+  return new Float64Array(BigUint64Array.of(bits).buffer)[0];
+}
+
+// Accumulate before conditioning overwrites the input. Keep a common
+// exponent per column so ordinary integer readings need small BigInts.
+function exactMoments(values, rows, j) {
+  const bits = new BigUint64Array(values.buffer, values.byteOffset, values.length);
+  let sum = 0n, squares = 0n, shift = 2045n;
+  for (let i = j; i < values.length; i += width) {
+    if (values[i] === 0) continue;
+    const word = bits[i];
+    const exponent = (word >> 52n) & 2047n;
+    const power = exponent ? exponent - 1n : 0n;
+    if (power < shift) {
+      sum <<= shift - power;
+      squares <<= 2n * (shift - power);
+      shift = power;
+    }
+    const mantissa = (word & fraction) | (exponent ? 1n << 52n : 0n);
+    const x = mantissa << (power - shift);
+    sum += values[i] < 0 ? -x : x;
+    squares += x * x;
+  }
+  const n = BigInt(rows);
+  const mean = roundedRoot((sum * sum) << (2n * shift), n);
+  const scale = roundedRoot((n * squares - sum * sum) << (2n * shift), n);
+  return { mean: sum < 0n ? -mean : mean, scale };
+}
+
+// Only refine roundoff-sized discrepancies. Check both independent
+// floating-point paths before using the exact result for reporting.
+export function roundingFraction(name, actual, reference, exact, scale) {
+  // Apply the reduction allowance to the spread, not the offset.
+  // Multiply before adding so the limit stays finite near MAX_VALUE.
+  const limit = Number.EPSILON * Math.abs(exact) + 8 * Number.EPSILON * scale;
+  const error = Math.max(Math.abs(actual - exact), Math.abs(reference - exact));
+  assert.ok(error < limit, `independent numeric oracle mismatch for ${name}: ${error} (rounding limit ${limit})`);
+  return error / limit;
+}
+
 export function referenceStatistics(values, rows) {
   const means = new Float64Array(width);
   const residualMeans = new Float64Array(width);
@@ -78,19 +140,34 @@ export function referenceStatistics(values, rows) {
   const correlation = new Float64Array(width * width);
   const corrections = new Float64Array(correlation.length);
   const varies = new Uint8Array(width);
+  const units = new Float64Array(width);
+  const anchors = Float64Array.from(values.slice(0, width));
+  // Center independently on the observation closest to zero (or zero
+  // when signs differ). Keep the sum of squares in scaled units until
+  // after taking the square root.
   for (let i = 0; i < values.length; i++) {
     const j = i % width;
     if (values[i] !== values[j]) varies[j] = 1;
-    add(residualMeans, corrections, j, values[i] - values[j]);
+    if ((values[i] < 0) !== (anchors[j] < 0)) anchors[j] = 0;
+    else if (Math.abs(values[i]) < Math.abs(anchors[j])) anchors[j] = values[i];
+    units[j] = Math.max(units[j], Math.abs(values[i]));
   }
   for (let j = 0; j < width; j++) {
     assert.ok(varies[j], `${columns[j]} must have finite, nonzero variation`);
+    units[j] = columnUnit(units[j]);
+  }
+  const shifted = (i, j) => values[i] / units[j] - anchors[j] / units[j];
+  for (let i = 0; i < values.length; i++) {
+    const j = i % width;
+    add(residualMeans, corrections, j, shifted(i, j));
+  }
+  for (let j = 0; j < width; j++) {
     residualMeans[j] /= rows;
-    means[j] = values[j] + residualMeans[j];
+    means[j] = (anchors[j] / units[j] + residualMeans[j]) * units[j];
   }
   // Do not subtract the rounded, reconstructed mean. The midpoint of
   // adjacent representable inputs can round to either endpoint.
-  const residual = (i, j) => (values[i] - values[j]) - residualMeans[j];
+  const residual = (i, j) => shifted(i, j) - residualMeans[j];
   corrections.fill(0);
   for (let i = 0; i < values.length; i++) {
     const j = i % width;
@@ -99,7 +176,8 @@ export function referenceStatistics(values, rows) {
   }
   for (let j = 0; j < width; j++) {
     deviations[j] = Math.sqrt(deviations[j] / rows);
-    assert.ok(Number.isFinite(means[j]) && Number.isFinite(deviations[j]) && deviations[j] > 0,
+    const scale = deviations[j] * units[j];
+    assert.ok(Number.isFinite(means[j]) && Number.isFinite(scale) && scale > 0,
       `${columns[j]} must have finite, nonzero variation`);
   }
   corrections.fill(0);
@@ -111,10 +189,14 @@ export function referenceStatistics(values, rows) {
     }
   }
   for (let i = 0; i < correlation.length; i++) correlation[i] /= rows;
-  return { means, residualMeans, deviations, correlation };
+  for (let j = 0; j < width; j++) {
+    deviations[j] *= units[j];
+    residualMeans[j] *= units[j];
+  }
+  return { means, anchors, residualMeans, deviations, correlation };
 }
 
-function calculate(ndarx, values, rows, origins, reference, trace, iteration) {
+function calculate(ndarx, values, rows, { units, origins, moments }, reference, trace, iteration) {
   const stagesMs = {};
   const timed = (name, operation) => {
     const started = performance.now();
@@ -160,6 +242,7 @@ function calculate(ndarx, values, rows, origins, reference, trace, iteration) {
   assert.equal(correlation.length, width * width);
   let maximumError = 0;
   let maximumBudgetFraction = 0;
+  let maximumRoundingCorrection = 0;
   function check(name, actual, expected, budget) {
     const error = Math.abs(actual - expected);
     assert.ok(error < budget, `independent numeric oracle mismatch for ${name}: ${error} (limit ${budget})`);
@@ -170,12 +253,26 @@ function calculate(ndarx, values, rows, origins, reference, trace, iteration) {
     if (single) {
       // Check the shifted center separately. Relative error on the
       // reconstructed mean can hide an error larger than the whole spread.
-      const bias = Math.abs(means[j] - reference.residualMeans[j]) / reference.deviations[j];
+      const residual = (origins[j] * units[j] - reference.anchors[j]) + means[j] * units[j];
+      const bias = Math.abs(residual - reference.residualMeans[j]) / reference.deviations[j];
       assert.ok(bias < 1e-5, `${columns[j]} centering exceeds Float32 budget`);
       maximumBudgetFraction = Math.max(maximumBudgetFraction, bias / 1e-5);
     }
-    means[j] += origins[j];
+    means[j] = (means[j] + origins[j]) * units[j];
+    deviations[j] *= units[j];
+    assert.ok(Number.isFinite(deviations[j]) && deviations[j] > 0, 'invalid reported population scale');
     const scale = reference.deviations[j];
+    const exact = moments[j];
+    if (exact) {
+      maximumBudgetFraction = Math.max(maximumBudgetFraction,
+        roundingFraction('mean', means[j], reference.means[j], exact.mean, exact.scale),
+        roundingFraction('scale', deviations[j], scale, exact.scale, exact.scale));
+      maximumRoundingCorrection = Math.max(maximumRoundingCorrection,
+        Math.abs(exact.mean - means[j]), Math.abs(exact.scale - deviations[j]));
+      means[j] = exact.mean;
+      deviations[j] = exact.scale;
+      continue;
+    }
     check('mean', means[j], reference.means[j], single
       ? 1e-5 * scale + 2 ** -23 * Math.abs(reference.means[j]) + 1e-6 : 1e-6);
     check('scale', deviations[j], scale, single ? 1e-5 * scale : 1e-6);
@@ -196,7 +293,7 @@ function calculate(ndarx, values, rows, origins, reference, trace, iteration) {
   pairs.sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation));
   return {
     stagesMs,
-    maximumError, maximumBudgetFraction,
+    maximumError, maximumBudgetFraction, maximumRoundingCorrection,
     statistics,
     correlationMatrix: Array.from({ length: width }, (_, i) => Array.from(correlation.subarray(i * width, (i + 1) * width))),
     strongestCorrelations: pairs.slice(0, 5),
@@ -251,11 +348,16 @@ export async function analyzeCsv(input, iterations = 3, expectedTier, { dtype = 
   }
   const oracleStarted = performance.now();
   const reference = referenceStatistics(values, rows);
+  // Eight epsilons can approach the absolute 1e-6 budget from 2^29
+  // onward. Leave ordinary telemetry and all Float32 work unchanged.
+  const moments = columns.map((_, j) => dtype === 'float64'
+    && Math.max(Math.abs(reference.means[j]), reference.deviations[j]) >= 2 ** 29
+    ? exactMoments(values, rows, j) : undefined);
   const oracleMs = performance.now() - oracleStarted;
   trace?.capture('afterOracle');
-  const origins = values.slice(0, width);
   const shiftStarted = performance.now();
-  for (let i = 0; i < values.length; i++) values[i] -= origins[i % width];
+  const transform = { units: new Float64Array(width), origins: new Float64Array(width), moments };
+  conditionColumns(values, width, j => new RangeError(`${columns[j]} must have finite, nonzero variation`), transform);
   const shiftMs = performance.now() - shiftStarted;
   const memoryBefore = await settleAndSample();
   trace?.capture('beforeIterations');
@@ -263,12 +365,13 @@ export async function analyzeCsv(input, iterations = 3, expectedTier, { dtype = 
   let result;
   for (let iteration = 0; iteration < iterations; iteration += 1) {
     const numericStarted = performance.now();
-    result = calculate(ndarx, values, rows, origins, reference, trace, iteration + 1);
+    result = calculate(ndarx, values, rows, transform, reference, trace, iteration + 1);
     const numericMs = performance.now() - numericStarted;
     runs.push({
       numericMs,
       stagesMs: result.stagesMs,
       maximumError: result.maximumError,
+      maximumRoundingCorrection: result.maximumRoundingCorrection,
       maximumBudgetFraction: result.maximumBudgetFraction,
       memoryWhileArraysLive: result.memoryWhileArraysLive,
       memoryAfterYield: await settleAndSample(),
@@ -299,6 +402,7 @@ export async function analyzeCsv(input, iterations = 3, expectedTier, { dtype = 
     memoryBefore,
     runs,
     maximumError: Math.max(...runs.map((run) => run.maximumError)),
+    maximumRoundingCorrection: Math.max(...runs.map(run => run.maximumRoundingCorrection)),
     statistics: result.statistics,
     correlationMatrix: result.correlationMatrix,
     strongestCorrelations: result.strongestCorrelations,

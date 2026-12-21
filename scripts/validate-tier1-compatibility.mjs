@@ -31,7 +31,8 @@ const ALPHA_SUPPORTED_STATUSES = new Set([
   'intentional analogue',
 ]);
 const MIN_TIER1_OPERATIONS = 40;
-const MAX_TIER1_OPERATIONS = 60;
+// Keep the reviewed inventory bounded, including the two raw channel reductions.
+const MAX_TIER1_OPERATIONS = 120;
 
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

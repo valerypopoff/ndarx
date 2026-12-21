@@ -267,58 +267,66 @@ fn can_collapse_operand_dim(outer_stride: isize, inner_stride: isize, inner_exte
     }
 }
 
-/// Apply a contiguous f64 transcendental function. Native builds use the wide
-/// SIMD path for the range it implements correctly; edge values use scalar
-/// math so infinities, subnormals, and overflow/underflow boundaries retain
-/// the standard f64 edge semantics. Wasm `exp`/`log` always use target-safe
-/// scalar math.
+// wide 0.7 truncates the low part of ln(2). Split positive normal x into
+// 2^e * m with m in [1/sqrt(2), sqrt(2)), so the mantissa stays near one.
+// ln(m) = 2 atanh(t), |t| <= 0.172. Through t^21 the relative truncation
+// error is bounded by 0.172^22 / (23 * (1 - 0.172^2)) < 7e-19.
 #[inline]
-fn simd_unary_f64x4(
-    src: &[f64],
-    dst: &mut [f64],
-    simd_fn: fn(wide::f64x4) -> wide::f64x4,
-    scalar_fn: fn(f64) -> f64,
-) {
-    assert_eq!(src.len(), dst.len(), "ufunc source/output length mismatch");
-    let n = src.len();
-    let chunks = n / 4;
-    let remainder = n % 4;
-
-    for i in 0..chunks {
-        let base = i * 4;
-        let v = wide::f64x4::new([src[base], src[base + 1], src[base + 2], src[base + 3]]);
-        let r = simd_fn(v);
-        let arr = r.to_array();
-        dst[base] = arr[0];
-        dst[base + 1] = arr[1];
-        dst[base + 2] = arr[2];
-        dst[base + 3] = arr[3];
+fn log_base_chunk(x: wide::f64x4, log_e: f64, log_two: f64) -> wide::f64x4 {
+    use wide::{f64x4, i64x4};
+    let bits: i64x4 = bytemuck::cast(x);
+    // Keep the shifted quantity positive even on logical-shift SIMD targets.
+    let fraction = std::f64::consts::FRAC_1_SQRT_2.to_bits() & ((1 << 52) - 1);
+    let biased: i64x4 = (bits - i64x4::splat(fraction as i64)) >> 52;
+    let exponent = biased - i64x4::splat(1022);
+    let m: f64x4 = bytemuck::cast(bits - (exponent << 52));
+    let t = (m - 1.0) / (m + 1.0);
+    let z = t * t;
+    let z2 = z * z;
+    // Two independent Horner chains for the even and odd powers of z.
+    let mut even = f64x4::splat(1.0 / 21.0);
+    let mut odd = f64x4::splat(1.0 / 19.0);
+    for d in [17.0, 13.0, 9.0, 5.0] {
+        even = even * z2 + 1.0 / d;
+        odd = odd * z2 + 1.0 / (d - 2.0);
     }
-
-    let tail_base = chunks * 4;
-    for i in 0..remainder {
-        dst[tail_base + i] = scalar_fn(src[tail_base + i]);
-    }
+    let series = 1.0 + z * (odd + z * even);
+    // The biased exponent fits in 11 bits. At 2^52 one ULP is exactly
+    // one, so the low bits encode it without four scalar i64 conversions.
+    const BASE: f64 = (1_u64 << 52) as f64;
+    let encoded: f64x4 = bytemuck::cast(biased | i64x4::splat(BASE.to_bits() as i64));
+    (encoded - (BASE + 1022.0)) * log_two + (t * series) * (2.0 * log_e)
 }
 
-/// Apply a guarded SIMD unary function, falling back per four-lane chunk when
-/// any lane is outside the SIMD implementation's valid domain.
-#[cfg(not(target_arch = "wasm32"))]
+// Large arguments exceed wide's accurate trigonometric range reduction.
+// Use scalar math for the entire chunk if any lane is out of range.
+#[inline]
+fn is_wide_angle_safe(x: wide::f64x4) -> bool {
+    use wide::CmpLe;
+    x.abs().cmp_le(wide::f64x4::splat(8192.0)).all()
+}
+
+#[inline]
+fn positive_normal_chunk(x: wide::f64x4) -> bool {
+    use wide::CmpGe;
+    (x.cmp_ge(wide::f64x4::splat(f64::MIN_POSITIVE)) & x.is_finite()).all()
+}
+
 #[inline]
 fn guarded_simd_unary_f64x4(
     src: &[f64],
     dst: &mut [f64],
     simd_fn: fn(wide::f64x4) -> wide::f64x4,
     scalar_fn: fn(f64) -> f64,
-    lane_is_safe: fn(f64) -> bool,
+    chunk_is_safe: fn(wide::f64x4) -> bool,
 ) {
     assert_eq!(src.len(), dst.len(), "ufunc source/output length mismatch");
     let chunks = src.len() / 4;
 
     for chunk in 0..chunks {
         let base = chunk * 4;
-        if src[base..base + 4].iter().copied().all(lane_is_safe) {
-            let v = wide::f64x4::new([src[base], src[base + 1], src[base + 2], src[base + 3]]);
+        let v = wide::f64x4::new([src[base], src[base + 1], src[base + 2], src[base + 3]]);
+        if chunk_is_safe(v) {
             let arr = simd_fn(v).to_array();
             dst[base] = arr[0];
             dst[base + 1] = arr[1];
@@ -360,7 +368,9 @@ fn apply_unary_op_f64_slice(op: UnaryOp, src: &[f64], dst: &mut [f64]) {
                 dst[i] = exp_f64(src[i]);
             }
             #[cfg(not(target_arch = "wasm32"))]
-            guarded_simd_unary_f64x4(src, dst, wide::f64x4::exp, exp_f64, is_wide_exp_safe);
+            guarded_simd_unary_f64x4(src, dst, wide::f64x4::exp, exp_f64, |x| {
+                x.to_array().into_iter().all(is_wide_exp_safe)
+            });
         }
         UnaryOp::Log => {
             #[cfg(target_arch = "wasm32")]
@@ -368,23 +378,33 @@ fn apply_unary_op_f64_slice(op: UnaryOp, src: &[f64], dst: &mut [f64]) {
                 dst[i] = log_f64(src[i]);
             }
             #[cfg(not(target_arch = "wasm32"))]
-            guarded_simd_unary_f64x4(src, dst, wide::f64x4::ln, log_f64, is_wide_log_safe);
+            guarded_simd_unary_f64x4(src, dst, wide::f64x4::ln, log_f64, |x| {
+                x.to_array().into_iter().all(is_wide_log_safe)
+            });
         }
         UnaryOp::Sin => {
-            simd_unary_f64x4(src, dst, wide::f64x4::sin, f64::sin);
+            guarded_simd_unary_f64x4(src, dst, wide::f64x4::sin, f64::sin, is_wide_angle_safe);
         }
         UnaryOp::Cos => {
-            simd_unary_f64x4(src, dst, wide::f64x4::cos, f64::cos);
+            guarded_simd_unary_f64x4(src, dst, wide::f64x4::cos, f64::cos, is_wide_angle_safe);
         }
         UnaryOp::Tan => {
-            simd_unary_f64x4(src, dst, wide::f64x4::tan, f64::tan);
+            guarded_simd_unary_f64x4(src, dst, wide::f64x4::tan, f64::tan, is_wide_angle_safe);
         }
-        UnaryOp::Log2 => {
-            simd_unary_f64x4(src, dst, wide::f64x4::log2, f64::log2);
-        }
-        UnaryOp::Log10 => {
-            simd_unary_f64x4(src, dst, wide::f64x4::log10, f64::log10);
-        }
+        UnaryOp::Log2 => guarded_simd_unary_f64x4(
+            src,
+            dst,
+            |x| log_base_chunk(x, std::f64::consts::LOG2_E, 1.0),
+            f64::log2,
+            positive_normal_chunk,
+        ),
+        UnaryOp::Log10 => guarded_simd_unary_f64x4(
+            src,
+            dst,
+            |x| log_base_chunk(x, std::f64::consts::LOG10_E, std::f64::consts::LOG10_2),
+            f64::log10,
+            positive_normal_chunk,
+        ),
         _ => {
             for i in 0..dst.len() {
                 dst[i] = apply_unary_op(op, src[i]);
@@ -820,7 +840,11 @@ fn apply_unary_op_typed(op: UnaryOp, value: f64, dtype: DType) -> f64 {
 /// is the common synchronization primitive for fresh-output binary kernels and
 /// prevents both full-buffer snapshots and lock-order cycles.
 #[inline]
-fn with_ordered_binary_reads<R>(a: &NdArray, b: &NdArray, f: impl FnOnce(&[u8], &[u8]) -> R) -> R {
+pub(crate) fn with_ordered_binary_reads<R>(
+    a: &NdArray,
+    b: &NdArray,
+    f: impl FnOnce(&[u8], &[u8]) -> R,
+) -> R {
     if a.shares_storage(b) {
         let buffer = a.read_buffer();
         f(&buffer, &buffer)
@@ -1068,6 +1092,35 @@ fn binary_f32_contiguous(op: BinaryOp, a: &[f32], b: &[f32]) -> Vec<u8> {
     result
 }
 
+/// Fill an independent aligned JS destination without a native sum allocation.
+pub fn add_f64_vector_into(a: &NdArray, b: &NdArray, dst: &mut [u8]) -> NdarxResult<()> {
+    let invalid =
+        || NdarxError::ValueError("expected matching contiguous float64 vectors and output".into());
+    if a.dtype() != DType::Float64
+        || b.dtype() != DType::Float64
+        || a.shape().len() != 1
+        || a.shape() != b.shape()
+        || !a.is_c_contiguous()
+        || !b.is_c_contiguous()
+        || dst.len() != checked_nbytes(a.shape(), 8, "vector addition")?
+    {
+        return Err(invalid());
+    }
+    if dst.is_empty() {
+        return Ok(());
+    }
+    with_ordered_binary_reads(a, b, |left, right| {
+        let lhs = try_as_f64(left, a.offset(), a.size()).ok_or_else(invalid)?;
+        let rhs = try_as_f64(right, b.offset(), b.size()).ok_or_else(invalid)?;
+        binary_f64_add_into(
+            lhs,
+            rhs,
+            bytemuck::try_cast_slice_mut(dst).map_err(|_| invalid())?,
+        );
+        Ok(())
+    })
+}
+
 /// Try the contiguous fast path for binary ufuncs.
 /// Returns `Some(result_array)` if the fast path succeeded, `None` otherwise.
 fn try_binary_contiguous(
@@ -1311,6 +1364,24 @@ fn try_binary_strided_2d(
     )))
 }
 
+// Write directly to the final pooled allocation for contiguous scalar
+// operations. A byte allocation need not have f64 alignment, so keep a
+// typed fallback without ever changing a Vec's allocation layout.
+fn scalar_f64_output(shape: &[usize], fill: impl FnOnce(&mut [f64])) -> NdarxResult<NdArray> {
+    let bytes = checked_nbytes(shape, 8, "scalar output")?;
+    let mut result = pool::try_take_zeroed_buffer(bytes)
+        .map_err(|e| allocation_error("scalar output", bytes, e))?;
+    if let Ok(dst) = bytemuck::try_cast_slice_mut(&mut result) {
+        fill(dst);
+        NdArray::try_from_contiguous_output(result, shape.to_vec(), DType::Float64)
+    } else {
+        drop(result);
+        let mut aligned = crate::shape::try_zeroed_vec(bytes / 8, "scalar output")?;
+        fill(&mut aligned);
+        NdArray::try_from_f64_contiguous_output(aligned, shape.to_vec())
+    }
+}
+
 /// Try the contiguous fast path for scalar binary ufuncs (array op scalar).
 fn try_binary_scalar_contiguous(
     op: BinaryOp,
@@ -1333,9 +1404,9 @@ fn try_binary_scalar_contiguous(
     let out_buffer = match result_dtype {
         DType::Float64 => {
             let a_slice = try_as_f64(&a_buf, a_off, size)?;
-            let mut result = pool::take_f64_buffer_uninit(size);
-            binary_f64_scalar_right_into(op, a_slice, scalar, &mut result);
-            vec_f64_into_bytes(result)
+            return Some(scalar_f64_output(a.shape(), |dst| {
+                binary_f64_scalar_right_into(op, a_slice, scalar, dst);
+            }));
         }
         DType::Float32 => {
             let source = try_as_f32(&a_buf, a_off, size)?;
@@ -1378,9 +1449,9 @@ fn try_binary_scalar_left_contiguous(
     let out_buffer = match result_dtype {
         DType::Float64 => {
             let b_slice = try_as_f64(&b_buf, b_off, size)?;
-            let mut result = pool::take_f64_buffer_uninit(size);
-            binary_f64_scalar_left_into(op, scalar, b_slice, &mut result);
-            vec_f64_into_bytes(result)
+            return Some(scalar_f64_output(b.shape(), |dst| {
+                binary_f64_scalar_left_into(op, scalar, b_slice, dst);
+            }));
         }
         DType::Float32 => {
             let b_slice = try_as_f32(&b_buf, b_off, size)?;
@@ -2234,15 +2305,7 @@ fn apply_unary_op(op: UnaryOp, val: f64) -> f64 {
         UnaryOp::Expm1 => val.exp_m1(),
         UnaryOp::Floor => val.floor(),
         UnaryOp::Ceil => val.ceil(),
-        UnaryOp::Round => {
-            // Match JS Math.round: round half toward +Infinity
-            let f = val.floor();
-            if val - f >= 0.5 {
-                f + 1.0
-            } else {
-                f
-            }
-        }
+        UnaryOp::Round => val.round_ties_even(),
         UnaryOp::Trunc => val.trunc(),
         UnaryOp::Sign => {
             if val.is_nan() {
@@ -2360,10 +2423,25 @@ fn try_unary_contiguous(
         }
         DType::Float32 => {
             let src = try_as_f32(&a_buf, a_off, size)?;
-            let result: Vec<f32> = src
-                .iter()
-                .map(|&v| apply_unary_op_typed(op, v as f64, DType::Float32) as f32)
-                .collect();
+            // Dispatch once per dense frame. Keep the same widened evaluation
+            // and single final cast as the strided implementation.
+            fn map(src: &[f32], f: impl Fn(f64) -> f64) -> Vec<f32> {
+                src.iter().map(|&x| f(f64::from(x)) as f32).collect()
+            }
+            let result = match op {
+                UnaryOp::Log2 => map(src, f64::log2),
+                UnaryOp::Log10 => map(src, f64::log10),
+                UnaryOp::Log1p => map(src, f64::ln_1p),
+                UnaryOp::Expm1 => map(src, f64::exp_m1),
+                UnaryOp::Sin => map(src, f64::sin),
+                UnaryOp::Cos => map(src, f64::cos),
+                UnaryOp::Tan => map(src, f64::tan),
+                UnaryOp::Floor => map(src, f64::floor),
+                UnaryOp::Ceil => map(src, f64::ceil),
+                UnaryOp::Trunc => map(src, f64::trunc),
+                UnaryOp::Round => map(src, f64::round_ties_even),
+                _ => map(src, |v| apply_unary_op_typed(op, v, DType::Float32)),
+            };
             vec_f32_into_bytes(result)
         }
         DType::Int32 => {
@@ -2704,6 +2782,112 @@ fn apply_compare_op(op: CompareOp, a: f64, b: f64) -> bool {
     }
 }
 
+/// NumPy-style, asymmetric comparison. Keep subtraction and tolerance
+/// arithmetic in the input precision. Exact equality includes signed zeros
+/// and same-sign infinities. Never accept an infinite operand by tolerance.
+fn scan_close(
+    a: &NdArray,
+    b: &NdArray,
+    rtol: f64,
+    atol: f64,
+    equal_nan: bool,
+    br: &crate::broadcast::BroadcastResult,
+    mut emit: impl FnMut(bool) -> bool,
+) -> NdarxResult<bool> {
+    if a.dtype() != b.dtype()
+        || !matches!(a.dtype(), DType::Float32 | DType::Float64)
+        || !rtol.is_finite()
+        || !atol.is_finite()
+        || rtol < 0.
+        || atol < 0.
+    {
+        return Err(NdarxError::ValueError(
+            "expected matching float arrays and finite nonnegative tolerances".into(),
+        ));
+    }
+
+    let n = checked_shape_size(&br.shape, "close comparison")?;
+    if n == 0 {
+        return Ok(true);
+    }
+    Ok(with_ordered_binary_reads(a, b, |left, right| {
+        macro_rules! scan {
+            ($ty:ty, $slice:ident, $dtype:expr) => {{
+                let r = rtol as $ty;
+                let t = atol as $ty;
+                let close = |x: $ty, y: $ty| {
+                    x == y
+                        || (x.is_finite() && y.is_finite() && (x - y).abs() <= t + r * y.abs())
+                        || (equal_nan && x.is_nan() && y.is_nan())
+                };
+                if a.is_c_contiguous() && b.is_c_contiguous() {
+                    if let (Some(xs), Some(ys)) = (
+                        $slice(left, a.offset(), a.size()),
+                        $slice(right, b.offset(), b.size()),
+                    ) {
+                        if xs.len() == n && ys.len() == n {
+                            return xs.iter().zip(ys).all(|(&x, &y)| emit(close(x, y)));
+                        }
+                        if xs.len() == 1 && ys.len() == n {
+                            let x = xs[0];
+                            return ys.iter().all(|&y| emit(close(x, y)));
+                        }
+                        if ys.len() == 1 && xs.len() == n {
+                            let y = ys[0];
+                            return xs.iter().all(|&x| emit(close(x, y)));
+                        }
+                    }
+                }
+                let mut indices = vec![0; br.shape.len()];
+                for _ in 0..n {
+                    let x = strided_offset(&indices, &br.strides_a, a.offset());
+                    let y = strided_offset(&indices, &br.strides_b, b.offset());
+                    if !emit(close(
+                        read_element(left, x, $dtype) as $ty,
+                        read_element(right, y, $dtype) as $ty,
+                    )) {
+                        return false;
+                    }
+                    increment_indices(&mut indices, &br.shape);
+                }
+                true
+            }};
+        }
+        match a.dtype() {
+            DType::Float32 => scan!(f32, try_as_f32, DType::Float32),
+            _ => scan!(f64, try_as_f64, DType::Float64),
+        }
+    }))
+}
+
+pub fn allclose(
+    a: &NdArray,
+    b: &NdArray,
+    rtol: f64,
+    atol: f64,
+    equal_nan: bool,
+) -> NdarxResult<bool> {
+    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
+    scan_close(a, b, rtol, atol, equal_nan, &br, |value| value)
+}
+
+pub fn isclose(
+    a: &NdArray,
+    b: &NdArray,
+    rtol: f64,
+    atol: f64,
+    equal_nan: bool,
+) -> NdarxResult<NdArray> {
+    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
+    let n = checked_nbytes(&br.shape, DType::Bool.itemsize(), "isclose")?;
+    let mut out = pool::try_take_buffer(n).map_err(|e| allocation_error("isclose", n, e))?;
+    scan_close(a, b, rtol, atol, equal_nan, &br, |value| {
+        out.push(u8::from(value));
+        true
+    })?;
+    NdArray::try_from_contiguous_output(out, br.shape, DType::Bool)
+}
+
 /// Execute a comparison ufunc on two arrays. Returns a Bool-dtype array.
 pub fn compare_ufunc(op: CompareOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes()).map_err(
@@ -2724,29 +2908,76 @@ pub fn compare_ufunc(op: CompareOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdA
     let mut out_buffer = pool::try_take_buffer(out_nbytes)
         .map_err(|error| allocation_error("comparison ufunc", out_nbytes, error))?;
 
-    let a_buf = a.snapshot_buffer();
-    let b_buf = b.snapshot_buffer();
-    let a_offset = a.offset();
-    let b_offset = b.offset();
-    let a_dtype = a.dtype();
-    let b_dtype = b.dtype();
-
-    if out_shape.is_empty() {
-        let va = read_element(&a_buf, a_offset, a_dtype);
-        let vb = read_element(&b_buf, b_offset, b_dtype);
-        out_buffer.push(if apply_compare_op(op, va, vb) { 1 } else { 0 });
-    } else {
-        let ndim = out_shape.len();
-        let mut indices = vec![0usize; ndim];
-        for _ in 0..out_size {
-            let off_a = strided_offset(&indices, &br.strides_a, a_offset);
-            let off_b = strided_offset(&indices, &br.strides_b, b_offset);
-            let va = read_element(&a_buf, off_a, a_dtype);
-            let vb = read_element(&b_buf, off_b, b_dtype);
-            out_buffer.push(if apply_compare_op(op, va, vb) { 1 } else { 0 });
-            increment_indices(&mut indices, out_shape);
+    // isnan compares a floating array with itself. Only the identical
+    // view qualifies: two slices of one owner can address different data.
+    // Use one sequential read, falling back for unaligned or strided views.
+    if matches!(op, CompareOp::NotEqual) && std::ptr::eq(a, b) && a.is_c_contiguous() {
+        let bytes = a.read_buffer();
+        let scanned = match a.dtype() {
+            DType::Float32 => try_as_f32(&bytes, a.offset(), out_size).map(|xs| {
+                out_buffer.extend(xs.iter().map(|x| u8::from(x.is_nan())));
+            }),
+            DType::Float64 => try_as_f64(&bytes, a.offset(), out_size).map(|xs| {
+                out_buffer.extend(xs.iter().map(|x| u8::from(x.is_nan())));
+            }),
+            _ => None,
+        };
+        if scanned.is_some() {
+            return NdArray::try_from_contiguous_output(out_buffer, br.shape, DType::Bool);
         }
     }
+
+    // A column can retain an entire table. Borrow both owners in lock order,
+    // including the case where the columns share the same allocation.
+    with_ordered_binary_reads(a, b, |left, right| {
+        if out_shape.len() == 1
+            && a.dtype() == b.dtype()
+            && matches!(a.dtype(), DType::Float32 | DType::Float64)
+        {
+            // Keep the element width constant and read a broadcast threshold
+            // only once. Empty columns have no readable first element.
+            if out_size == 0 {
+                return;
+            }
+            let (mut x, mut y) = (a.offset(), b.offset());
+            let (dx, dy) = (br.strides_a[0], br.strides_b[0]);
+            macro_rules! compare_line {
+                ($dtype:expr) => {{
+                    if dy == 0 {
+                        let rhs = read_element(right, y, $dtype);
+                        for _ in 0..out_size {
+                            let lhs = read_element(left, x, $dtype);
+                            out_buffer.push(u8::from(apply_compare_op(op, lhs, rhs)));
+                            x = x.wrapping_add_signed(dx);
+                        }
+                    } else {
+                        for _ in 0..out_size {
+                            let lhs = read_element(left, x, $dtype);
+                            let rhs = read_element(right, y, $dtype);
+                            out_buffer.push(u8::from(apply_compare_op(op, lhs, rhs)));
+                            x = x.wrapping_add_signed(dx);
+                            y = y.wrapping_add_signed(dy);
+                        }
+                    }
+                }};
+            }
+            if a.dtype() == DType::Float32 {
+                compare_line!(DType::Float32);
+            } else {
+                compare_line!(DType::Float64);
+            }
+        } else {
+            let mut indices = vec![0usize; out_shape.len()];
+            for _ in 0..out_size {
+                let x = strided_offset(&indices, &br.strides_a, a.offset());
+                let y = strided_offset(&indices, &br.strides_b, b.offset());
+                let lhs = read_element(left, x, a.dtype());
+                let rhs = read_element(right, y, b.dtype());
+                out_buffer.push(u8::from(apply_compare_op(op, lhs, rhs)));
+                increment_indices(&mut indices, out_shape);
+            }
+        }
+    });
 
     Ok(NdArray::from_contiguous_output(
         out_buffer,
@@ -2758,6 +2989,157 @@ pub fn compare_ufunc(op: CompareOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdA
 // ---------------------------------------------------------------------------
 // where — ternary conditional selection (np.where)
 // ---------------------------------------------------------------------------
+
+/// Combine compact masks directly, without numeric conversion.
+pub fn logical_mask(a: &NdArray, b: &NdArray, and: bool) -> NdarxResult<NdArray> {
+    if a.dtype() != DType::Bool || b.dtype() != DType::Bool {
+        return Err(NdarxError::TypeError("expected boolean masks".into()));
+    }
+    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
+    let n = checked_nbytes(&br.shape, 1, "logical mask")?;
+    let mut out = pool::try_take_buffer(n).map_err(|e| allocation_error("logical mask", n, e))?;
+    with_ordered_binary_reads(a, b, |left, right| {
+        let combine = |x: u8, y: u8| if and { x & y } else { x | y };
+        if a.shape() == b.shape() && a.is_c_contiguous() && b.is_c_contiguous() && n != 0 {
+            let l = &left[a.offset()..a.offset() + n];
+            let r = &right[b.offset()..b.offset() + n];
+            out.extend(l.iter().zip(r).map(|(&x, &y)| combine(x, y)));
+        } else {
+            let mut idx = vec![0usize; br.shape.len()];
+            for _ in 0..n {
+                let i = strided_offset(&idx, &br.strides_a, a.offset());
+                let j = strided_offset(&idx, &br.strides_b, b.offset());
+                out.push(combine(left[i], right[j]));
+                increment_indices(&mut idx, &br.shape);
+            }
+        }
+    });
+    NdArray::try_from_contiguous_output(out, br.shape, DType::Bool)
+}
+
+// Stream logical values straight into one owned result. Dense frames use
+// contiguous chunks even when the underlying byte allocation is unaligned.
+fn map_float_bytes<const N: usize>(
+    a: &NdArray,
+    dtype: DType,
+    map: impl Fn(f64) -> [u8; N],
+) -> NdarxResult<NdArray> {
+    let len = checked_nbytes(a.shape(), N, "nonfinite")?;
+    let mut out = pool::try_take_buffer(len).map_err(|e| allocation_error("nonfinite", len, e))?;
+    let bytes = a.read_buffer();
+    let offset = a.offset();
+    match a.dtype() {
+        DType::Float32 | DType::Float64 if a.size() == 0 => {}
+        DType::Float32 if a.is_c_contiguous() => {
+            for &word in bytes[offset..offset + a.size() * 4].as_chunks::<4>().0 {
+                out.extend_from_slice(&map(f32::from_ne_bytes(word) as f64));
+            }
+        }
+        DType::Float64 if a.is_c_contiguous() => {
+            for &word in bytes[offset..offset + a.size() * 8].as_chunks::<8>().0 {
+                out.extend_from_slice(&map(f64::from_ne_bytes(word)));
+            }
+        }
+        DType::Float32 | DType::Float64 => {
+            for i in 0..a.size() {
+                let at = crate::accumulation::logical_offset(a, i);
+                out.extend_from_slice(&map(read_element(&bytes, at, a.dtype())));
+            }
+        }
+        _ => return Err(NdarxError::TypeError("expected floating input".into())),
+    }
+    NdArray::try_from_contiguous_output(out, a.shape().to_vec(), dtype)
+}
+
+/// Zero selects either infinity. A signed selector matches only its own sign.
+pub fn infinity_mask(a: &NdArray, sign: i32) -> NdarxResult<NdArray> {
+    match sign {
+        0 => map_float_bytes(a, DType::Bool, |x| [u8::from(x.is_infinite())]),
+        1 => map_float_bytes(a, DType::Bool, |x| [u8::from(x == f64::INFINITY)]),
+        -1 => map_float_bytes(a, DType::Bool, |x| [u8::from(x == f64::NEG_INFINITY)]),
+        _ => Err(NdarxError::ValueError("invalid infinity selector".into())),
+    }
+}
+
+pub fn nan_to_num(a: &NdArray, nan: f64, pos: f64, neg: f64) -> NdarxResult<NdArray> {
+    let replace = |x: f64| {
+        if x.is_finite() {
+            x
+        } else if x.is_nan() {
+            nan
+        } else if x.is_sign_positive() {
+            pos
+        } else {
+            neg
+        }
+    };
+    match a.dtype() {
+        DType::Float32 => map_float_bytes(a, DType::Float32, |x| (replace(x) as f32).to_ne_bytes()),
+        DType::Float64 => map_float_bytes(a, DType::Float64, |x| replace(x).to_ne_bytes()),
+        _ => Err(NdarxError::TypeError("expected floating input".into())),
+    }
+}
+
+/// Test finiteness or negate a boolean mask without materializing a view.
+pub fn unary_mask(a: &NdArray, invert: bool) -> NdarxResult<NdArray> {
+    if !(if invert {
+        a.dtype() == DType::Bool
+    } else {
+        matches!(a.dtype(), DType::Float32 | DType::Float64)
+    }) {
+        return Err(NdarxError::TypeError("invalid mask operand".into()));
+    }
+    let count = a.size();
+    let mut out = pool::try_take_buffer(count).map_err(|e| allocation_error("mask", count, e))?;
+    let bytes = a.read_buffer();
+    let step = if a.shape().len() == 1 {
+        Some(a.strides_bytes()[0])
+    } else if a.is_c_contiguous() {
+        Some(a.dtype().itemsize() as isize)
+    } else {
+        None
+    };
+    for i in 0..count {
+        let at = match step {
+            Some(dx) => a.offset().wrapping_add_signed(dx.wrapping_mul(i as isize)),
+            None => crate::accumulation::logical_offset(a, i),
+        };
+        out.push(u8::from(if invert {
+            bytes[at] == 0
+        } else {
+            read_element(&bytes, at, a.dtype()).is_finite()
+        }));
+    }
+    NdArray::try_from_contiguous_output(out, a.shape().to_vec(), DType::Bool)
+}
+
+// Lock each distinct owner once in storage order, including aliased views.
+fn selection_reads<R>(
+    c: &NdArray,
+    x: &NdArray,
+    y: &NdArray,
+    f: impl FnOnce(&[u8], &[u8], &[u8]) -> R,
+) -> R {
+    if c.shares_storage(x) {
+        return with_ordered_binary_reads(x, y, |a, b| f(a, a, b));
+    }
+    if c.shares_storage(y) {
+        return with_ordered_binary_reads(x, y, |a, b| f(b, a, b));
+    }
+    if x.shares_storage(y) {
+        return with_ordered_binary_reads(c, x, |a, b| f(a, b, b));
+    }
+    if c.storage_id() < x.storage_id() && c.storage_id() < y.storage_id() {
+        let mask = c.read_buffer();
+        with_ordered_binary_reads(x, y, |a, b| f(&mask, a, b))
+    } else if x.storage_id() < y.storage_id() {
+        let left = x.read_buffer();
+        with_ordered_binary_reads(c, y, |a, b| f(a, &left, b))
+    } else {
+        let right = y.read_buffer();
+        with_ordered_binary_reads(c, x, |a, b| f(a, b, &right))
+    }
+}
 
 /// Ternary conditional: for each element, select from `x` where `condition` is
 /// true, else from `y`. All three arrays are broadcast together.
@@ -2801,42 +3183,63 @@ pub fn where_ternary(condition: &NdArray, x: &NdArray, y: &NdArray) -> NdarxResu
     let mut out_buffer = pool::try_take_buffer(out_nbytes)
         .map_err(|error| allocation_error("where", out_nbytes, error))?;
 
-    let c_buf = condition.snapshot_buffer();
-    let x_buf = x.snapshot_buffer();
-    let y_buf = y.snapshot_buffer();
-    let c_off = condition.offset();
-    let x_off = x.offset();
-    let y_off = y.offset();
-    let x_dtype = x.dtype();
-    let y_dtype = y.dtype();
+    selection_reads(condition, x, y, |c_buf, x_buf, y_buf| {
+        let c_off = condition.offset();
+        let x_off = x.offset();
+        let y_off = y.offset();
+        let x_dtype = x.dtype();
+        let y_dtype = y.dtype();
 
-    if out_shape.is_empty() {
-        // 0-d
-        let cv = read_element(&c_buf, c_off, DType::Bool);
-        let val = if cv != 0.0 {
-            read_element(&x_buf, x_off, x_dtype)
-        } else {
-            read_element(&y_buf, y_off, y_dtype)
-        };
-        encode_element(val, result_dtype, &mut out_buffer);
-    } else {
-        let ndim = out_shape.len();
-        let mut indices = vec![0usize; ndim];
-        for _ in 0..out_size {
-            let off_c = strided_offset(&indices, &cond_strides, c_off);
-            let cv = read_element(&c_buf, off_c, DType::Bool);
-            let val = if cv != 0.0 {
-                let off_x = strided_offset(&indices, &x_strides, x_off);
-                read_element(&x_buf, off_x, x_dtype)
+        if out_shape.len() == 1
+            && x_dtype == y_dtype
+            && matches!(x_dtype, DType::Float32 | DType::Float64)
+        {
+            let mut select = |width| {
+                let (mut c, mut l, mut r) = (c_off, x_off, y_off);
+                for _ in 0..out_size {
+                    let (data, index) = if c_buf[c] != 0 {
+                        (x_buf, l)
+                    } else {
+                        (y_buf, r)
+                    };
+                    out_buffer.extend_from_slice(&data[index..index + width]);
+                    c = c.wrapping_add_signed(cond_strides[0]);
+                    l = l.wrapping_add_signed(x_strides[0]);
+                    r = r.wrapping_add_signed(y_strides[0]);
+                }
+            };
+            if x_dtype == DType::Float32 {
+                select(4)
             } else {
-                let off_y = strided_offset(&indices, &y_strides, y_off);
-                read_element(&y_buf, off_y, y_dtype)
+                select(8)
+            }
+        } else if out_shape.is_empty() {
+            // 0-d
+            let cv = read_element(c_buf, c_off, DType::Bool);
+            let val = if cv != 0.0 {
+                read_element(x_buf, x_off, x_dtype)
+            } else {
+                read_element(y_buf, y_off, y_dtype)
             };
             encode_element(val, result_dtype, &mut out_buffer);
-            increment_indices(&mut indices, &out_shape);
+        } else {
+            let ndim = out_shape.len();
+            let mut indices = vec![0usize; ndim];
+            for _ in 0..out_size {
+                let off_c = strided_offset(&indices, &cond_strides, c_off);
+                let cv = read_element(c_buf, off_c, DType::Bool);
+                let val = if cv != 0.0 {
+                    let off_x = strided_offset(&indices, &x_strides, x_off);
+                    read_element(x_buf, off_x, x_dtype)
+                } else {
+                    let off_y = strided_offset(&indices, &y_strides, y_off);
+                    read_element(y_buf, off_y, y_dtype)
+                };
+                encode_element(val, result_dtype, &mut out_buffer);
+                increment_indices(&mut indices, &out_shape);
+            }
         }
-    }
-
+    });
     Ok(NdArray::from_contiguous_output(
         out_buffer,
         out_shape,
@@ -2872,8 +3275,9 @@ pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<
     let a_dtype = a.dtype();
     let a_strides = a.strides_bytes();
 
-    if shape.is_empty() {
-        let mut v = read_element(&a_buf, a_offset, a_dtype);
+    // Strict comparisons preserve signed zero and input NaNs. Apply the
+    // upper bound last, including when the supplied bounds are reversed.
+    let bounded = |mut v: f64| {
         if let Some(lo) = a_min {
             if v < lo {
                 v = lo;
@@ -2884,24 +3288,31 @@ pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<
                 v = hi;
             }
         }
-        encode_element(v, result_dtype, &mut out_buffer);
+        v
+    };
+    if a_dtype == DType::Float32 && a.is_c_contiguous() {
+        // Visit the joined batch in storage order without rebuilding coordinates.
+        // Keep the same comparisons and final rounding as the strided kernel.
+        let bytes = &a_buf[a_offset..a_offset + out_nbytes];
+        for &word in bytes.as_chunks::<4>().0 {
+            let value = f32::from_ne_bytes(word);
+            out_buffer.extend_from_slice(&(bounded(value as f64) as f32).to_ne_bytes());
+        }
+    } else if a_dtype == DType::Float64 && (shape.len() == 1 || a.is_c_contiguous()) {
+        let stride = if shape.len() == 1 { a_strides[0] } else { 8 };
+        let mut offset = a_offset;
+        for _ in 0..size {
+            let value = read_element(&a_buf, offset, DType::Float64);
+            out_buffer.extend_from_slice(&bounded(value).to_ne_bytes());
+            offset = offset.wrapping_add_signed(stride);
+        }
     } else {
         let ndim = shape.len();
         let mut indices = vec![0usize; ndim];
         for _ in 0..size {
             let off = strided_offset(&indices, a_strides, a_offset);
-            let mut v = read_element(&a_buf, off, a_dtype);
-            if let Some(lo) = a_min {
-                if v < lo {
-                    v = lo;
-                }
-            }
-            if let Some(hi) = a_max {
-                if v > hi {
-                    v = hi;
-                }
-            }
-            encode_element(v, result_dtype, &mut out_buffer);
+            let v = read_element(&a_buf, off, a_dtype);
+            encode_element(bounded(v), result_dtype, &mut out_buffer);
             increment_indices(&mut indices, shape);
         }
     }
@@ -3003,6 +3414,64 @@ fn copy_fresh_array_bytes(src: &NdArray, dst: &NdArray, context: &str) -> NdarxR
     }
 }
 
+/// A dense row can be updated one element at a time when no other row
+/// reads those bytes. Check actual strides, including stepped/reversed
+/// rows, rather than assuming a writable view has no internal overlap.
+fn try_inplace_normalization_row(
+    op: BinaryOp,
+    a: &NdArray,
+    b: &NdArray,
+) -> Option<NdarxResult<()>> {
+    let &[rows, cols] = a.shape() else {
+        return None;
+    };
+    if !matches!(op, BinaryOp::Subtract | BinaryOp::Divide)
+        || !matches!(a.dtype(), DType::Float32 | DType::Float64)
+        || b.dtype() != a.dtype()
+        || b.shape() != [cols]
+        || a.shares_storage(b)
+    {
+        return None;
+    }
+    let width = a.dtype().itemsize();
+    let row_bytes = cols.checked_mul(width)?;
+    if a.strides_bytes()[1] != width as isize
+        || a.strides_bytes()[0].unsigned_abs() < row_bytes
+        || b.strides_bytes()[0] != width as isize
+    {
+        return None;
+    }
+
+    // Distinct logical owners can still be copy-on-write siblings. The
+    // ordered write guard detaches before any store, including on a view.
+    Some(with_ordered_read_and_write(b, a, |input, output| {
+        let rhs = &input[b.offset()..b.offset() + row_bytes];
+        for row in 0..rows {
+            let start = strided_offset(&[row, 0], a.strides_bytes(), a.offset());
+            let dst = &mut output[start..start + row_bytes];
+            for (x, y) in dst.chunks_exact_mut(width).zip(rhs.chunks_exact(width)) {
+                // Raw views may have unaligned byte offsets.
+                if width == 8 {
+                    let value = apply_binary_op_f64_fast(
+                        op,
+                        bytemuck::pod_read_unaligned(x),
+                        bytemuck::pod_read_unaligned(y),
+                    );
+                    x.copy_from_slice(&value.to_ne_bytes());
+                } else {
+                    let value = apply_binary_op_f32_fast(
+                        op,
+                        bytemuck::pod_read_unaligned(x),
+                        bytemuck::pod_read_unaligned(y),
+                    );
+                    x.copy_from_slice(&value.to_ne_bytes());
+                }
+            }
+        }
+        Ok(())
+    }))
+}
+
 /// Execute a binary ufunc in-place: `a = a op b`.
 ///
 /// Requirements:
@@ -3069,6 +3538,10 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResu
     if result_dtype.is_integer() {
         let result = binary_ufunc(op, a, b)?;
         return copy_fresh_array_bytes(&result, a, "in-place integer ufunc");
+    }
+
+    if let Some(result) = try_inplace_normalization_row(op, a, b) {
+        return result;
     }
 
     let a_buf_copy = a.try_snapshot_buffer()?;
@@ -3434,6 +3907,39 @@ pub fn binary_ufunc_into(op: BinaryOp, a: &NdArray, b: &NdArray, out: &NdArray) 
         });
     }
 
+    // Exact in-place multiplication (including FFT gains) reads each left
+    // element only once. Borrow it exclusively through the output guard.
+    // Shifted, broadcast or shared right operands still require snapshots.
+    if matches!(op, BinaryOp::Multiply)
+        && std::ptr::eq(a, out)
+        && !b_shares_out
+        && a.dtype() == DType::Float64
+        && b.dtype() == DType::Float64
+        && a.shape() == b.shape()
+        && a.is_c_contiguous()
+        && b.is_c_contiguous()
+        && with_ordered_read_and_write(b, out, |input, dst| {
+            let Some(weights) = try_as_f64(input, b.offset(), b.size()) else {
+                return Ok(false);
+            };
+            let Some(bytes) = dst
+                .get_mut(out.offset()..)
+                .and_then(|d| d.get_mut(..weights.len() * 8))
+            else {
+                return Ok(false);
+            };
+            let Ok(values) = bytemuck::try_cast_slice_mut::<u8, f64>(bytes) else {
+                return Ok(false);
+            };
+            for (value, weight) in values.iter_mut().zip(weights) {
+                *value *= weight;
+            }
+            Ok(true)
+        })?
+    {
+        return Ok(());
+    }
+
     // An overlapping source must be captured before mutation to preserve
     // NumPy-style out semantics. Disjoint views of the same allocation are
     // also captured because SharedBuffer deliberately has one mutex for the
@@ -3534,6 +4040,21 @@ mod tests {
 
     fn arr_1d(data: &[f64]) -> NdArray {
         NdArray::from_f64_vec(data, &[data.len()], DType::Float64).unwrap()
+    }
+
+    #[test]
+    fn direct_vector_add_checks_output_before_writing_and_handles_aliases() {
+        let a = arr_1d(&[1., 2., 3., 4., 5.]);
+        let mut dst = [99.0_f64; 5];
+        assert!(add_f64_vector_into(&a, &a, bytemuck::cast_slice_mut(&mut dst[..4])).is_err());
+        assert!(
+            add_f64_vector_into(&a, &arr_1d(&[1.]), bytemuck::cast_slice_mut(&mut dst)).is_err()
+        );
+        let reversed = a.slice_axis(0, None, None, -1).unwrap();
+        assert!(add_f64_vector_into(&a, &reversed, bytemuck::cast_slice_mut(&mut dst)).is_err());
+        assert_eq!(dst, [99.; 5]);
+        add_f64_vector_into(&a, &a, bytemuck::cast_slice_mut(&mut dst)).unwrap();
+        assert_eq!(dst, [2., 4., 6., 8., 10.]);
     }
 
     fn arr_items(a: &NdArray) -> Vec<f64> {
@@ -3699,6 +4220,29 @@ mod tests {
         let a = arr_1d(&[4.0, 9.0, 16.0]);
         let c = unary_ufunc(UnaryOp::Sqrt, &a).unwrap();
         assert_eq!(arr_items(&c), vec![2.0, 3.0, 4.0]);
+    }
+
+    #[test]
+    fn dense_logarithms_cover_every_binary_exponent() {
+        let mut inputs = Vec::new();
+        for exponent in 1_u64..=2046 {
+            let base = exponent << 52;
+            let boundary = std::f64::consts::SQRT_2.to_bits() & ((1 << 52) - 1);
+            for fraction in [0, 1, boundary - 1, boundary, boundary + 1, (1 << 52) - 1] {
+                inputs.push(f64::from_bits(base | fraction));
+            }
+        }
+        for op in [UnaryOp::Log2, UnaryOp::Log10] {
+            let mut results = vec![0.0; inputs.len()];
+            apply_unary_op_f64_slice(op, &inputs, &mut results);
+            for (&x, &actual) in inputs.iter().zip(&results) {
+                let expected = apply_unary_op(op, x);
+                assert!(
+                    (actual - expected).abs() <= 8.0 * f64::EPSILON * expected.abs(),
+                    "{op:?}({x}) returned {actual}, expected {expected}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -4281,6 +4825,30 @@ mod tests {
         assert_eq!(arr_items(&c), vec![1.0, 0.0, 0.0]);
     }
 
+    #[test]
+    fn compare_and_clip_views_do_not_snapshot_their_parent() {
+        let input = arr_1d(&[0.0, -0.0, 3.0, -4.0, 1.0, 6.0]);
+        let even = input.slice_axis(0, Some(0), None, 2).unwrap();
+        let odd = input.slice_axis(0, Some(1), None, 2).unwrap();
+        let scalar = NdArray::from_f64_vec(&[1.0], &[], DType::Float64).unwrap();
+        NdArray::reset_snapshot_count_for_test();
+        let mask = compare_ufunc(CompareOp::Greater, &even, &odd).unwrap();
+        let threshold = compare_ufunc(CompareOp::Less, &scalar, &even).unwrap();
+        let bounded = clip(&odd, Some(0.0), Some(1.0)).unwrap();
+        let finite = unary_mask(&odd, false).unwrap();
+        let usable = logical_mask(&mask, &finite, true).unwrap();
+        let selected = where_ternary(&usable, &even, &odd).unwrap();
+        assert!(!selected.shares_storage(&input));
+        assert_eq!(NdArray::snapshot_count_for_test(), 0);
+        assert_eq!(arr_items(&mask), [0.0, 1.0, 0.0]);
+        assert_eq!(arr_items(&threshold), [0.0, 1.0, 0.0]);
+        assert_eq!(arr_items(&selected), [-0.0, 3.0, 6.0]);
+        assert!(selected.item(&[0]).unwrap().is_sign_negative());
+        assert_eq!(arr_items(&bounded), [-0.0, 0.0, 1.0]);
+        assert!(bounded.item(&[0]).unwrap().is_sign_negative());
+        assert!(!bounded.shares_storage(&input));
+    }
+
     // -- unary on sliced array --
 
     #[test]
@@ -4643,6 +5211,22 @@ mod tests {
     }
 
     #[test]
+    fn inplace_spectrum_gain_skips_only_safe_snapshots() {
+        let bins = arr_1d(&[99., 2., -3., 4., 98.]);
+        let part = bins.slice_axis(0, Some(1), Some(4), 1).unwrap();
+        let gain = arr_1d(&[1., 0.5, -2.]);
+        NdArray::reset_snapshot_count_for_test();
+        binary_ufunc_into(BinaryOp::Multiply, &part, &gain, &part).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 0);
+        assert_eq!(arr_items(&bins), vec![99., 2., -1.5, -8., 98.]);
+        let shifted = bins.slice_axis(0, Some(0), Some(3), 1).unwrap();
+        NdArray::reset_snapshot_count_for_test();
+        binary_ufunc_into(BinaryOp::Multiply, &part, &shifted, &part).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 1);
+        assert_eq!(arr_items(&bins), vec![99., 198., -3., 12., 98.]);
+    }
+
+    #[test]
     fn test_binary_ufunc_into_disjoint_views_of_one_storage_remain_correct() {
         let owner = arr_1d(&[1.0, 2.0, 3.0, 99.0, 99.0, 99.0]);
         let input = owner.slice_axis(0, Some(0), Some(3), 1).unwrap();
@@ -4706,6 +5290,30 @@ mod tests {
                 .expect("opposite-order ufunc should not deadlock")
                 .unwrap();
             assert_eq!(values, vec![11.0, 22.0, 33.0]);
+        }
+    }
+
+    #[test]
+    fn inplace_gains_lock_opposite_operands_in_storage_order() {
+        use std::sync::{Arc, Barrier};
+        let a = Arc::new(arr_1d(&[1.; 256]));
+        let b = Arc::new(arr_1d(&[1.; 256]));
+        let barrier = Arc::new(Barrier::new(2));
+        let (tx, rx) = std::sync::mpsc::channel();
+        for (left, right) in [(a.clone(), b.clone()), (b, a)] {
+            let barrier = barrier.clone();
+            let done = tx.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                for _ in 0..64 {
+                    binary_ufunc_into(BinaryOp::Multiply, &left, &right, &left).unwrap();
+                }
+                done.send(()).unwrap();
+            });
+        }
+        drop(tx);
+        for _ in 0..2 {
+            rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         }
     }
 

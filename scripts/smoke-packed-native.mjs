@@ -160,6 +160,7 @@ console.log('Packed ndarx native ESM named-import smoke passed.');
     env: nativeEnvironment,
   });
 
+  copyConsumerExamples(root, consumerDirectory);
   // The worker recipe has a relative side-effect-free contract module. Copy
   // it before executing entry points so this is an installed-consumer check,
   // not an accidental checkout-relative import.
@@ -176,7 +177,6 @@ console.log('Packed ndarx native ESM named-import smoke passed.');
     });
   }
   console.log('All retained-package native examples passed.');
-  copyConsumerExamples(root, consumerDirectory);
   runConsumerSuites(consumerDirectory, nativeEnvironment);
 
   const typeSmokePath = join(consumerDirectory, 'types-smoke.mts');

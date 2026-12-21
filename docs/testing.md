@@ -1,6 +1,15 @@
-# Safety testing
+# Testing and safety
 
-This is the canonical guide for ndarx memory-safety checks and fuzzing. The ordinary build, lint, unit, JavaScript, compatibility, audit, and package checks are documented in [`development.md`](development.md). None of the checks below proves that the implementation is sound; each exercises a bounded set of code paths under a different detector.
+[Development and CI](development.md#required-local-checks) lists the
+ordinary checks. Use this guide for focused investigations.
+
+| Change | Checks |
+| --- | --- |
+| Facade or adapter | [Supported contract](#supported-alpha-contract-gates), [experimental boundaries](#experimental-boundaries) |
+| Storage or shape arithmetic | [Views](#focused-storage-and-view-contract), [shapes](#checked-shape-arithmetic), [Miri](#miri), [sanitizer](#linux-addresssanitizer) and [fuzzing](#bounded-cargo-fuzz-targets) |
+| Numerical behavior | [Numerical regressions](#numeric-semantics-regressions), [precision](#application-precision-controls) and [fixtures](#float32-fixture-reproducibility) |
+| Memory | [Native controls](#native-memory-controls), [external accounting](#native-external-memory-accounting) and [persistent worker](worker-validation.md) |
+| Packaged applications | [Install matrix](#installed-application-matrix) and [blind evaluations](#blind-integration-evaluations) |
 
 ## Supported alpha contract gates
 
@@ -169,102 +178,21 @@ The remaining broad JavaScript suites, including
 `js/experimental.ts`. Their thousands of cases protect implementation behavior
 but do not promote a root export, dtype cell, option, or NumPy claim.
 
-The experimental long-tail refactor is checked in layers. `js/p2-internal.ts` is a dependency
-seam, not a public entrypoint: focused experimental and p2-completeness suites exercise its
-conversion and shape/index callers through the compatibility barrel, while
-`npm run api:check` keeps the supported root isolated from the entire experimental graph. A
-domain module may import the seam, but the seam must not import a domain module; this prevents a
-partial p2-core split from introducing a cycle or changing root initialization. The p2-completeness
-suite also keeps oversized `ndindex` shapes and C-stride calculations fail-closed before iteration
-or flat-index arithmetic begins, including an over-limit stride metadata vector before allocation.
+### Experimental boundaries
 
-The set-operation extraction is covered at both seams: the existing compatibility-barrel calls verify
-deep-import compatibility, while `tests/spec/p2-completeness.test.ts` imports `p2-setops.ts`
-directly to prove the domain owner is executable without routing back through the compatibility
-barrel. The indexing extraction has the same guard in `tests/spec/p2-internal-boundary.test.ts`:
-it imports `p2-indexing.ts` directly, verifies it does not import the compatibility barrel, and
-exercises direct axis/index helpers. It also asserts that low-level transpose, broadcast, and cast
-helpers do not leak into that namespace, and that coordinate mode/order validation happens before
-an optional native kernel can create backend-specific behavior. The test also proves every direct
-indexing function is the same function re-exported from `p2-core.ts`, preventing a second
-compatibility implementation. The same boundary test imports `p2-array.ts` directly, exercises
-construction/grid behavior, verifies the domain has no `p2-core.ts` dependency, and proves every
-moved function is the same function re-exported from the compatibility barrel. Both namespaces
-remain experimental and are not added to the supported root. The experimental-entrypoint suite
-verifies that `p2Array` retains the complete historical namespace through its thin compatibility
-adapter.
+Use the [domain map](architecture.md#experimental-modules) to select tests.
+Run the affected suites on native and forced Wasm. Keep these checks separate
+from supported-root parity evidence.
 
-The boundary test also imports `p2-ufunc.ts` directly, rejects a `p2-core.ts` dependency, exercises
-representative unary, logical, and bitwise operations, and proves every moved function is the same
-function re-exported from `p2-core.ts`. Its private map helpers are kept in
-`p2-ufunc-internal.ts`, so they cannot become accidental experimental exports. The focused suite
-is run under native and forced-Wasm execution; the broad ufunc and Phase H/J parity suites retain
-the original value, broadcasting, special-number (including infinite log-add-exp), and error
-behavior while the owner moves, including signed-NaN sign-source handling for `copysign` and
-`signbit`, signed-zero tie handling for all extrema helpers, and the existing positive-distance
-`spacing` contract. The tests keep `round`'s documented JavaScript half-toward-positive-infinity
-contract separate from ties-to-even `rint` and verify divisor-signed zero remainders.
-They also verify that `modf` retains signed zeroes in both outputs.
-
-The same boundary test imports `p2-stats.ts` directly, rejects both `p2-core.ts` dependencies,
-checks that the private range helper is not public, exercises unique/quantile/axis/histogram/sort
-behavior (including the flattened partition, argpartition, and lexsort contract), and proves every
-statistics function is identical to the compatibility-barrel export.
-Native and forced-Wasm focused suites plus the broad Phase H/J and completeness suites protect the
-existing special-number, shape, and optional-kernel behavior. Boundary cases also cover invalid
-quantiles, empty quantile-list output shapes, NaN/infinite log-add-exp combinations, finite-range validation, empty-axis NaN
-reductions, zero-length reduction outputs, NaN digitize placement, histogramdd range shape, and staging-size guards.
-The statistics boundary also checks safe-integer `kth` validation and total-order partitioning,
-argpartitioning, and lexsorting of NaN and signed-zero values, signed-zero uniqueness, and
-descending explicit histogram edges.
-
-The boundary test also imports `p2-fft.ts` directly, rejects a `p2-core.ts` dependency, exercises
-representative complex, real-spectrum, and frequency behavior, and proves every moved FFT
-function is identical to the compatibility-barrel export. Native and forced-Wasm runs retain the
-FFT fast-path/fallback, half-spectrum truncate/pad behavior, duplicate-axis, resize-shape,
-empty-axis copy behavior, native-compatible-spectrum dispatch, and Phase H/J parity coverage.
-The boundary test also imports `p2-linalg.ts` directly, rejects both the compatibility-barrel and
-private-domain dependency paths, verifies that its deterministic eigenvalue fallback stays private,
-and proves every moved linalg/einsum function (including the `linalg` namespace and diagonal
-helper) is identical to the compatibility-barrel export. Native and forced-Wasm runs retain the
-optional eig/vdot/vecdot kernel selection, JS fallback behavior, dtype promotion, contraction,
-matrix/tensor, and norm semantics. The focused linalg coverage also exercises a zero-length outer
-`vecdot` result on both backends. The experimental-entrypoint suite separately proves that the
-`p2Linalg` namespace preserves the same `linalg`, `einsum`, and diagonal identities without
-exposing the private fallback.
-
-The boundary test also imports `p2-io.ts` directly, rejects a `p2-core.ts` dependency, exercises
-the string/iterator/function constructors, and proves every moved I/O function and `NpzFile`
-class is identical to the compatibility-barrel export. Native and forced-Wasm suites retain the
-private JSON/gzip persistence, text parsing/writing, regex import, checked staging, archive, and
-intentional `memmap`-stub behavior; these are experimental analogues and are not NumPy `.npy`/`.npz`
-interchange. The archive cases also cover inherited-name lookups, `__proto__` keys, and null,
-primitive, or array envelope rejection while preserving ordinary result-record compatibility.
-They also require the per-entry format marker, rank/dimension constraints, and staging limit before
-any backend array is constructed.
-
-The experimental-entrypoint suite also verifies that the public `p2Io` namespace preserves these
-identities without leaking the private save-payload type or archive parser.
-
-The boundary test also imports `p2-misc.ts` directly, rejects a `p2-core.ts` dependency, exercises
-flat iteration, index enumeration, C/F-order `nditer`, broadcasting, `i0`, buffer-size controls,
-and runtime reporting, and proves every characterized helper is identical to its compatibility
-barrel export. The experimental-entrypoint suite checks that `p2Misc` keeps those identities and
-re-exports the statistics-owned partition helpers and stacking-owner composition helpers while the
-compatibility adapter retains deferred miscellaneous names. The boundary also verifies that
-`p2-misc-internal.ts` has no broad/domain dependency and that `i0Scalar` is not exposed. Native
-and forced-Wasm runs keep the iterator order, broadcast shape, and runtime-tier behavior aligned
-across backends. The generated-package API contract loads `dist/experimental.js` in fresh ESM and
-CommonJS processes and checks the complete 76-member `p2Misc` namespace, covering both extracted
-and deferred identities.
-
-The same boundary suite imports `p2-stack.ts` directly and rejects both `p2-core.ts` and the
-`p2Misc` compatibility adapter as dependencies. It exercises nested `block` assembly; each
-stacking shape normalization; numeric and explicit-index vertical, horizontal, and depth splits;
-rank and empty-input errors; and both `unstack` execution paths. It then proves every public
-composition function is identical to the compatibility barrel. The experimental-entrypoint and
-fresh ESM/CommonJS package probes additionally verify that `p2Misc` retains those same identities
-without changing its 76-member namespace.
+- [Boundary tests](../tests/spec/p2-internal-boundary.test.ts) import domains
+  directly, reject dependency cycles and compare exported identities with
+  compatibility paths. Preserve private helper boundaries when moving code.
+- [Completeness tests](../tests/spec/p2-completeness.test.ts) exercise
+  compatibility calls and guard shape and stride arithmetic before allocation.
+- Check the [experimental entry point](../js/experimental.ts) in both import
+  orders. Run `npm run api:check` and packed CommonJS and ESM probes for
+  namespace or prototype changes. Check both optional native kernels and
+  their fallbacks, including errors, output mutation and dtype handling.
 
 The Lite/ufunc boundary is covered by the native and forced-Wasm `tests/spec/ufuncs.test.ts` and
 `tests/spec/public-array-contract.test.ts` cases. These exercise Lite fast paths, pooled-output
@@ -326,6 +254,16 @@ not replace the deterministic product-boundary tests.
 `tests/spec/p3-ecosystem.test.ts` covers interop ownership and preflight ordering: cross-realm and shared typed arrays, misaligned buffers rejected before a large copy, stream option/shape snapshots before the first pull, fixed-block coalescing of thousands of empty or one-byte yields, and Arrow allocation checks before table callbacks. Its Arrow cases also require opaque table methods to preserve their receiver, use intrinsic binding even when a callback shadows `Function.bind`, avoid touching unused fallbacks, and fail closed for malformed or hostile accessors. Run it through native and forced-Wasm builds after changing typed-array, Buffer, stream, or Arrow adapters.
 
 ## Numeric semantics regressions
+
+With both backends built and NumPy 2.2.6 available, run
+`python tests/crossval/check_workflow_selection.py`. The seeded check
+compares raw Float32 depth maps and coordinates, stable Float64 alert
+ordering, fresh and reused fallback columns in both row orders, and
+same-precision fault repair. It checks the actual backend, input bytes
+and signed zeros. Eight row counts cover single rows, tile boundaries,
+the 8,192-row switch and the large-pair path above 131,072 rows.
+The check uses binary input and output so NaNs and subnormals survive.
+Python is only needed for this independent test.
 
 The focused Rust ufunc and reduction modules own the deterministic numeric
 counterexamples. They cover every 8/16/32/64-bit signed and unsigned wrapping
@@ -577,6 +515,19 @@ the package path when checking a preserved pre-prototype build. Use the
 same commands with either Node major. The mutation script accepts an
 optional package root and runs with either ordinary or diagnostic bindings.
 
+For the [write-heavy comparison](native-memory-ownership.md#write-heavy-batches-and-worker-recovery),
+run these two schedules in fresh processes against the same diagnostic build.
+
+```sh
+node --no-concurrent-marking scripts/reproduce-native-overlap.mjs . cow write-all
+node --no-concurrent-marking scripts/reproduce-native-overlap.mjs . cow write-yield
+```
+
+Both schedules mutate all four owners in each batch. Only `write-yield`
+gives Node a turn between batches. Compare the live backing counts, sampled
+peak and final RSS. Neither forces GC. The optional schedule leaves the
+original synchronous assertion and default diagnostic suite unchanged.
+
 The JSON report includes the live ledger and RSS at every sample. Exit
 zero means the [specified ownership schedules](native-memory-ownership.md#local-reproduction)
 were reproduced. RSS threshold crossings are observations. The burst
@@ -587,12 +538,21 @@ ordinary acceptance. See the [measured results](native-memory-ownership.md#devel
 
 ### Native external memory accounting
 
+The private `benchmark-diagnostics` snapshot includes cumulative
+`finalizerNanos` per environment. Rebuild older diagnostic binaries before
+running the [mixed worker trace](worker-validation.md#isolating-contention-and-native-cleanup).
+The timer and snapshot are absent from ordinary builds.
+
 The native binding charges each backing once per environment. Small
 backings need one adjustment and shared views need none. For capacity
 above 128 KiB, a [zero adjustment](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/api/api.cc#L9334-L9352)
 reads the isolate's external memory counter. Use this only as a
 [scheduling hint](https://nodejs.org/api/n-api.html#napi_adjust_external_memory).
-The first charge covers available space up to 320 MiB or one 2 KiB step,
+The default threshold is 320 MiB. On Linux, use 96 MiB for backing
+capacities above 8 MiB through 16 MiB inclusive. Check both sides of
+each boundary and compare the [100-job latency and RSS runs](development.md#summary-worker-latency)
+alongside the controls below. The first charge covers available space
+up to the applicable threshold or one 2 KiB step,
 whichever is larger, capped at actual capacity. Report the remainder in
 steps of at most 2 KiB to give [V8](https://github.com/nodejs/node/blob/v24.23.0/deps/v8/src/heap/heap.cc#L1323-L1373)
 more chances to advance incremental marking. No collection is forced.
@@ -625,15 +585,11 @@ capacities. The Node test executable may print missing N-API host-symbol warning
 outside Node; the ledger tests themselves do not invoke those host functions.
 Keep the existing post-GC `memory:alpha` contract unchanged and run the installed
 million-row consumer separately: neither small test replaces that acceptance.
-`examples/preview-consumer/run-worker.mjs` now stops its own worker at 1 GiB of
-sampled process RSS, in addition to the five-minute timeout. Run all 30 CSV tests in an
-installed consumer. Five require the installed package, including all three
-100,000-row bounded-worker cases. The other checks include the initial RSS
-guard, heartbeat, shortened deadline, malformed and duplicate messages, and
-Wasm finalizer tracing. The 44 batch tests include analytic million-row
-full/summary jobs, queue reentrancy, delayed timers, shared abort signals,
-storage bounds, invalid timing metadata and recovery after constant rejection.
-`npm run test:preview-consumer` in the checkout has five explicit skips.
+The preview worker stops at 1 GiB sampled RSS or five minutes.
+Run `npm run test:preview-consumer` for the checkout checks. Repeat the
+full CSV suite in an installed consumer to include the worker and package
+cases skipped in the checkout. Use the [batch tests](worker-validation.md#batch-memory-and-recovery)
+for queue reentrancy, cancellation, malformed replies and recovery.
 For supported-root numerical checks, regenerate `reduction-recipes.json`
 with the cross-validation generator and use the
 [focused selections](implementation/07-numerical-correctness.md#focused-implementation-gate).
@@ -733,7 +689,7 @@ package to contain its full notice and SBOM files. Both packed smokes import
 so the optional broad entry point and its promoted adapter signatures cannot
 disappear while the supported root still passes.
 
-Release-only distribution checks are intentionally separate from source tests. `npm run registry:rehearse -- --release-directory release-packages` uses authenticated mutation and anonymous reads against isolated Verdaccio, installs the retained root through every declared npm `os`/`cpu`/`libc` selector, and rehearses withdrawal plus a synthetic forward-fix retarget while proving a seeded `latest` never moves. Release CI runs it on both Node 22 and 24. A successful rehearsal then creates a 30-day `candidate-evidence-<run-id>-<run-attempt>` artifact; `candidate-record.json` binds its run/attempt, full source SHA, toolchain, prerequisite results, manifest, all eight archives, and packaged JavaScript identity. The separate promotion workflow confirms the cited GitHub run is the completed manual rehearsal, verifies that exact tuple before npm credentials are available and again after approval, without compiling or repacking. After a real publication, `npm run release:verify-published -- --release-directory candidate-evidence/release-packages --provenance public` compares registry and downloaded bytes with the retained manifest, audits npm signatures, and runs credential-free CommonJS, ESM, declaration, and diagnostic consumers. See [`releasing.md`](releasing.md) for authority, private-provenance, and matrix rules.
+Release-only distribution checks are intentionally separate from source tests. `npm run registry:rehearse -- --release-directory release-packages` uses authenticated mutation and anonymous reads against isolated Verdaccio, installs the retained root through every declared npm `os`/`cpu`/`libc` selector, and rehearses withdrawal plus a synthetic forward-fix retarget while proving a seeded `latest` never moves. Release CI runs it on Node 22, 24 and 26. A successful rehearsal then creates a 30-day `candidate-evidence-<run-id>-<run-attempt>` artifact; `candidate-record.json` binds its run/attempt, full source SHA, toolchain, prerequisite results, manifest, all eight archives, and packaged JavaScript identity. The separate promotion workflow confirms the cited GitHub run is the completed manual rehearsal, verifies that exact tuple before npm credentials are available and again after approval, without compiling or repacking. After a real publication, `npm run release:verify-published -- --release-directory candidate-evidence/release-packages --provenance public` compares registry and downloaded bytes with the retained manifest, audits npm signatures, and runs credential-free CommonJS, ESM, declaration, and diagnostic consumers. See [`releasing.md`](releasing.md) for authority, private-provenance, and matrix rules.
 
 `tests/spec/release-archives.test.ts` builds minimal real tar/gzip fixtures for
 the full root-plus-seven-platform set. Its negative cases cover traversal and
@@ -782,6 +738,387 @@ before adding or moving a marker.
 3. A fail-independent matrix builds all three fuzz targets and runs each with its reviewed seed corpus, selected campaign duration, and a 2 GiB RSS limit.
 
 The workflow pins the nightly date, cargo-fuzz version, Linux runner generation, and checkout/upload action commits. When updating any pin, run the local commands above and record why the version moved.
+
+## Full-size signal and regression soaks
+
+Use an installed consumer containing the current `array-apps` sources and
+its own package.json. Run each combination in a fresh Node process on
+both majors, first as shown and then with `--long` appended.
+
+```powershell
+node tests/support/array-soak.mjs $native native spectrum
+node tests/support/array-soak.mjs $wasm wasm spectrum
+node tests/support/array-soak.mjs $native native signal
+node tests/support/array-soak.mjs $native native regression
+node tests/support/array-soak.mjs $wasm wasm signal
+node tests/support/array-soak.mjs $wasm wasm regression
+```
+
+One worker reuses one monitor or model for 1,000 or 5,000 requests.
+Every 100 requests, reject a constant frame or an overflowing prediction
+at the last row immediately before a valid request. Check every output,
+yield once per success, and keep ordinary GC. Require completion within
+60 seconds, peak process RSS below 1 GiB and growth below 128 MiB from
+both request 1 and request 100 to the last. The JSON report precedes the
+growth assertion, so check the exit code. Timings cover successful calls
+after the first 100, including conversions and excluding setup, input
+generation, verification and the yield.
+
+The FFT monitor checks 64 bins (`signal`) and 2,047 bins (`spectrum`).
+Both import 32,768 bytes per frame and zero at setup. Exports are 1,024
+and 32,752 bytes respectively. Sweep 64 different dominant frequencies
+with a weaker secondary tone and check every bin. Windows x64 installed
+builds on Node 22.22.3 and 24.15.0 passed both schedules with 480 total
+recoveries and maximum absolute amplitude error below 1.57e-13.
+Long runs with ordinary GC gave these results. Growth starts at request
+100. Growth from request 1 reached at most 85.2 MiB.
+
+| Node | Backend | 64 bins median / p95 us | Peak / growth MiB | 2,047 bins median / p95 us | Peak / growth MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 22 | Native | 143 / 211 | 149.0 / 32.6 | 231 / 316 | 117.2 / 36.0 |
+| 22 | Wasm relaxed SIMD | 112 / 211 | 116.2 / 40.0 | 204 / 320 | 121.0 / 43.8 |
+| 24 | Native | 150 / 207 | 168.5 / 59.6 | 246 / 335 | 149.2 / 63.1 |
+| 24 | Wasm relaxed SIMD | 123 / 227 | 155.2 / 71.1 | 210 / 316 | 157.5 / 71.9 |
+
+### Historical projection and regression baseline
+
+Before the scalar vector fix, Windows x64, Node 22.22.3 and 24.15.0, local installed development builds
+under `target/power-check/`. Each row is a single long run. Wasm selected
+relaxed SIMD. RSS growth is measured from request 100.
+
+| Task | Node | Backend | Median / p95 ms | Peak MiB | Growth MiB |
+| --- | --- | --- | --- | ---: | ---: |
+| Signal | 22 | Native | 0.220 / 0.449 | 145.0 | +47.2 |
+| Signal | 22 | Wasm | 0.597 / 0.943 | 125.7 | +48.6 |
+| Signal | 24 | Native | 0.211 / 0.437 | 187.5 | +65.1 |
+| Signal | 24 | Wasm | 0.586 / 0.930 | 177.7 | +82.4 |
+| Regression | 22 | Native | 1.348 / 2.449 | 205.5 | −15.1 |
+| Regression | 22 | Wasm | 1.285 / 2.343 | 670.3 | **+497.2** |
+| Regression | 24 | Native | 1.357 / 2.365 | 197.2 | −9.0 |
+| Regression | 24 | Wasm | 1.250 / 2.139 | 392.2 | **+148.1** |
+
+All 480 recoveries across the two schedules passed. Each 4,096-sample
+frame imported 32,768 bytes and exported 1,024. All 64 bins agreed with
+the two-tone formula within 8.3e-15 absolute error. The 100,000-row fit
+and equally sized prediction batches gave exact coefficients, predictions,
+residuals and RMSE. Each batch imported and exported 800,000 bytes each way.
+
+Both Wasm regression processes already failed the short schedule with
+166.4 and 153.2 MiB warm growth respectively. In the long runs Node 22
+median RSS rose from 225 to 643 MiB across ten consecutive 500-request
+windows. Node 24 stayed within 345–352 MiB after the first two windows.
+RSS alone cannot distinguish live arrays from retained allocator capacity.
+
+### Wasm scalar vector follow-up
+
+On the original builds, 1,000 imports and exports alone ended at 138
+and 162 MiB on Node 22 and 24. Applying the five prediction operations
+without export or failed requests ended at 331 and 330 MiB. Each eager
+step created another 800,000-byte result waiting for wrapper cleanup.
+The [bounded vector path](storage-invariants.md#large-wasm-float64-vectors)
+executes the operations at export using one private Wasm buffer.
+
+The revised installed builds passed both schedules. The 1,000-request
+runs grew 10.6 and 21.3 MiB after warmup. For the long comparison, run
+the original, revised, revised and original builds in separate processes
+on each Node version. The ranges below cover those two observations per
+build on Windows x64 with relaxed SIMD. See local `target/vector/pair-*`.
+
+| Node | Build | Median ms | p95 ms | Peak MiB | Warm growth MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 22.22.3 | Original | 1.282–1.372 | 2.273–2.337 | 661–668 | +491 to +497 |
+| 22.22.3 | Revised | 0.863–0.871 | 1.284–1.289 | 159–161 | +22 to +29 |
+| 24.15.0 | Original | 1.318–1.332 | 1.929–1.978 | 378–381 | +128 to +131 |
+| 24.15.0 | Revised | 0.812 | 1.104–1.120 | 177–178 | −8.5 to +18 |
+
+Every revised long run passed both RSS growth bounds, including the
+first-to-last check. All original long runs failed that check. Both
+builds gave exact results and recovered after every failure. Each request
+still imports and exports 800,000 bytes per direction. Deferred work is
+included in the export timer, so compare complete requests. These local
+results do not qualify a release or change the preview worker limits.
+
+### Linux and macOS regression comparison
+
+The [comparison snapshot](https://github.com/valerypopoff/ndarx/tree/408beecf62d8bf2c1a74fc0f9135bd4bcd028ae6)
+contains the hashed runtime files from both Windows development builds,
+the regression client and the unchanged soak. Run `node check.mjs 22`
+and `node check.mjs 24` with the corresponding Node binaries. Each process
+uses relaxed-SIMD Wasm. A 1,000-request check per build precedes four
+5,000-request runs in original, revised, revised, original order. The
+table averages the two long runs per build. Each arrow goes from original
+to revised. RSS is in MiB and latency in ms.
+
+| Host and Node | Peak RSS | Growth from request 1 | Growth from request 100 | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ubuntu 24.04 x64 WSL2, 22.22.2 | 612 → 169 | 516 → 69 | 414 → 13 | 1.229 → 0.641 | 2.601 → 1.560 |
+| Ubuntu 24.04 x64 WSL2, 24.22.3 | 395 → 183 | 288 → 67 | 176 → 23 | 1.148 → 0.559 | 2.235 → 1.400 |
+| macOS 15.8.3 ARM64, 22.23.5 | 851 → 255 | 763 → 168 | 624 → 69 | 1.469 → 0.871 | 3.977 → 2.234 |
+| macOS 15.8.3 ARM64, 24.23.0 | 560 → 331 | 464 → 237 | 326 → 138 | 1.151 → 0.817 | 2.809 → 2.098 |
+
+All 88,000 requests produced exact results, with 880 successful recoveries.
+The revised Linux runs passed both schedules. Use `target/vector-linux-final/`
+for those reports. The pilot truncated original-build reports on exit through
+a pipe. The comparison writes each child report directly to a file.
+
+The [Mac job](https://github.com/valerypopoff/ndarx/actions/runs/50189309639)
+failed both Node steps. All six revised runs exceeded 128 MiB from the
+first request. Long-run warm growth was 63.09 and 74.98 MiB on Node 22,
+149.56 and 127.36 MiB on Node 24. The latter pair straddles the limit.
+The aggregate JSON omits failed runs. Use the individual reports in
+`target/vector-mac-results.zip` (SHA-256
+`14c0f26b42709be51c5ceb927edccfe6c6d3ac5a12a1a1b50d9ae5af715623b9`).
+Endpoint growth alone does not identify which allocations remain live.
+
+### macOS Wasm vector buffer lifetime
+
+The [allocation controls](https://github.com/valerypopoff/ndarx/actions/runs/50243145187)
+sampled 5,000 requests on macOS 15.8.3 ARM64. Wasm linear memory stayed
+at 6.75 MiB on Node 22.23.5 and 24.23.0. The JavaScript-only control
+allocating three 800,000-byte arrays per call grew 104 and 260 MiB.
+Reusing all three grew 3 and 4 MiB. This isolates host buffer churn.
+The reuse control cannot serve callers who retain results. Giving all
+three arrays bounded resizable backing reduced growth to 71 and 63 MiB
+but increased median latency.
+
+The [verification run](https://github.com/valerypopoff/ndarx/actions/runs/50244370780)
+compared the previous vector path (`after` in the artifact) to the
+[revised buffer policy](storage-invariants.md#large-wasm-float64-vectors)
+and updated regression client (`candidate`). To reproduce, use the
+[test snapshot](https://github.com/valerypopoff/ndarx/tree/bc96e2c7746fa79e13060a2d02473fa2293f664d)
+on Apple Silicon. Run `node ownership.mjs` and `node verify.mjs 22`
+or `node verify.mjs 24` under the matching Node major. The harness checks
+both sets of file hashes. Node patches differ from diagnosis. Compare
+only within the verification run.
+
+The table averages two 5,000-request runs per build in the same order
+as the preceding comparison. RSS is in MiB and latency in ms.
+
+| Node | Peak RSS | Growth from request 1 | Growth from request 100 | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 22.24.0 | 272 → 178 | 186 → 26 | 102 → −44 | 0.845 → 0.560 | 2.160 → 1.434 |
+| 24.24.0 | 353 → 183 | 260 → 33 | 146 → 17 | 0.701 → 0.523 | 1.617 → 1.332 |
+
+All six revised runs passed, including the 1,000-request checks.
+Every previous run exceeded 128 MiB from the first request. Peak RSS
+stayed below 1 GiB throughout. The revised build produced exact answers
+on 22,000 batches and recovered after all 220 injected failures. Earlier
+results survived resizing, detachment and later calls. These relaxed-SIMD
+results measure the whole change. They cannot attribute the speedup to
+the allocator alone. Local artifact copies are `target/vector-diag-mac.zip`
+and `target/vector-mapped-mac.zip`.
+
+### Windows and Linux checks after the macOS buffer fix
+
+The [same snapshot](https://github.com/valerypopoff/ndarx/tree/bc96e2c7746fa79e13060a2d02473fa2293f664d)
+and `verify.mjs` schedule ran on Windows x64 and Ubuntu 24.04 x64
+under WSL2. The runtime and client hashes matched the Mac comparison.
+These hosts use fixed buffers. The separate ownership check asserted
+fixed backing and detached the first export by transfer instead of
+shrinking it. Repeated exports, branches, rejected inputs and subsequent
+calls preserved independent results.
+
+Each arrow compares the previous scalar vector build to the updated
+runtime and client. Values are means of the two 5,000-request runs per
+build, each scoring 100,000 rows per request with relaxed SIMD. Timing
+includes the output read. RSS is in MiB and latency in ms.
+
+| Host and Node | Peak RSS | Growth from request 1 | Growth from request 100 | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windows 22.22.3 | 160.6 → 165.6 | 71.2 → 79.4 | 47.8 → 49.0 | 0.872 → 0.568 | 1.344 → 0.990 |
+| Windows 24.15.0 | 178.2 → 178.5 | 80.6 → 56.4 | 41.2 → 20.7 | 0.817 → 0.594 | 1.053 → 0.759 |
+| Linux 22.22.2 | 167.0 → 169.1 | 71.5 → 65.8 | 12.0 → 9.8 | 0.589 → 0.335 | 1.290 → 1.005 |
+| Linux 24.22.3 | 177.3 → 181.8 | 73.5 → 61.3 | 25.8 → −4.1 | 0.524 → 0.322 | 1.250 → 1.067 |
+
+Peak RSS increased slightly on each host. On Windows Node 22, the
+largest increase, updated 500-request median RSS stayed between 125
+and 131 MiB after the first window in both long runs. All 24 runs,
+including the 1,000-request checks, passed the 1 GiB peak and both
+128 MiB growth limits. The new build also passed 1,000 requests per
+host and Node version on scalar and SIMD. Across the three flavors
+the new build produced exact results for 52,000 batches and recovered
+after 520 injected failures. Only relaxed SIMD had paired timing runs.
+Local reports and the sample audit are in `target/vector-validation/`.
+
+## Signal, image and regression controls
+
+### Measured regression input
+
+`npm run test:app` also runs the [regression client](../examples/array-apps/regression.mjs)
+on [120 measured observations](../tests/support/worker-observations.json) from
+the [Windows worker check](worker-validation.md#standalone-application-check-on-windows-x64).
+The MIT-licensed fixture contains only pairs of row count and elapsed
+compute milliseconds, in collection order. It uses every full eight-feature
+job from the Node 22.22.3 Float64 extended schedule on 21 December 2026.
+The requests were generated and the responses are measured times. This is
+an example of fitting observed runtime at two sizes, with no extrapolation
+or speed claim.
+
+To reproduce the extraction, filter `jobs` from
+`target/check-28f/soak-22.22.3-float64.json` to `mode === 'full'` and
+`features === 8`, then retain `[rows, computeMs]` without rounding.
+The checked-in fixture SHA-256 is
+`0f0ae87b7454117356b7f3087315643f6ad4767efb9f2e9327d9c8d9306d5585`.
+Replaying it needs no private inputs. New timings will differ.
+
+The [check](../tests/support/check-observed-regression.mjs) trains on the
+first 80 rows and scores the last 40 after injecting an invalid response.
+The independent pair-difference reference checks coefficients, predictions,
+residuals and RMSE with the existing absolute and relative tolerances.
+It must reject a one-millisecond error in the final prediction. Run
+`node tests/support/check-observed-regression.mjs <consumer>` to replay it
+with an installed consumer containing the array application files.
+
+Run the [three standalone clients](../examples/array-apps/README.md)
+against a trusted local archive directory containing `local-preview.json`
+and both tarballs. Use a populated npm cache. Run once per Node major
+with a new output directory. Keep the frozen release matrix separate.
+
+```powershell
+node tests/support/application-controls.mjs --array-apps $archives $output
+```
+
+The runner checks archive hashes and makes separate native and root-only
+Wasm installations offline. It copies the checkout clients, keeps
+[scalar references](../tests/support/array-reference.mjs) outside the
+consumers, and records source and runtime hashes, input digests, exit
+status, timing, RSS and transfer counts. Compute time includes validation
+and JS conversions and excludes public array imports and exports. Setup
+includes fitting or matrix preparation. The verifier checks every result,
+including the request following a rejected input. No explicit GC is used.
+
+The 18 December extreme-scale follow-up used local Windows installs
+under `target/power-check/` on Node 22.22.3 and 24.15.0, native and
+relaxed-SIMD Wasm. Each passed eight tests and the three independent
+application probes. A four-sample cosine at 25 Hz must return its exact
+amplitude even at the smallest positive and largest finite Float64.
+Calibration checks identity fits, unequal training scales, finite RMS
+errors whose squares overflow or underflow, and recovery after an
+unrepresentable residual. A separate 100,000-row check recovered slope
+two and zero error for alternating zero and 2^700 predictors. These
+checks use analytical expectations because the ordinary scalar reference
+also squares differences directly.
+
+On 18 December 2026 Windows x64 Node 22.22.3 and 24.15.0 each passed
+three tasks on native and Wasm. The December 16 local root and native
+archive hashes begin `09333fbf` and `8bb79266`. All 36 graded requests
+passed. The 12 probe processes peaked at 45.16–57.60 MiB with at most
+1.76 MiB growth. All four PPM files matched byte for byte. See local
+`target/apps-22-d` and `target/apps-24-d`. These bounded synthetic checks
+leave the six-client freeze and a redistributable real-world input open.
+
+| Application | Setup import | Import per request | Export per request | Porting observation |
+| --- | ---: | ---: | ---: | --- |
+| Vibration | 102,000 B | 2,040 B | 400 B | Reusing the basis avoids another 102,000-byte import per frame. |
+| Camera | 36 B | 43,200 B | 43,200 B | Widen the byte view to Float32, reverse matrix rows for BGR and export clamped bytes. |
+| Power | 8,192 B | 1,024 B | 1,024 B | Reuse the fit. Subtract predictions from targets in JS to avoid a 1,024-byte target import and a 1,024-byte residual export. |
+
+The table describes current clients. Camera output previously crossed
+the boundary as 345,600 Float64 bytes before JS clamping. Each corrected
+channel depends only on its input and green. The installed tests cover
+all 65,536 pairs per channel and an uneven BGR split. All four offline
+installs passed the three probes and matched the prior PPM byte for byte.
+
+On 18 December 2026, local Windows x64 comparisons alternated direct
+export and `new Uint8ClampedArray(np.toTypedArray(a))` on the same build
+after 16 warmup pairs. For Float32 and Float64 at 160 × 90 (300 pairs)
+and 640 × 360 (80 pairs), median export time fell 56–86% across Node
+22.22.3 and 24.15.0, native and relaxed-SIMD Wasm. All p95 times fell too.
+
+For the whole camera, compare the previous byte-import client with
+the current one in separate processes. Reuse the transform for 160
+640 × 360 RGB frames, byte `i * 37 % 256`, yielding with `setImmediate`
+between requests. Include validation and conversions. Sample peak RSS
+with `process.resourceUsage().maxRSS` without forced collection.
+
+| Node and backend | Median ms before → after | p95 ms before → after | Peak RSS MiB before → after |
+| --- | ---: | ---: | ---: |
+| 22 native | 8.40 → 2.56 | 9.84 → 3.13 | 130.3 → 119.3 |
+| 24 native | 8.12 → 2.47 | 9.27 → 2.98 | 135.5 → 125.2 |
+| 22 Wasm | 15.38 → 2.28 | 20.63 → 4.38 | 253.2 → 189.6 |
+| 24 Wasm | 13.86 → 2.07 | 18.81 → 3.96 | 265.6 → 202.7 |
+
+These local diagnostics include the exact Float32 projection and two
+native blocks above 131,072 pixels. The blocks add a byte assembly copy.
+RSS depends on collection timing and view lifetimes. The separate
+[Float64 regression](#repeated-wasm-byte-projections) led to a Wasm optimization.
+
+Keep the fixed-band projection and centered dot products as small controls.
+The [full spectrum](benchmarking.md#vibration-monitor) and multiple
+predictor example exercise the supported Fourier and least-squares APIs.
+
+### Repeated Wasm byte projections
+
+Run each [control](../tests/support/wasm-byte-projection.mjs) in a fresh
+process against a local root-only installation. The input changes on every
+frame. Each 640 × 360 result is checked against independent scalar math
+and JavaScript clamping outside the timer. Include the export in timings
+because the facade can defer multiplication until the first use.
+
+```powershell
+node tests/support/wasm-byte-projection.mjs $consumer 160
+node tests/support/wasm-byte-projection.mjs $consumer 1000
+```
+
+Before the repair a 320-frame Node 24 diagnostic showed Wasm linear
+memory growing to 358 MiB with clamped export versus 140 MiB with the
+old Float64 export. Finalizers ran, but more unreachable matrices
+accumulated between collections. Keeping just the byte input compact
+still allowed the product to accumulate. The [ownership change](storage-invariants.md)
+keeps the large floating intermediates inside one Rust call.
+
+Local Windows x64 relaxed-SIMD installs on 18 December 2026, two runs
+per build in old/new/new/old order, without explicit GC. The baseline
+already uses clamped export. Ranges show both 160-frame runs.
+
+| Node | Peak RSS MiB before → after | Median ms before → after | p95 ms before → after |
+| --- | ---: | ---: | ---: |
+| 22.22.3 | 316.5–318.7 → 130.9–131.6 | 4.32–4.57 → 4.05–4.20 | 8.30–10.27 → 5.69–5.73 |
+| 24.15.0 | 313.1–317.3 → 132.3–132.7 | 3.62–3.78 → 3.48–3.49 | 6.98–7.25 → 4.96–5.03 |
+
+Over 1,000 frames peak RSS rose from 132.7 MiB at frame 160 to 136.2 MiB
+on Node 24 and stayed at 130.7 MiB on Node 22. Node 24 scalar and SIMD
+also passed 160 frames. The Float32 camera retained identical PPM output.
+These results cover byte imports with small weights and clamped export.
+The [installed lifetime checks](#installed-wasm-lifetime) cover a different workflow.
+
+### Installed Wasm lifetime
+
+Use an offline root-only installation. Copy the preview consumer files
+with `copyConsumerExamples` from `scripts/packed-consumer.mjs` into the
+consumer directory. Run from the repository root with each Node major.
+Generate the input once and use fresh processes for three repetitions of
+each worker. The diagnostic switch lifts only the preview admission cap.
+Keep the RSS stop, ordinary collection, deadline and event-loop turns.
+
+```powershell
+node "$consumer/generate-csv.mjs" "$consumer/telemetry.csv" 1000000
+node "$consumer/run-worker.mjs" "$consumer/telemetry.csv" 10 wasm --diagnostic-wasm
+node tests/support/wasm-memory-soak.mjs $consumer
+```
+
+Check that the reported package entry belongs to the installation.
+Require sampled RSS below 1 GiB and growth below 128 MiB from CSV
+iterations 3 to 10 and soak batches 20 to 100. The [Wasm runner](../tests/support/wasm-memory-soak.mjs)
+uses the native schedule and its 80-value analytic oracle unchanged.
+Use `tests/spec/dense-lifetime.test.ts` for escaped aliases, mutation,
+independent copies, error recovery and comparison with eager arithmetic.
+
+Windows x64, 18 December 2026, relaxed SIMD, three installed runs per cell.
+Ranges are sampled peak RSS and growth in MiB. All twelve runs passed.
+
+| Node | CSV peak | CSV growth | 100-batch peak | 100-batch growth |
+| --- | ---: | ---: | ---: | ---: |
+| 22.22.3 | 515.7–523.7 | 51.6–53.7 | 406.8–415.5 | −1.0–0.7 |
+| 24.15.0 | 528.2–528.5 | 60.0–60.3 | 563.3–569.6 | −0.02–29.3 |
+
+The maximum CSV error was 3.0 × 10⁻¹⁵. Node 24 scalar and SIMD also
+passed one million-row analytic composition each. Separate 250,000-row
+checks timed 12 complete analytic batches per process in old/new/new/old
+order. Median time fell from 31.84–32.04 to 26.85–26.93 ms on Node 24
+and from 27.62–28.63 to 24.44–27.35 ms on Node 22. These are local
+diagnostics. The earlier byte projection still passed 1,000 frames on
+both majors. See local `target/dense` and `target/lifetime` for receipts.
 
 ## Installed application matrix
 
@@ -989,20 +1326,24 @@ identifies the file and captures the outcomes.
 ```powershell
 $csv = 'target/product-20261026-input-1m.csv'
 npm run test:preview-consumer
-node tests/support/float32-application-proof.mjs batch translated
-node tests/support/float32-application-proof.mjs csv translated $csv native
+node tests/support/float32-application-proof.mjs batch conditioned $csv native
+node tests/support/float32-application-proof.mjs csv conditioned $csv native
 $env:NDARX_FORCE_WASM = '1'
-node tests/support/float32-application-proof.mjs batch translated $csv wasm
-node tests/support/float32-application-proof.mjs csv translated $csv wasm
+node tests/support/float32-application-proof.mjs batch conditioned $csv wasm
+node tests/support/float32-application-proof.mjs csv conditioned $csv wasm
 Remove-Item Env:NDARX_FORCE_WASM
 ```
 
 Inspect the reported backend and Wasm flavor. Each proof compares eight
 million standardized values against compensated binary64 arithmetic on the
 represented Float32 inputs. Also check all 64 correlations or the analytic
-four-pattern projection and its four summary vectors. `direct` and `fast`
-replace `translated` for diagnostic comparisons. Expect nonzero exit for
-the current direct layouts and unshifted fast CSV. Keep their failures.
+four-pattern projection and its four summary vectors. `conditioned` uses
+the [current worker transform](development.md#preprocessing-at-extreme-scales).
+Use `translated` to reproduce first-row translation or `direct` and `fast`
+for unshifted diagnostic comparisons. The direct batch must pass after the
+[column correction](implementation/07-numerical-correctness.md#column-statistics).
+Unshifted CSV can still fail because the exported Float32 mean rounds.
+Keep those failures and require the conditioned application to pass.
 The proof uses one process per formula. A million-row arithmetic probe
 does not authorize the same job through the Wasm preview.
 
@@ -1013,8 +1354,11 @@ does not authorize the same job through the Wasm preview.
   the restored mean. That allowance never applies to centering.
 - Compare standardized values, projections, summary and correlation cells
   using 1e-6 absolute plus 1e-5 relative. The absolute term covers zeros
-  and cancellation. Keep the Float64 CSV 1e-6 absolute and batch soak
-  1e-10 absolute plus 1e-10 relative controls.
+  and cancellation. Keep the Float64 CSV 1e-6 absolute check on reported
+  outputs and the batch soak 1e-10 absolute plus 1e-10 relative controls.
+  Test [large Float64 reports](development.md#preprocessing-at-extreme-scales)
+  against analytical results in both row orders and reject excessive
+  corrections to either estimate.
 
 Run the installed tests via `prepare-local.mjs` on both majors with the
 pair and root alone. Also force Wasm with native installed. Then use each

@@ -63,11 +63,16 @@ export class BatchClient {
       if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError('signal must be an AbortSignal');
       if (signal?.aborted) throw abortError();
       if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000) throw new RangeError('timeoutMs must be 1..300000');
+      const inspectStart = performance.now();
       const inspected = inspectRequest(request);
+      const inspectMs = performance.now() - inspectStart;
       this.#assertOpen();
       if (signal && Reflect.get(AbortSignal.prototype, 'aborted', signal)) throw abortError();
-      const job = { id: ++this.#nextId, request: cloneRequest(inspected), payloadBytes: inspected.payloadBytes,
-        resolve, reject, submitted, expires: submitted + timeoutMs };
+      const copyStart = performance.now();
+      const snapshot = cloneRequest(inspected);
+      const copied = performance.now();
+      const job = { id: ++this.#nextId, request: snapshot, payloadBytes: inspected.payloadBytes,
+        inspectMs, copied, snapshotMs: copied - copyStart, resolve, reject, submitted, expires: submitted + timeoutMs };
       const cancel = (error) => {
         if (this.#active === job) this.#fail(error);
         else if (this.#pending === job) this.#settle(job, error);
@@ -118,6 +123,7 @@ export class BatchClient {
       }
       if (this.#active !== job) return; // The factory closed or cancelled synchronously.
       if (performance.now() >= job.expires) throw timeoutError();
+      job.dispatched = performance.now();
       this.#worker.postMessage({ id: job.id, generation: this.#generation, request: job.request },
         [job.request.values.buffer, job.request.weights.buffer]);
     } catch (error) {
@@ -126,6 +132,7 @@ export class BatchClient {
   }
 
   #receive(message) {
+    const received = performance.now();
     try {
       const job = this.#active;
       if (!job || !message || message.id !== job.id || message.generation !== this.#generation
@@ -141,6 +148,17 @@ export class BatchClient {
         const finished = performance.now();
         if (finished >= job.expires) throw timeoutError();
         result.stages.endToEndMs = finished - job.submitted;
+        result.stages.inspectMs = job.inspectMs;
+        result.stages.snapshotMs = job.snapshotMs;
+        result.stages.dispatchWaitMs = job.dispatched - job.copied;
+        result.stages.responseCheckMs = finished - received;
+        // The built-in worker shares the process monotonic clock. A custom
+        // worker may omit the timestamps, so never infer a zero transfer time.
+        if (message.received >= job.dispatched && message.sent >= message.received && message.sent <= received) {
+          result.stages.handoffMs = message.received - job.dispatched;
+          result.stages.workerMs = message.sent - message.received;
+          result.stages.replyMs = received - message.sent;
+        }
         this.#settle(job, undefined, result);
       }
       this.#state = 'running';

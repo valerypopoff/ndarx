@@ -1,5 +1,7 @@
 //! Internal Float32 traversal and accumulation. No array-sized staging buffers.
 
+use crate::accumulation::squared_deviations;
+#[cfg(test)]
 use crate::accumulation::sum;
 #[cfg(test)]
 use crate::ndarray::NdArray;
@@ -9,18 +11,8 @@ pub(crate) fn read(bytes: &[u8], offset: usize) -> f32 {
     bytemuck::pod_read_unaligned(&bytes[offset..offset + 4])
 }
 
-pub(crate) fn variance(
-    count: usize,
-    ddof: usize,
-    pairwise: bool,
-    value: impl Fn(usize) -> f32,
-) -> f32 {
-    let mean = sum(count, pairwise, &value) / count as f32;
-    let squared = sum(count, pairwise, |i| {
-        let difference = value(i) - mean;
-        difference * difference
-    });
-    squared / count.saturating_sub(ddof) as f32
+pub(crate) fn variance(count: usize, ddof: usize, value: impl Fn(usize) -> f32) -> f32 {
+    squared_deviations(count, count as f32, value) / count.saturating_sub(ddof) as f32
 }
 
 #[cfg(test)]
@@ -57,14 +49,12 @@ mod tests {
             assert_eq!(sum(count, false, |_| 1.), count as f32);
         }
         for n in [8191, 8192, 8193, 10000, 100000] {
-            assert_eq!(variance(n, 0, true, |_| 1e8), 0.);
+            assert_eq!(variance(n, 0, |_| 1e8), 0.);
         }
-        // Non-fast reductions intentionally retain sequential f32 rounding.
-        assert_eq!(variance(10000, 0, false, |_| 1e8), 46343544.);
         let values = [1_f32, 2., 2.];
-        assert_eq!(variance(3, 0, true, |i| values[i]), 0.22222221);
-        assert!(variance(1, 1, true, |_| 1.).is_nan());
-        assert!(variance(2, 2, true, |i| i as f32).is_infinite());
+        assert_eq!(variance(3, 0, |i| values[i]), 0.22222221);
+        assert!(variance(1, 1, |_| 1.).is_nan());
+        assert!(variance(2, 2, |i| i as f32).is_infinite());
     }
 
     #[test]

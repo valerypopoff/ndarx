@@ -87,7 +87,7 @@ Add F next. S, I and R may follow alpha but all six must pass before beta.
 **Local implementation.** Follow the [matrix instructions](../testing.md#installed-application-matrix).
 `application-matrix.mjs` shares child recording with `application-controls.mjs`.
 It checks installed results and adversarial changes locally. Keep the original
-14-file kit pinned. Freeze all 18 files together before claiming qualification
+14-file kit pinned. Freeze the [entire current consumer set](../development.md#installed-application-coverage) together before claiming qualification
 for the expanded set. P4.5 binds the verifier to the selected successor.
 
 ## P4.4 Evaluate the public instructions blind

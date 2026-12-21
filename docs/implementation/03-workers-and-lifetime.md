@@ -52,7 +52,7 @@ Implemented directory: `examples/batch-preprocessing/`, with these owners:
 | File | Responsibility |
 | --- | --- |
 | `contract.mjs` | Validate/snapshot requests and budgets; deterministic input generation; no worker or backend imports |
-| `compute.mjs` | Supported-root synchronous normalization/projection and selected output |
+| `compute.mjs` | Global feature statistics, projection and selected output. Large native full results yield between row blocks. |
 | `worker.mjs` | Persistent request loop and output transfer; no queue policy |
 | `client.mjs` | FIFO, worker generation, cancellation, timers and exactly-once settlement |
 | `client.test.mjs` | Independent loop oracle and lifecycle/fault tests |
@@ -69,6 +69,10 @@ uses the same [worker limits](../runtime-support.md#node-targeted-wasm) for both
 - Normalize each column by population mean/std (`ddof=0`), then project.
   Reject zero/nonfinite scales at the application boundary. Library arithmetic
   semantics are unchanged. Compute sums/statistics through supported APIs.
+- Preserve global statistics when splitting native full projections into
+  blocks. Keep one job active across turns. Exercise a one-row tail with
+  unequal feature and output counts, late overflow and a queued valid job.
+  Verify that the worker returns no partial result and keeps its generation.
 - `full` returns an independent JS-owned projection in the requested dtype
   plus shape. Transfer it from worker to caller. `summary` returns per-output mean,
   population std, min and max only. Do not export a whole matrix and discard it
@@ -217,7 +221,8 @@ large-job support still requires a successful repair and ordinary-memory
 acceptance on both Node majors. Record any scope decision in PRODUCT, runtime
 documentation, enforced task entry points and installed negative tests together.
 
-**Status (2026-10-26): DONE — design/decision only. Disposition is DESIGN HOLD; no Wasm lifetime fix was implemented.**
+**18 December 2026.** The [dense Float64 ownership design](../developer-preview.md#p3b-wasm-ownership-disposition)
+supersedes the October design hold for this workflow.
 
 Time box: two focused days, maximum two evidence-backed approaches across this
 continuation. Read:
@@ -247,7 +252,9 @@ rerun the same failing diagnostic without a changed hypothesis.
 
 ## P3b.2 Test only the justified prototype
 
-**Status (2026-10-26): NOT IMPLEMENTED / DESIGN HOLD — no falsifiable narrow approach selected. Do not start or mark accepted from small/forced-GC checks.**
+**18 December 2026.** Locally fixed and validated on the [original Float64 schedules](../testing.md#installed-wasm-lifetime).
+The general preview scope is unchanged. The packed Wasm smoke now exercises
+whole-matrix fallback behavior in all nine previously skipped cases.
 
 Precondition: P3b.1 identifies exact owners, invariant, prediction and rollback.
 Implement only those owners. First run view/export/alias/exception safety, then

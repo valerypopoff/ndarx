@@ -316,7 +316,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22, 24, 26]
         settings:
           - target: linux-x64-gnu
             host: ubuntu-24.04
@@ -376,7 +376,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 24]
+        node: [22, 24, 26]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -438,6 +438,12 @@ jobs:
             image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
             runtime_platform: linux/amd64
             host: ubuntu-24.04
+          - target: linux-x64-gnu
+            floor: glibc
+            node: 26
+            image: node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be
+            runtime_platform: linux/amd64
+            host: ubuntu-24.04
           - target: linux-x64-musl
             floor: musl
             node: 22
@@ -448,6 +454,12 @@ jobs:
             floor: musl
             node: 24
             image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+            runtime_platform: linux/amd64
+            host: ubuntu-24.04
+          - target: linux-x64-musl
+            floor: musl
+            node: 26
+            image: node:26-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
             runtime_platform: linux/amd64
             host: ubuntu-24.04
           - target: linux-arm64-gnu
@@ -462,6 +474,12 @@ jobs:
             image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
             runtime_platform: linux/arm64
             host: ubuntu-24.04-arm
+          - target: linux-arm64-gnu
+            floor: glibc
+            node: 26
+            image: node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be
+            runtime_platform: linux/arm64
+            host: ubuntu-24.04-arm
           - target: linux-arm64-musl
             floor: musl
             node: 22
@@ -472,6 +490,12 @@ jobs:
             floor: musl
             node: 24
             image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+            runtime_platform: linux/arm64
+            host: ubuntu-24.04-arm
+          - target: linux-arm64-musl
+            floor: musl
+            node: 26
+            image: node:26-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
             runtime_platform: linux/arm64
             host: ubuntu-24.04-arm
     runs-on: ${{ matrix.settings.host }}

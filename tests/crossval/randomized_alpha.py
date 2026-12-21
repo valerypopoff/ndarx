@@ -342,6 +342,33 @@ def _elementwise(api: str, rng: np.random.Generator, count: int) -> list[Fixture
             specs.append((scenario, "unary_ufuncs", api, {
                 "a": _values(source), "a_shape": list(source.shape),
             }, _array_result(expected)))
+    elif api == "where":
+        for ms, xs, ys in [([], [], []), ([6], [6], []), ([3, 1], [1, 4], []),
+                           ([2, 1, 3], [3], [2, 1, 1]), ([0, 2], [2], []),
+                           ([1], [4], [4]), ([7], [], [7])]:
+            mask = rng.integers(0, 2, size=ms)
+            x = _finite_array(rng, xs)
+            y = _finite_array(rng, ys)
+            if ms == [7]:
+                y[:4] = [-np.inf, -0.0, np.inf, np.nan]
+            specs.append(("special" if ms == [7] else "finite", "where", api, {
+                "cond": _values(mask), "cond_shape": ms, "x": _values(x), "x_shape": xs,
+                "y": _values(y), "y_shape": ys,
+            }, _array_result(np.where(mask.astype(bool), x, y))))
+    elif api == "clip":
+        for shape, lo, hi in [
+            ([], -1.5, 1.5), ([5], None, -0.0), ([2, 3], 0.0, None),
+            ([2, 1, 3], 1.0, -1.0), ([1], 0.5, 0.5), ([0, 2], -1.0, 2.0),
+            ([7], -2.0, 2.0),
+        ]:
+            source = _finite_array(rng, shape, low=-4, high=5)
+            scenario = "scalar" if not shape else "finite"
+            if shape == [7]:
+                source[:4] = [-np.inf, -0.0, np.inf, np.nan]
+                scenario = "special"
+            specs.append((scenario, "clip", api, {
+                "data": _values(source), "shape": shape, "min": lo, "max": hi,
+            }, _array_result(np.clip(source, lo, hi))))
     elif api in comparisons:
         np_name = {
             "notEqual": "not_equal", "lessEqual": "less_equal",
@@ -396,6 +423,17 @@ def _reduction_view(source: np.ndarray, draw: int) -> tuple[np.ndarray, list[dic
 
 def _reduction(api: str, rng: np.random.Generator, count: int) -> list[FixtureSpec]:
     specs: list[FixtureSpec] = []
+    if api in {"median", "percentile"}:
+        for draw in range(count):
+            source = _finite_array(rng, [2 + draw % 3, 5])
+            opts = {} if draw < 2 else {"axis": draw % 2, "keepdims": draw >= 4}
+            if api == "percentile":
+                opts["q"] = 27.5 if draw % 2 == 0 else [99, 0, 25, 50, 100]
+            value = getattr(np, api)(source, **opts)
+            args = {"a": _values(source), "a_shape": list(source.shape), **opts}
+            expected = _scalar_result(value) if np.isscalar(value) else _array_result(value)
+            specs.append(("all" if draw < 2 else "axis", api, api, args, expected))
+        return specs
     if api in {"variance", "std"}:
         np_fn = np.var if api == "variance" else np.std
         for draw in range(count):
@@ -502,7 +540,70 @@ def _joining(api: str, rng: np.random.Generator, count: int) -> list[FixtureSpec
 
 
 def _linalg(api: str, rng: np.random.Generator, count: int) -> list[FixtureSpec]:
-    if api == "dot":
+    if api in ("svd", "qr"):
+        cases = []
+        for rows, cols in [(1, 1), (1, 7), (5, 1), (2, 4), (3, 3), (4, 6), (9, 4), (31, 5)]:
+            a = _finite_array(rng, [rows, cols])
+            args = {"a": _values(a), "a_shape": [rows, cols]}
+            result = (np.linalg.svd(a, full_matrices=False)[1] if api == "svd"
+                      else np.abs(np.linalg.qr(a, mode="reduced")[1]))
+            cases.append(("feature-matrix", api, api, args, _array_result(result)))
+        return cases
+    if api == "irfft":
+        cases = []
+        for n in [1, 2, 3, 4, 5, 7, 8, 16]:
+            shape = [n // 2 + 1]
+            real, imag = _finite_array(rng, shape), _finite_array(rng, shape)
+            args = {"a": _values(real), "a_shape": shape, "imag": _values(imag), "n": n}
+            z = np.fft.irfft(real + 1j * imag, n=n)
+            cases.append(("complex-vector", api, api, args, _array_result(z)))
+        return cases
+    if api in ("fft", "ifft", "rfft"):
+        cases = []
+        for j, n in enumerate([1, 2, 3, 4, 5, 7, 8, 16]):
+            a = _finite_array(rng, [n])
+            args = {"a": _values(a), "a_shape": [n]}
+            if api != "rfft" and j % 2:
+                imag = _finite_array(rng, [n])
+                args["imag"] = _values(imag)
+                a = a + 1j * imag
+            z = getattr(np.fft, api)(a)
+            cases.append(("complex-vector" if "imag" in args else "real-vector", api, api,
+                          args, _array_result(np.stack([z.real, z.imag]))))
+        return cases
+    if api in ("cov", "cholesky", "corrcoef"):
+        cases = []
+        for rows, cols in [(2, 1), (2, 3), (4, 2), (3, 4), (5, 3), (7, 5), (6, 6), (13, 2)]:
+            a = _finite_array(rng, [rows, cols], low=-3, high=4)
+            if api == "corrcoef":
+                scenario = "feature-matrix"
+                with np.errstate(invalid="ignore"):
+                    result = np.atleast_2d(np.corrcoef(a, rowvar=False))
+            elif api == "cov":
+                scenario = "feature-matrix"
+                result = np.atleast_2d(np.cov(a, rowvar=False, ddof=1))
+            else:
+                scenario = "positive-definite"
+                a = a.T @ a + np.eye(cols)
+                result = np.linalg.cholesky(a)
+            args = {"a": _values(a), "a_shape": list(a.shape)}
+            cases.append((scenario, api, api, args, _array_result(result)))
+        return cases
+    if api == "solve":
+        configs = [
+            ([1, 1], [1], "matrix-vector"), ([2, 2], [2], "matrix-vector"),
+            ([3, 3], [3], "matrix-vector"), ([6, 6], [6], "matrix-vector"),
+            ([1, 1], [1, 3], "matrix-matrix"), ([2, 2], [2, 1], "matrix-matrix"),
+            ([3, 3], [3, 2], "matrix-matrix"), ([5, 5], [5, 3], "matrix-matrix"),
+        ]
+    elif api == "lstsq":
+        configs = [
+            ([6, 2], [6], "matrix-vector"), ([2, 4], [2], "matrix-vector"),
+            ([4, 3], [4], "matrix-vector"), ([3, 3], [3], "matrix-vector"),
+            ([5, 2], [5, 2], "matrix-matrix"), ([2, 3], [2, 2], "matrix-matrix"),
+            ([3, 1], [3, 3], "matrix-matrix"), ([4, 3], [4, 2], "matrix-matrix"),
+        ]
+    elif api == "dot":
         configs = [
             ([], [3], "scalar-vector"), ([3], [3], "vector-vector"),
             ([4], [4], "vector-vector"), ([2, 3], [3], "matrix-vector"),
@@ -518,10 +619,14 @@ def _linalg(api: str, rng: np.random.Generator, count: int) -> list[FixtureSpec]
         ]
     specs: list[FixtureSpec] = []
     np_fn = np.dot if api == "dot" else np.matmul
+    if api == "solve":
+        np_fn = np.linalg.solve
     matrix_draw = 0
     for left_shape, right_shape, scenario in configs:
         left = _finite_array(rng, left_shape, low=-3, high=4)
         right = _finite_array(rng, right_shape, low=-3, high=4)
+        if api == "solve":
+            left += np.eye(left_shape[0]) * (4 * left_shape[0])
         args = {
             "a": _values(left), "a_shape": left_shape,
             "b": _values(right), "b_shape": right_shape,
@@ -537,7 +642,8 @@ def _linalg(api: str, rng: np.random.Generator, count: int) -> list[FixtureSpec]
                 args.update({"b": _values(base), "b_shape": list(base.shape), "b_layout": "transpose"})
                 right = base.T
             matrix_draw += 1
-        specs.append((scenario, api, api, args, _array_result(np_fn(left, right))))
+        result = np.linalg.lstsq(left, right, rcond=None)[0] if api == "lstsq" else np_fn(left, right)
+        specs.append((scenario, api, api, args, _array_result(result)))
     if len(specs) != count:
         raise ValueError(f"{api}: generated {len(specs)} linear-algebra cases, expected {count}")
     return specs

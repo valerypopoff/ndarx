@@ -6,7 +6,7 @@ and the five strongest channel pairs. It uses only the supported `ndarx` root AP
 The generated data is synthetic, not a customer's workload.
 
 Float64 is the default. Use `--dtype float32` to round at CSV ingress,
-use Float32 throughout the numerical pipeline and export Float32 results.
+run ndarx operations in Float32 and export Float32 results.
 Report numbers are JSON. `maxInputRounding` measures the largest input change
 separately from computation error. The worker rejects overflow and columns
 that become constant at the requested precision.
@@ -104,17 +104,31 @@ This is not a general-purpose CSV importer.
 
 Every iteration checks all 80 outputs (8 means, 8 scales, 64 matrix cells) against
 an independent plain-JavaScript calculation. Float64 requires absolute error
-below `1e-6`. Float32 requires relative scale error below `1e-5` and center
+below `1e-6` against the represented reference. Float32 requires relative scale error below `1e-5` and center
 error below `1e-5` times the reference scale before adding offsets back.
 Correlation allows `1e-6 + 1e-5 × |reference|`. Reported means additionally
 allow one Float32 rounding step (`2^-23 × |mean|`) and `1e-6` absolute.
-`maximumError` is the largest raw output error. `maximumBudgetFraction`
-must stay below one. Float32 uses a separate transposed copy for fast-axis
+`maximumError` is the largest reported output error. `maximumBudgetFraction`
+includes the rounding checks below and must stay below one.
+Float32 uses a separate transposed copy for fast-axis
 statistics. The report records its cost as `statisticsCopy`.
-The reference compares represented values directly and uses compensated
-sums of small residuals. After that check the parser-owned input is shifted
-once in place, preserving variation even if a rounded absolute mean would
-erase it. Only the reported means add the original offsets back.
+The reference uses compensated differences from the reading closest to
+zero, or from zero for mixed signs. The worker separately divides each
+column by a power of two and subtracts a compensated estimate of its
+center in JavaScript before storing the differences in the parser-owned
+array. It restores the original units for reported means and scales.
+Correlations use the standardized differences.
+
+For Float64 columns where the absolute reference mean or population
+scale reaches `2^29`, the worker computes the two reported statistics
+from exact integer moments of the parsed values and rounds once to the
+nearest Float64, breaking ties to even. The restored ndarx statistic and
+the compensated estimate must each be within
+`Number.EPSILON × (|rounded answer| + 8 × population scale)` of that result.
+`maximumRoundingCorrection` records the largest change to a restored
+ndarx statistic in original units. The extra work is included in
+`oracleMs`. Correlations still use the ndarx results.
+
 Tests check the reference against analytic scales and correlations. The report separates CSV
 parsing, oracle, import, and numerical times; `numericMs` includes the small output
 validation/report work. Stage times are diagnostic. `memoryAfterYield` follows
