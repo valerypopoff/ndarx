@@ -37,7 +37,11 @@ test('standalone recipe survives relocation and a clean install', async t => {
   npm(copy, ['ci', '--offline', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund']);
   const loaded = run(process.execPath, ['-p', 'JSON.stringify([require.resolve("ndarx"),require("ndarx").tier])'],
     { cwd: copy, capture: true, env: { ...process.env, NODE_PATH: '', NDARX_FORCE_WASM: '' } });
-  assert.deepEqual(JSON.parse(loaded), [join(await realpath(copy), 'node_modules', 'ndarx', 'dist', 'index.js'), tier]);
+  // A Windows child can preserve the 8.3 spelling of TEMP. Canonicalize
+  // the loaded file, but still require it to be inside this relocated copy.
+  const [entry, backend] = JSON.parse(loaded);
+  assert.equal(await realpath(entry), join(await realpath(copy), 'node_modules', 'ndarx', 'dist', 'index.js'));
+  assert.equal(backend, tier);
   assert.ok(npm(copy, ['start']).includes(recipe + ' |'));
 
   // Compile all recipes as external ESM consumers with the app's own compiler.

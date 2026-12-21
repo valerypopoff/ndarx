@@ -127,7 +127,7 @@ pub(crate) fn finish_mean<T: Float>(
     read: impl Fn(usize) -> T,
 ) -> T {
     if total.is_finite() || valid == 0 {
-        return total / T::from(valid).unwrap();
+        return total / T::from(valid).unwrap_or_else(T::nan);
     }
     exceptional_mean(valid, count, read)
 }
@@ -141,7 +141,7 @@ fn exceptional_mean<T: Float>(valid: usize, count: usize, read: impl Fn(usize) -
     let mut correction = 0.0;
     let mut infinity = 0.0;
     for i in 0..count {
-        let value = read(i).to_f64().unwrap();
+        let value = read(i).to_f64().unwrap_or(f64::NAN);
         if value.is_nan() {
             if count == valid {
                 return T::nan();
@@ -162,11 +162,11 @@ fn exceptional_mean<T: Float>(valid: usize, count: usize, read: impl Fn(usize) -
         total = next;
     }
     if infinity != 0.0 {
-        return T::from(infinity).unwrap();
+        return T::from(infinity).unwrap_or_else(T::nan);
     }
     // Rounding at the largest finite value must not produce infinity.
     let result = (total + correction) / (valid as f64 / scale);
-    T::from(result.clamp(-f64::MAX, f64::MAX)).unwrap()
+    T::from(result.clamp(-f64::MAX, f64::MAX)).unwrap_or_else(T::nan)
 }
 
 /// Keep the center as two numbers. For example, the mean of 1e16 and

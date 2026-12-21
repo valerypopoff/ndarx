@@ -59,6 +59,9 @@ describe('finite results when intermediates exceed the dtype', () => {
       expect(np.tolist(np.linspace(0, sign * 2 * tiny, 5))).toEqual(
         [0, sign * 0, sign * tiny, sign * 2 * tiny, sign * 2 * tiny]);
     }
+    const offCenter = np.tolist(np.linspace(-1.2e308, 6e307, 4)) as number[];
+    expect(offCenter[2]).toBe(0);
+    expect(np.tolist(np.linspace(6e307, -1.2e308, 4))).toEqual(offCenter.reverse());
     expect(np.tolist(np.linspace(2 * tiny, 0, 5))).toEqual([2 * tiny, 2 * tiny, tiny, 0, 0]);
     expect(np.tolist(np.linspace(-1e308, 1e308, 1))).toEqual([-1e308]);
     expect(np.tolist(np.linspace(-1e308, 1e308, 0))).toEqual([]);

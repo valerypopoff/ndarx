@@ -773,8 +773,11 @@ impl NdArray {
                 // Finite endpoints with opposite signs. The weighted terms
                 // cannot overflow their sum, even when the span overflows.
                 for i in 1..num - 1 {
-                    let t = i as f64 / intervals;
-                    encode_f64_as_dtype(start * (1.0 - t) + stop * t, dtype, &mut buffer);
+                    // Compute both weights directly so reversing the grid
+                    // preserves the same zero crossings.
+                    let left = (num - 1 - i) as f64 / intervals;
+                    let right = i as f64 / intervals;
+                    encode_f64_as_dtype(start * left + stop * right, dtype, &mut buffer);
                 }
             } else if step.abs() < f64::MIN_POSITIVE && delta != 0.0 {
                 // Interpolate in normal units and round back only once.
