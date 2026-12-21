@@ -83,7 +83,20 @@ await json('tsconfig.json', {
 });
 await copyFile(join(root, 'examples/recipes', recipe + '.ts'), join(app, 'main.ts'));
 await writeFile(join(app, '.gitignore'), 'node_modules/\ndist/\nvendor/\n');
-npm(['install', '--ignore-scripts', '--include=dev', '--omit=optional', '--no-audit', '--no-fund', '--prefer-offline'], app);
+npm(['install', '--ignore-scripts', '--include=dev', '--omit=optional', '--no-audit', '--no-fund',
+  '--package-lock=true', '--lockfile-version=3', '--prefer-offline'], app);
+// npm 11.19 validates unresolved optional dependencies even with --omit=optional.
+// Record absent platform siblings just as the retained offline consumer does.
+// Preserve every resolved archive, including the explicitly installed addon.
+const lockPath = join(app, 'package-lock.json');
+const appLock = JSON.parse(await readFile(lockPath, 'utf8'));
+const packages = appLock.packages;
+for (const name of Object.keys(packages['node_modules/ndarx'].optionalDependencies)) {
+  if (!packages['node_modules/' + name]) {
+    packages['node_modules/ndarx/node_modules/' + name] ??= { optional: true };
+  }
+}
+await writeFile(lockPath, JSON.stringify(appLock, null, 2) + '\n');
 run(process.execPath, ['-e', `
   const assert = require('node:assert/strict');
   assert.equal(require('ndarx').tier, '${tier}');

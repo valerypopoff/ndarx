@@ -74,15 +74,30 @@ export function copyConsumerExamples(root, consumer) {
   }
 }
 
+const baseSuites = [
+  ['example-tests.log', 'analyze.test.mjs'],
+  ['batch-tests.log', 'batch-preprocessing/client.test.mjs'],
+];
+const financeSuite = ['financial-tests.log', 'financial-time-series/rolling.test.mjs'];
+
 export function runConsumerSuites(cwd, env, record = (_, output) => process.stdout.write(output)) {
-  for (const [log, ...tests] of [
-    ['example-tests.log', 'analyze.test.mjs'],
-    ['batch-tests.log', 'batch-preprocessing/client.test.mjs'],
+  runSuites(cwd, env, record, [
+    ...baseSuites,
     ['array-apps-tests.log', ...arrayTests, 'array-apps/installed.test.mjs'],
-    ['financial-tests.log', 'financial-time-series/rolling.test.mjs'],
-  ]) {
-    const childEnv = { ...env, NDARX_ARRAY_CONSUMER: resolve(cwd) };
-    delete childEnv.NODE_TEST_CONTEXT;
+    financeSuite,
+  ]);
+}
+
+// Only the historical 6f8c108 replay verifies the original 30/44/5 counts.
+// Never infer the suite from missing files in a current installation.
+export function runRetainedPreviewSuites(cwd, env, record) {
+  runSuites(cwd, env, record, [...baseSuites, financeSuite]);
+}
+
+function runSuites(cwd, env, record, suites) {
+  const childEnv = { ...env, NDARX_ARRAY_CONSUMER: resolve(cwd) };
+  delete childEnv.NODE_TEST_CONTEXT;
+  for (const [log, ...tests] of suites) {
     const output = run(process.execPath, ['--test', '--test-reporter=tap', ...tests], { cwd, env: childEnv, capture: true });
     record(log, output);
     assert.match(output, /^# pass [1-9]\d*$/m, log + ' must run installed tests');

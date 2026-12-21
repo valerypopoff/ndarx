@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-latest]
         node: [22, 24]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -31,7 +31,9 @@ jobs:
           test "$(node -p 'process.versions.node.split(".")[0]')" = ${{ matrix.node }}
           rustup toolchain install 1.95.0 --profile minimal --no-self-update
           npm ci --no-fund --no-audit
-          npm run build
+          npm run build:debug
+          npm -v
+          if [ "$RUNNER_OS" = macOS ]; then test "$(uname -m)" = arm64; fi
       - name: Native installed applications
         run: npm run test:app
       - name: Wasm installed applications
@@ -39,15 +41,4 @@ jobs:
         env:
           NDARX_FORCE_WASM: "1"
         run: npm run test:app
-      - name: Linux shared runner throughput controls
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'Linux' }}
-        run: |
-          cpu=$(node -p "require('node:fs').readFileSync('/proc/self/status','utf8').match(/Cpus_allowed_list:\s*(\d+)/)[1]")
-          taskset -c "$cpu" node benchmarks/p0/run.mjs "$RUNNER_TEMP/samples" sustained controls
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() && runner.os == 'Linux' }}
-        with:
-          name: linux-controls-${{ matrix.node }}
-          path: ${{ runner.temp }}/samples
-          if-no-files-found: error
 

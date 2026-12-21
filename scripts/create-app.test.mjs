@@ -20,6 +20,12 @@ test('standalone recipe survives relocation and a clean install', async t => {
   const output = npm(root, args);
   assert.ok(output.includes('ndarx backend: ' + tier));
   assert.ok(output.includes(recipe + ' |'));
+  const { packages } = JSON.parse(await readFile(join(app, 'package-lock.json'), 'utf8'));
+  const installed = Object.keys(packages['node_modules/ndarx'].optionalDependencies);
+  for (const name of installed) {
+    const entry = packages['node_modules/' + name] ?? packages['node_modules/ndarx/node_modules/' + name];
+    assert.ok(entry?.optional || entry?.resolved?.startsWith('file:vendor/'), name);
+  }
   const before = await readFile(join(app, 'main.ts'), 'utf8');
   assert.throws(() => npm(root, args), /exited with 1/);
   assert.equal(await readFile(join(app, 'main.ts'), 'utf8'), before);
