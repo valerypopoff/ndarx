@@ -1,0 +1,88 @@
+name: TypeScript recipe validation
+on:
+  push:
+    branches: [codex/recipes-cross]
+permissions:
+  contents: read
+jobs:
+  recipes:
+    if: github.repository == 'valerypopoff/ndarx'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      RUSTUP_TOOLCHAIN: 1.95.0
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Build native module and supported entry point
+        id: build
+        run: |
+          uname -sm
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run package:loader
+          npm run build:ts
+          cargo build --locked -p ndarx-node
+          case "$(uname -sm)" in
+            "Darwin arm64") cp target/debug/libndarx_node.dylib ndarx.darwin-arm64.node ;;
+            "Linux x86_64") cp target/debug/libndarx_node.so ndarx.linux-x64-gnu.node ;;
+            *) exit 1 ;;
+          esac
+      - name: Node 22 native seven recipes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          NDARX_EXPECT_TIER: native
+          NDARX_FORCE_WASM: '0'
+        run: |
+          node -v
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
+          npm run recipes | tee results.log
+          for recipe in align clean filter fit project rank repair; do grep -q "^$recipe |" results.log; done
+        shell: bash
+      - name: Node 22 wasm seven recipes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          NDARX_EXPECT_TIER: wasm
+          NDARX_FORCE_WASM: '1'
+        run: |
+          node -v
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
+          npm run recipes | tee results.log
+          for recipe in align clean filter fit project rank repair; do grep -q "^$recipe |" results.log; done
+        shell: bash
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        id: switch
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          node-version: '24'
+      - name: Node 24 native seven recipes
+        if: ${{ !cancelled() && steps.switch.outcome == 'success' }}
+        env:
+          NDARX_EXPECT_TIER: native
+          NDARX_FORCE_WASM: '0'
+        run: |
+          node -v
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+          npm run recipes | tee results.log
+          for recipe in align clean filter fit project rank repair; do grep -q "^$recipe |" results.log; done
+        shell: bash
+      - name: Node 24 wasm seven recipes
+        if: ${{ !cancelled() && steps.switch.outcome == 'success' }}
+        env:
+          NDARX_EXPECT_TIER: wasm
+          NDARX_FORCE_WASM: '1'
+        run: |
+          node -v
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+          npm run recipes | tee results.log
+          for recipe in align clean filter fit project rank repair; do grep -q "^$recipe |" results.log; done
+        shell: bash
+
