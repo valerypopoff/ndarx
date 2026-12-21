@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "lib": ["ES2022"],
+    "outDir": "dist",
+    "rootDir": "js" ,
+    "baseUrl": ".",
+    "paths": {
+      "ndarx": ["js/index.ts"],
+      "ndarx/experimental": ["js/experimental.ts"]
+    },
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true
+  },
+  "include": ["js/**/*.ts", "index.d.ts"],
+  "exclude": ["node_modules", "dist", "wasm-dist", "target"]
+}
