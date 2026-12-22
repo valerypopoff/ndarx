@@ -291,7 +291,9 @@ and a populated cache. See [standalone installation](getting-started.md#run-outs
 Run `npm run adapter:check` on freshly built bindings and
 `node scripts/check-alpha-backend-parity.mjs` with both runtimes present.
 Both backends must expose the percentile functions that accept a missing-data
-policy. `selectDenseXYZ` is an optional Wasm accelerator. Keep the randomized
+policy. The adapter check loads each built Wasm variant directly and requires
+`selectDenseXYZ` only on SIMD and relaxed SIMD. A scalar-only CI build must
+also pass. Keep the randomized
 fixture limit at 16 KiB per record so the complete corpus and the 4 MiB
 allowance for direct cases and metadata fit the 16 MiB process output cap.
 Regenerate fixtures in a separate clean checkout when checking identity.

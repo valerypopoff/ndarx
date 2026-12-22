@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "description": "Reviewed raw native/Wasm binding capabilities. This is an adapter boundary contract, not a public API inventory.",
   "categories": {
+    "wasm-simd-only": "A raw function provided only by SIMD and relaxed SIMD Wasm builds. The scalar and native adapters must omit it.",
     "required": "The supported facade requires this raw capability on both native and Node-targeted Wasm.",
     "optional-accelerator": "An optional raw operation, fallback hook, experimental path, or backend lifecycle helper. It may be absent on either adapter and must not widen the supported root by itself.",
     "native-only-diagnostic": "A raw implementation or diagnostic exposure that is intentionally outside the supported contract. The name describes its policy, not a promise that it exists only on native."
@@ -88,6 +89,7 @@
       "vstack",
       "zeros"
     ],
+    "wasm-simd-only": ["selectDenseXYZ"],
     "optional-accelerator": [
       "scalarVector",
       "scalarVectorInto",
@@ -98,7 +100,6 @@
       "denseSnapshot",
       "matmulUint8",
       "matmulUint8Clamped",
-      "selectDenseXYZ",
       "absInto",
       "addInto",
       "argsort",
@@ -183,6 +184,7 @@
     ]
   },
   "ndArrayPrototype": {
+    "wasm-simd-only": [],
     "required": [
       "T",
       "argmaxAll",

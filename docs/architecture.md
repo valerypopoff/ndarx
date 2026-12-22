@@ -115,9 +115,10 @@ The raw binding surfaces are intentionally not a symmetric public API. The revie
 [`adapter-capabilities.json`](adapter-capabilities.json) manifest classifies every raw top-level
 export and `NdArray` prototype member observed in the native and Node-targeted Wasm artifacts:
 
-- `required` capabilities are needed by the supported facade and must exist on both adapters;
+- `required` capabilities are needed by the supported facade and must exist on both adapters.
+- `wasm-simd-only` functions must appear on both SIMD variants and stay absent from scalar Wasm and native.
 - `optional-accelerator` capabilities are fallback hooks, experimental operations, or backend
-  lifecycle helpers that may be absent on either adapter; and
+  lifecycle helpers that may be absent on either adapter.
 - `native-only-diagnostic` capabilities are raw implementation/diagnostic exposures that never
   promote a method into the supported root.
 

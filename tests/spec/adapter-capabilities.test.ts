@@ -10,6 +10,7 @@ type CapabilityManifest = {
   ndArrayPrototype: CapabilitySection;
 };
 type Snapshot = {
+  flavor?: 'scalar' | 'simd' | 'relaxed-simd';
   topLevelExports: Array<{ name: string; kind: string }>;
   ndArrayPrototype: Array<{ name: string; kind: string }>;
   safety: {
@@ -63,6 +64,7 @@ const syntheticSnapshots = (manifest: CapabilityManifest): {
       safety: { toF64View: { present: true, returnsNull: true } },
     },
     wasm: {
+      flavor: 'scalar',
       topLevelExports: descriptors([...requiredTop, ...optionalTop.slice(0, 2)]),
       ndArrayPrototype: descriptors([...requiredProto, ...optionalProto.slice(0, 2)]),
       safety: { toF64View: { present: false, returnsNull: true } },
@@ -97,6 +99,31 @@ describe('raw adapter capability manifest', () => {
       syntheticSnapshots(manifest),
     );
     expect(result.errors).toEqual([]);
+  });
+
+  it.each(['simd', 'relaxed-simd'] as const)('requires the dense XYZ function on %s Wasm', flavor => {
+    const manifest = loadManifest();
+    const snapshots = syntheticSnapshots(manifest);
+    snapshots.wasm.flavor = flavor;
+    const errors = () => checker.validateAdapterCapabilitiesData(manifest, snapshots).errors;
+    expect(errors()).toContainEqual(expect.stringContaining('selectDenseXYZ'));
+    const descriptor = { name: 'selectDenseXYZ', kind: 'object' };
+    snapshots.wasm.topLevelExports.push(descriptor);
+    expect(errors()).toContainEqual(expect.stringContaining('selectDenseXYZ'));
+    descriptor.kind = 'function';
+    expect(errors()).toEqual([]);
+  });
+
+  it('rejects SIMD-only exports on scalar Wasm or native and requires an identified flavor', () => {
+    const manifest = loadManifest();
+    const snapshots = syntheticSnapshots(manifest);
+    const errors = () => checker.validateAdapterCapabilitiesData(manifest, snapshots).errors;
+    snapshots.native.topLevelExports.push({ name: 'selectDenseXYZ', kind: 'function' });
+    snapshots.wasm.topLevelExports.push({ name: 'selectDenseXYZ', kind: 'function' });
+    expect(errors()).toContainEqual(expect.stringMatching(/selectDenseXYZ.*native/));
+    expect(errors()).toContainEqual(expect.stringMatching(/selectDenseXYZ.*scalar/));
+    delete snapshots.wasm.flavor;
+    expect(errors()).toContainEqual(expect.stringContaining('snapshots.wasm.flavor'));
   });
 
   it('rejects an observed export without an explicit classification', () => {

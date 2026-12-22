@@ -137,8 +137,10 @@ array helpers in the generated package.
 bindings before any TypeScript facade or experimental prototype code runs, walks the complete raw
 `NdArray` prototype chain, and checks every top-level export/member against
 [`adapter-capabilities.json`](adapter-capabilities.json).
-Required capabilities must be present on both tiers; optional accelerators may differ; diagnostic
-and raw-storage exposures remain outside the supported contract, required descriptor kinds must
+Each built Wasm flavor runs in a separate process. Only SIMD and relaxed SIMD
+export `selectDenseXYZ`. Required capabilities must be present on both tiers.
+Optional accelerators may differ. Diagnostic and raw-storage exposures remain
+outside the supported contract. Required descriptor kinds must
 match, and any present `toF64View` must resolve to `null` on both base and transposed raw arrays.
 Run it only after building both artifacts, so a missing Wasm directory cannot be mistaken for a
 classified capability gap.

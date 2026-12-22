@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -10,8 +10,16 @@ export const REPOSITORY_ROOT = join(SCRIPT_DIR, '..');
 export const CAPABILITY_CATEGORIES = Object.freeze([
   'required',
   'optional-accelerator',
+  'wasm-simd-only',
   'native-only-diagnostic',
 ]);
+const WASM_FILES = Object.freeze({
+  'relaxed-simd': 'ndarx_wasm_relaxed_simd.js',
+  simd: 'ndarx_wasm_simd.js',
+  scalar: 'ndarx_wasm.js',
+});
+const builtFlavors = root => Object.keys(WASM_FILES)
+  .filter(flavor => existsSync(join(root, 'wasm-dist', WASM_FILES[flavor])));
 const BACKENDS = Object.freeze(['native', 'wasm']);
 const SECTIONS = Object.freeze(['topLevelExports', 'ndArrayPrototype']);
 const MANIFEST_PATH = join(REPOSITORY_ROOT, 'docs', 'adapter-capabilities.json');
@@ -49,20 +57,7 @@ const describePrototype = (target) => {
   return [...descriptors.values()].sort((left, right) => left.name.localeCompare(right.name));
 };
 const forceWasm = process.argv[1] === 'wasm';
-const loadRawBinding = () => {
-  if (!forceWasm) return require('./index.js');
-  for (const file of [
-    'ndarx_wasm_relaxed_simd.js',
-    'ndarx_wasm_simd.js',
-    'ndarx_wasm.js',
-  ]) {
-    try {
-      return require('./wasm-dist/' + file);
-    } catch {}
-  }
-  throw new Error('could not load any Node-targeted Wasm artifact');
-};
-const binding = loadRawBinding();
+const binding = forceWasm ? require('./wasm-dist/' + process.argv[2]) : require('./index.js');
 if (typeof binding?.NdArray !== 'function') {
   throw new Error('raw binding did not expose an NdArray constructor');
 }
@@ -222,7 +217,19 @@ const classifySection = (manifestSection, snapshots, section, errors) => {
       push(errors, section, `${JSON.stringify(name)} is observed but unclassified.`);
     }
   }
-  for (const name of categories.keys()) {
+  for (const [name, category] of categories) {
+    if (category === 'wasm-simd-only') {
+      const descriptor = observed.get('wasm').get(name);
+      if (observed.get('native').has(name)) {
+        push(errors, section, `SIMD-only capability "${name}" is present on native.`);
+      }
+      if (snapshots?.wasm?.flavor === 'scalar') {
+        if (descriptor) push(errors, section, `SIMD-only capability "${name}" is present on scalar Wasm.`);
+      } else if (descriptor?.kind !== 'function') {
+        push(errors, section, `SIMD-only capability "${name}" must be a function on SIMD Wasm.`);
+      }
+      continue;
+    }
     if (!union.has(name)) {
       push(errors, section, `${JSON.stringify(name)} is classified but absent from both raw bindings.`);
     }
@@ -302,6 +309,9 @@ export function validateAdapterCapabilitiesData(manifest, snapshots) {
   if (!isRecord(snapshots)) {
     push(errors, 'snapshots', 'must be an object containing native and wasm snapshots.');
   }
+  if (!Object.hasOwn(WASM_FILES, snapshots?.wasm?.flavor)) {
+    push(errors, 'snapshots.wasm.flavor', 'must identify a supported Wasm build.');
+  }
   for (const backend of BACKENDS) {
     if (!isRecord(snapshots?.[backend])) {
       push(errors, `snapshots.${backend}`, 'must be an object.');
@@ -354,15 +364,20 @@ function readManifest(path = MANIFEST_PATH) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-export function captureAdapterSnapshot(root, backend) {
+export function captureAdapterSnapshot(root, backend, flavor) {
   if (!BACKENDS.includes(backend)) {
     throw new Error(`unknown backend ${backend}`);
   }
   const environment = { ...process.env };
-  if (backend === 'wasm') environment.NDARX_FORCE_WASM = '1';
-  else delete environment.NDARX_FORCE_WASM;
+  const args = ['-e', RAW_SNAPSHOT_SOURCE, backend];
+  if (backend === 'wasm') {
+    flavor ??= builtFlavors(root)[0];
+    if (!Object.hasOwn(WASM_FILES, flavor)) throw new Error('Expected a built Node-targeted Wasm flavor.');
+    args.push(WASM_FILES[flavor]);
+    environment.NDARX_FORCE_WASM = '1';
+  } else delete environment.NDARX_FORCE_WASM;
 
-  const result = spawnSync(process.execPath, ['-e', RAW_SNAPSHOT_SOURCE, backend], {
+  const result = spawnSync(process.execPath, args, {
     cwd: root,
     env: environment,
     encoding: 'utf8',
@@ -387,6 +402,7 @@ export function captureAdapterSnapshot(root, backend) {
   } catch (error) {
     throw new Error(`could not parse ${backend} raw capability snapshot`, { cause: error });
   }
+  if (backend === 'wasm') snapshot.flavor = flavor;
   return snapshot;
 }
 
@@ -395,15 +411,18 @@ export function runAdapterCapabilityCheck({
   manifestPath = join(root, 'docs', 'adapter-capabilities.json'),
 } = {}) {
   const manifest = readManifest(manifestPath);
-  const snapshots = {
-    native: captureAdapterSnapshot(root, 'native'),
-    wasm: captureAdapterSnapshot(root, 'wasm'),
-  };
-  const report = validateAdapterCapabilitiesData(manifest, snapshots);
-  if (report.errors.length > 0) {
-    throw new Error(`Adapter capability validation failed:\n${report.errors.join('\n')}`);
-  }
-  return { manifest, snapshots, report };
+  const native = captureAdapterSnapshot(root, 'native');
+  const flavors = builtFlavors(root);
+  if (!flavors.length) throw new Error('Expected a built Node-targeted Wasm flavor.');
+  const checks = flavors.map(flavor => {
+    const snapshots = { native, wasm: captureAdapterSnapshot(root, 'wasm', flavor) };
+    const report = validateAdapterCapabilitiesData(manifest, snapshots);
+    if (report.errors.length > 0) {
+      throw new Error(`Adapter capability validation failed for ${flavor}:\n${report.errors.join('\n')}`);
+    }
+    return { snapshots, report };
+  });
+  return { manifest, ...checks[0], checks };
 }
 
 function isMainModule() {
@@ -414,11 +433,11 @@ function isMainModule() {
 if (isMainModule()) {
   const result = runAdapterCapabilityCheck();
   const nativeTop = result.snapshots.native.topLevelExports.length;
-  const wasmTop = result.snapshots.wasm.topLevelExports.length;
   const nativeMethods = result.snapshots.native.ndArrayPrototype.length;
-  const wasmMethods = result.snapshots.wasm.ndArrayPrototype.length;
+  const wasm = result.checks.map(({ snapshots: { wasm } }) =>
+    `${wasm.flavor} ${wasm.topLevelExports.length} exports/${wasm.ndArrayPrototype.length} NdArray members`);
   console.log(
     `Adapter capability contract passed: native ${nativeTop} exports/${nativeMethods} `
-      + `NdArray members; Wasm ${wasmTop} exports/${wasmMethods} NdArray members.`,
+      + `NdArray members, Wasm ${wasm.join(', ')}.`,
   );
 }
