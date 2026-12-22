@@ -1,0 +1,85 @@
+{
+  "source": "98e155de038467042e622eec94e54812ebf5a9b6",
+  "releaseQualified": false,
+  "entries": [
+    {
+      "target": "root",
+      "name": "ndarx",
+      "file": "ndarx-0.1.0-beta.1.tgz",
+      "version": "0.1.0-beta.1",
+      "sha256": "db6734ea152d7a284d01f2e8f1be05a9215ed2b7a63811d043eb749ad3d2e44a",
+      "size": 2014395,
+      "integrity": "sha512-eMmrG9u1aMv08GlIil3nTdBPuf2zl8kGSaO9Nd+l9RqvIvqz4a4lxanihhRtr7VjRE65NDiAjipOQQyyNmthyg=="
+    },
+    {
+      "target": "win32-x64-msvc",
+      "name": "ndarx-win32-x64-msvc",
+      "file": "ndarx-win32-x64-msvc-0.1.0-beta.1.tgz",
+      "version": "0.1.0-beta.1",
+      "sha256": "573f458a0888da50c488d3b17675f0ebcc941e2c2a5aec4bf2b6c5a2a343ac5c",
+      "size": 1799746,
+      "integrity": "sha512-QQPbIWuGWxOlmmh49/+I+/gf6FRy5cdZzU18bLV3hD6OgSSgoW3a8JXSTFTKDzXFlDYMojycHvDkY1pjrZqmaA==",
+      "binary": "58053cea1f110986037b6bc9060359f0e6c8025db2747f16998fcda2c7cb4fc9"
+    },
+    {
+      "target": "linux-x64-gnu",
+      "name": "ndarx-linux-x64-gnu",
+      "file": "ndarx-linux-x64-gnu-0.1.0-beta.1.tgz",
+      "version": "0.1.0-beta.1",
+      "sha256": "43c1a14df49867b335411d63722789f20398479e99bc18cd0994a1323fe0c5d2",
+      "size": 1845492,
+      "integrity": "sha512-xmeLON1/MeXguZ9sbYho4TI0RBPElPPsAITwv96UDBGNQL494XGvQO1h4MSSuw8Jk+6PPonv1POmqb9oiz+aaw==",
+      "binary": "83b5d05ed0e714b13b18654fabf529f1a250731fadc1c818c69437d403082a72"
+    },
+    {
+      "name": "ndarx-darwin-arm64",
+      "target": "darwin-arm64",
+      "version": "0.1.0-beta.1",
+      "file": "ndarx-darwin-arm64-0.1.0-beta.1.tgz",
+      "size": 1590691,
+      "integrity": "sha512-VpAh0pvHRl8TYNYKYXqogf5OK9fXch2r/mu2YB6TmiGucOC7MFnQ6WodC0yZQqxALjRmGLT6rY8ulH1SgHcp+A==",
+      "sha256": "a65867d0ecad88812640775c12da69e83f378542146ed6086d526049f1891915",
+      "binary": "d3605a1fb42d564532724bf9c754335d28979cc3ae36389881d79fc7b8b3a16e"
+    },
+    {
+      "name": "ndarx-darwin-x64",
+      "target": "darwin-x64",
+      "version": "0.1.0-beta.1",
+      "file": "ndarx-darwin-x64-0.1.0-beta.1.tgz",
+      "size": 1754249,
+      "integrity": "sha512-TbxkzfGj4OHNOaR9w1gxeb7Odxq+sqzh89RhjRNfXejxymmLugcBwzDE3R8wCStBQ6AWwg53YBYv4gMMMS/lmA==",
+      "sha256": "cdbf2ad133854ff73d41368891b85a6b238dba58bdd7cbe87f61c3d1f93eacf0",
+      "binary": "602f84f9260eba44fa6632cbd339642d5ce7802e358c902dcebaadbe2a514f7d"
+    },
+    {
+      "name": "ndarx-linux-arm64-gnu",
+      "target": "linux-arm64-gnu",
+      "version": "0.1.0-beta.1",
+      "file": "ndarx-linux-arm64-gnu-0.1.0-beta.1.tgz",
+      "size": 1722861,
+      "integrity": "sha512-pQFgLTmtrYph3/vzeXDGnKlKiX1xiRhAab0D5GKeyMAeSTdol3IMamlPt5V9R2FVT+cdqUnNzTd1ktL534msow==",
+      "sha256": "143acdc0dce375e2c276123fc8fcd3d32563913e3a57a6d7397783c61b75785a",
+      "binary": "cb3530af8260973f4f819fa79dd7c4912ccc553bec64f1cb8c7a03b5dcd1083b"
+    },
+    {
+      "name": "ndarx-linux-arm64-musl",
+      "target": "linux-arm64-musl",
+      "version": "0.1.0-beta.1",
+      "file": "ndarx-linux-arm64-musl-0.1.0-beta.1.tgz",
+      "size": 1726708,
+      "integrity": "sha512-wig7APlZy0UHFQgaFbdhxoXu8omw5T04AVjfzJepvR92Oya1Vhl9Qq3ENkaSIHKUQdJD4qYW4v4nxZhKATmUcA==",
+      "sha256": "f7bdd2a9b084f292614780b08f443e0b66bc95cffed6f90500489bdcfaf5ce72",
+      "binary": "be48b151c3fc43ee53dd9e9e8c65b2716aefe67099ee2c4495e58f6bd80ecc59"
+    },
+    {
+      "name": "ndarx-linux-x64-musl",
+      "target": "linux-x64-musl",
+      "version": "0.1.0-beta.1",
+      "file": "ndarx-linux-x64-musl-0.1.0-beta.1.tgz",
+      "size": 1865280,
+      "integrity": "sha512-WcAQ94it9W9WW2bDeu/S4pTBfNB49E+/Def/JfhcQjYX+jo3DV8NaMwaqfD9U142FurtSU+RpCzMmZuzyLbOQg==",
+      "sha256": "f79057b8de7c0454f147dc20414f7e1ab38d7d83e5ee758617983e5891b94f95",
+      "binary": "fb3a5f4259358dd662cfe214b84d40c20aae6d95eec9b6855af0b720c78325d3"
+    }
+  ]
+}
