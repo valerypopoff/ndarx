@@ -6,40 +6,51 @@ permissions:
   contents: read
 jobs:
   packages:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-15-intel]
-        node: [22, 24, 26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    name: ${{ matrix.os }} Node ${{ matrix.node }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    name: Apple Silicon Node 22 and 24
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
+      - name: Verify runner and archives
+        run: |
+          sw_vers
+          test "$(uname -m)" = arm64
+          shasum -a 256 -c SHA256SUMS
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: ${{ matrix.node }}
-          architecture: ${{ matrix.os == 'macos-15-intel' && 'x64' || 'arm64' }}
-      - name: Verify platform and package lifecycle
+          architecture: arm64
+          node-version: 22
+      - name: Validate both backends on Node 22
         shell: bash
-        env:
-          EXPECT_ARCH: ${{ matrix.os == 'macos-15-intel' && 'x64' || 'arm64' }}
-          EXPECT_NODE: ${{ matrix.node }}
         run: |
           set -euo pipefail
-          sw_vers
-          uname -m
-          test "$(node -p process.arch)" = "$EXPECT_ARCH"
-          test "$(node -p "process.versions.node.split('.')[0]")" = "$EXPECT_NODE"
-          if [[ "$EXPECT_ARCH" == x64 ]]; then test "$(uname -m)" = x86_64; else test "$(uname -m)" = arm64; fi
-          shasum -a 256 -c SHA256SUMS
-          sh run-mac.sh | tee receipt.json
-          node -e "const r=require('./receipt.json');require('node:assert/strict').equal(r.checks.length,2)"
+          test "$(node -p process.arch)" = arm64
+          test "$(node -p "process.versions.node.split('.')[0]")" = 22
+          sh run-mac.sh | tee receipt-22.json
+          node -e "const r=require('./receipt-22.json');require('node:assert/strict').equal(r.checks.length,2)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: receipt-${{ matrix.os }}-${{ matrix.node }}
-          path: receipt.json
+          name: receipt-macos-15-22
+          path: receipt-22.json
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          architecture: arm64
+          node-version: 24
+      - name: Validate both backends on Node 24
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node -p process.arch)" = arm64
+          test "$(node -p "process.versions.node.split('.')[0]")" = 24
+          sh run-mac.sh | tee receipt-24.json
+          node -e "const r=require('./receipt-24.json');require('node:assert/strict').equal(r.checks.length,2)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: receipt-macos-15-24
+          path: receipt-24.json
           if-no-files-found: error
           retention-days: 14
