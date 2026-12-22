@@ -92,7 +92,8 @@ for (const [index, record] of supportedArrayMembers.entries()) {
   if (!['conversion', 'diagnostic', 'metadata', 'observation', 'operation'].includes(record.category)) {
     fail([`supported array member ${record.name} has invalid category ${String(record.category)}`]);
   }
-  if (typeof record.scope !== 'string' || record.scope.length === 0) {
+  const scope = compatibilityRecords.get(record.compatibilityRecord)?.scope ?? record.scope;
+  if (typeof scope !== 'string' || scope.length === 0) {
     fail([`supported array member ${record.name} must declare a non-empty scope`]);
   }
   if (record.stability !== 'beta') {

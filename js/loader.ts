@@ -240,6 +240,7 @@ const STABLE_BACKEND_METHODS = [
   'sumAll',
   'sumAxis',
   'take',
+  'transposeAxes',
   'toF32TypedArray',
   'toF64Array',
   'toF64TypedArray',
@@ -556,6 +557,8 @@ const rawPercentileVector = binding.percentileVectorWithPolicy as (
 const rawPercentile = binding.linearPercentileWithPolicy as (
   a: INdArray, levels: number[], axis: number, keep: boolean, list: boolean, omitNaN: boolean,
 ) => INdArray;
+const rawQuantileVector = binding.quantileVectorWithPolicy as typeof rawPercentileVector;
+const rawQuantile = binding.linearQuantileWithPolicy as typeof rawPercentile;
 const rawStableQr = binding.linalgQr as RawQrBinding;
 const rawLstsqDiagnostics = binding.linalgLstsqDiagnostics as Function;
 const rawStableSvd = binding.linalgSvd as RawSvdBinding;
@@ -657,7 +660,7 @@ const ARENA_RESULT_FUNCTIONS = [
   'sort', 'argsort', 'searchsorted',
   'concatenate', 'stack', 'vstack', 'hstack', 'split', 'splitEqual',
   // Linalg namespace functions
-  'percentileVectorWithPolicy', 'linearPercentileWithPolicy', 'fourierTransform', 'realSpectrum', 'inverseRealSpectrum', 'linalgCorrcoef', 'linalgCov', 'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv', 'linalgEigvalsComplex',
+  'percentileVectorWithPolicy', 'linearPercentileWithPolicy', 'quantileVectorWithPolicy', 'linearQuantileWithPolicy', 'fourierTransform', 'realSpectrum', 'inverseRealSpectrum', 'linalgCorrcoef', 'linalgCov', 'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv', 'linalgEigvalsComplex',
   // 5.1 native hot-path kernels
   'kernelQuantileAll', 'kernelQuantileAxis', 'kernelHistogramFromEdges',
   'kernelRavelMultiIndex', 'kernelUnravelIndex', 'kernelVecdot',
@@ -1274,7 +1277,8 @@ const requireOptionalBinding = <T>(name: string, binding: T | undefined): T => {
 const emptyBinding = requireOptionalBinding('empty', arrayFactoryBindings.empty);
 export const empty = (shape: readonly number[], dtype?: string | null): INdArray =>
   emptyBinding(validateShapeVector(shape, 'empty shape'), dtype ?? null);
-type TypedInput = Float32Array | Float64Array | Int32Array | Uint8Array;
+type TypedInput = Float32Array | Float64Array | Int32Array | Uint8Array
+  | Int8Array | Int16Array | Uint16Array | Uint32Array | Uint8ClampedArray;
 const validateTypedArrayAttachment = Uint8Array.prototype.values;
 const typedArrayByteOffset = Object.getOwnPropertyDescriptor(
   Object.getPrototypeOf(Uint8Array.prototype), 'byteOffset',
@@ -1312,6 +1316,20 @@ function typedArrayFactory<T extends TypedInput, R = INdArray>(
     if (typeof ownSnapshot === 'function') return importArray(ownSnapshot(view), normalizedShape);
     return importArray(ownSnapshot || isSharedArrayBuffer(buffer) ? new Storage(view) : view, normalizedShape);
   };
+}
+
+// All these integers are exactly representable in binary64. Validate the
+// widened byte budget and take only the logical span before converting.
+export const integerImports = {
+  Int8Array: typedArrayFactory<Int8Array>(Int8Array, widen, 8),
+  Int16Array: typedArrayFactory<Int16Array>(Int16Array, widen, 8),
+  Uint16Array: typedArrayFactory<Uint16Array>(Uint16Array, widen, 8),
+  Uint32Array: typedArrayFactory<Uint32Array>(Uint32Array, widen, 8),
+  Uint8ClampedArray: typedArrayFactory<Uint8ClampedArray>(Uint8ClampedArray, widen, 8),
+};
+
+function widen(data: TypedInput, shape: number[]): INdArray {
+  return arrayFactoryBindings.fromFloat64Array(new Float64Array(data), shape);
 }
 
 export const nativeColumns = bindingTier === 'native'
@@ -1810,11 +1828,11 @@ const trackIfArenaActive = <T>(value: T): T => {
 
 /** @internal The facade supplies validated levels and a normalized axis. */
 export const invokeStablePercentile = (
-  input: unknown, levels: number[], axis: number, keep: boolean, list: boolean, omitNaN: boolean,
+  input: unknown, levels: number[], axis: number, keep: boolean, list: boolean, omitNaN: boolean, fraction = false,
 ): INdArray => {
   const result = ArrayBuffer.isView(input)
-    ? intrinsicApply(rawPercentileVector, binding, [input, levels, keep, list, omitNaN]) as INdArray
-    : intrinsicApply(rawPercentile, binding, [requireTrustedBackendReceiver(input), levels, axis, keep, list, omitNaN]) as INdArray;
+    ? intrinsicApply(fraction ? rawQuantileVector : rawPercentileVector, binding, [input, levels, keep, list, omitNaN]) as INdArray
+    : intrinsicApply(fraction ? rawQuantile : rawPercentile, binding, [requireTrustedBackendReceiver(input), levels, axis, keep, list, omitNaN]) as INdArray;
   return trackIfArenaActive(trustNdArrayResults(result));
 };
 

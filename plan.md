@@ -28,71 +28,41 @@ qualification.
 
 ### Beta decision, 23 December 2026
 
-**Ready for evaluation. Hold npm publication.** The remaining work is
-release qualification and safe first publication. No new numerical,
-memory or installation defect surfaced with the complete package set.
-Keep broad API expansion and further tuning off the beta critical path.
+**Technical beta qualification passed. Hold npm publication.** The
+remaining work concerns safe first publication. Keep broad API expansion
+and further tuning off the beta critical path.
 
-#### Evidence for the current build
+#### Evidence for the qualified archives
 
-- Local commit `98e155de038467042e622eec94e54812ebf5a9b6` matched all
-  1,047 normalized checkout files before this documentation update.
-  The eight-package inventory SHA-256 is
-  `fcd531454bf20910dd82525055cfa5c792d23040c990960155d4b0a7836bfdd2`.
-  The archives are unsigned. This inventory is distinct from a release
-  manifest and the [older P1 evidence](#p1-beta-preparation).
-- **Installation passed across 21 target and Node pairs.** Both native and
-  Wasm ran on Windows x64, Linux GNU and musl x64 and ARM64, and macOS
-  Intel and Apple Silicon on Node 22, 24 and 26. Linux ARM64 used
-  emulation. Its six pairs covered installation, clean restore and
-  computation. The other 15 also covered the seven lifecycle steps.
-- **Mac execution confirmed.** [Intel and ARM64 Node 26](https://github.com/valerypopoff/ndarx/actions/runs/51147527178)
-  and [ARM64 Node 22 and 24](https://github.com/valerypopoff/ndarx/actions/runs/51157597406)
-  completed the macOS 15.8.3 matrix. The first run includes runner
-  capacity cancellations. Use the successful job receipts across runs.
-  Each verified the matching native addon, all three Wasm variants,
-  numerical smoke checks and recovery. [Two extra ARM64 cases](https://github.com/valerypopoff/ndarx/actions/runs/51164235400)
-  passed on macOS 26.7.3.
-- **Memory controls passed.** Windows and Linux x64 completed 246,000
-  requests with 2,460 recoveries, including six additional Linux Node 22
-  native regression runs. All 28 Linux Node 24 Wasm peak checks passed,
-  as did the Windows Node 26 composition controls. Two Windows Wasm
-  build-identity timeouts passed on full reruns with unchanged limits.
-  These concurrent checks establish no new speed claim.
-- **npm 11.19 depends on a complete registry.** Withholding only the
-  Apple Silicon archive during lock generation reproduced the clean
-  restore failure on Windows and Debian even with optional installs
-  disabled. Fresh locks passed with all eight packages. Keep the offline
-  workaround and verify every native sibling before exposing the root.
-- Local records are `target/qmem/qualification.json`,
-  `target/qmatrix/QUALIFICATION.md` and `target/qmatrix/mac-receipts.json`.
-  The [Mac supplement](https://github.com/valerypopoff/ndarx/tree/codex/mac-beta-matrix)
-  contains test inputs. The complete source candidate is separate.
+- [Source 1074a92](https://github.com/valerypopoff/ndarx/commit/1074a92a415c58ad56cc55f4303846663829f334)
+  pins the current README examples and excludes the unused initializer
+  from the maintainer CLI. All four npm audits, Rust checks and
+  [safety jobs](https://github.com/valerypopoff/ndarx/actions/runs/51168442176)
+  passed. The independent fixture regeneration produced no changes.
+- [The beta rehearsal](https://github.com/valerypopoff/ndarx/actions/runs/51168406361)
+  passed all 21 pairs on one unsigned eight-package manifest with SHA-256
+  `be6d6c38af0743f205b2a9a0a34f2ca626d7fbb1db1c062a9975793dc778777d`.
+  Windows x64, both Macs and Linux x64 and ARM64 on glibc and musl
+  passed Node 22, 24 and 26. Both tiers ran three consumer examples,
+  nine recipes, 179 application tests and 40 held-out predictions per
+  pair. All seven lifecycle steps passed with zero registry writes.
+  npm 10 restored the extra inactive libc sibling on four Linux pairs.
+- Two independent blind AI sessions passed fresh installs, 634 numerical
+  comparisons and eight invalid jobs on Windows Node 22. These are
+  simulated onboarding results. Human recruitment remains optional.
+  See [release progress](docs/development.md#release-progress) for the
+  retained evidence, retries and earlier builds. Changing an archive
+  requires repeating qualification.
 
 #### Remaining blockers in execution order
 
-1. **Freeze the release source and onboarding together.** Review the
-   candidate against main, reconcile the unpublished README and links
-   pinned to `6909566` with the shipping API, and verify live destinations.
-   Finish the [source checks](docs/beta.md#acceptance-before-launch)
-   on the exact revision, including Rust, security audits, safety,
-   numerical and memory gates. The package runs cover only part of this.
-2. **Run the full non-publishing [beta rehearsal](docs/development.md#beta-rehearsal).**
-   Retain one manifest and eight archives from that source. Validate all
-   21 reports against the same SHA and manifest digest. Require both tiers,
-   README examples, nine TypeScript recipes, 179 installed tests, 40
-   held-out predictions and the complete recovery sequence per pair.
-   The current cross-platform smoke checks and earlier three-package
-   application runs cannot be combined into these reports. Repeat both
-   independent blind sessions on the exact archives. Human recruitment
-   remains optional. Replacing a package invalidates its set's acceptance.
-3. **Qualify a protected beta publication path without enabling writes.**
+1. **Qualify a protected beta publication path without enabling writes.**
    The current publisher rejects beta, and the GitHub environment allows
    only `v0.1.0-alpha.1` with self-review permitted. Require independent
    approval, verified provenance, signing and an interruption drill tied
    to the final bundle. Preserve the alpha guards. See the
    [first-publication rules](docs/beta.md#first-publication-and-interruption-rules).
-4. **Stop before publication.** At 20:48 UTC on 22 December, all eight
+2. **Stop before publication.** At 20:48 UTC on 22 December, all eight
    public npm lookups and the beta Git tag returned 404. Public absence
    does not establish write access or reserve a name. Before any launch
    decision, reconcile the old session, recheck owner access, 2FA,
@@ -100,6 +70,84 @@ Keep broad API expansion and further tuning off the beta critical path.
    digest, version and `next` tag. No previous approval carries forward.
 
 ## Local implementation record
+
+### Local application trials, 23 December
+
+Six independent AI sessions started from separate preinstalled TypeScript
+projects with the same development archives, consumer docs and examples.
+They received behavioral tasks without API hints. Four compiled on the
+first try. Two succeeded after working around typing gaps. All six passed
+on their final submissions. These are simulated trials on Windows x64.
+They measure neither human onboarding time nor installation success.
+
+| Task | Seconds to first working example¹ | Finding |
+| --- | ---: | --- |
+| Audio bandpass | 22 | Clarified the one-sided flag and odd frame sizes in the filter recipe. |
+| Training and holdout preparation | 34 | Selecting columns before dropping invalid rows keeps labels aligned. Two feature matrices are materialized. |
+| Portfolio risk | 39 | A loop compounds daily returns and tracks drawdown in the output buffer. |
+| Nullable JSON endpoint | 42 | Documented how to distinguish missing input from overflow. |
+| Sensor alerts | 46 | Fixed TS2322. Coordinate lists now have an exact rank, avoiding manual pairing. |
+| Embedding search | 52 | Fixed TS2339. Int32 slicing lets callers gather only the winning scores and IDs. |
+
+¹ Self-reported approximate elapsed time from reading the task. The first
+example precedes edge-case testing. The search submission also scaled
+proportional vectors to reduce rounding differences in ties.
+
+Replayed the two direct solutions and four unchanged ones from a fresh
+local installation on Windows Node 22 and 24, native and Wasm. Each
+combination passed 111 independent cases and six repeat calls. Checks
+covered NumPy reference values, input preservation, retained outputs,
+stable ranking and recovery after 15 invalid JSON bodies. The [array
+checks](docs/development.md#array-workflow-checks) protect the fixes.
+[Top matches](docs/getting-started.md#return-the-top-matches-with-their-ids)
+still require a full sort. See the [readback comparison](docs/benchmarking.md#reading-ranked-matches-and-alert-coordinates)
+for timing and memory tradeoffs. The 1074a92 archives remain unchanged.
+
+### Array workflows, 23 December
+
+Implemented locally after the developer fit follow-up. [API lookup](docs/api-reference.md#numpy-lookup-and-examples)
+now covers shape views, coordinate selection, sorting and quantiles.
+The checkout accepts read-only shapes and indices, numeric JS lists as
+Float32, Int32 label selection, boolean byte export, singleton reads
+and opt-in nullable JSON. Errors and declaration examples show how to
+correct layout, dtype and option mistakes. Run the
+[normalization example](docs/getting-started.md#normalize-rows-and-standardize-features)
+to check row and feature orientation.
+
+The [local mixed-workload comparison](docs/benchmarking.md#array-workflow-comparison)
+covers Windows x64 Node 22 and 24. Median batch time fell 24–42%,
+p95 fell 24–43% and median process peak RSS fell 18–21%. Isolated
+mask timings varied. The final Windows runs passed 6,292 native and
+6,180 Wasm tests, 1,398 NumPy comparisons per backend and both relocated
+app checks. Use the [array workflow checks](docs/development.md#array-workflow-checks)
+for fresh builds. The 21-pair result above belongs to 1074a92. Publication
+remains on hold.
+
+### Developer fit follow-up, 23 December
+
+Implemented locally after the [qualified beta review](docs/developer-fit-beta.md).
+Keep the 1074a92 archives immutable. The default GitHub branch and npm
+have not changed. If these additions are selected for a release, choose
+a clean revision and repeat qualification on its exact bytes.
+
+- [First evaluation](README.md#status) distinguishes the two archive
+  revisions from the local checkout. The generated API table now reads
+  linked behavior from one manifest. A test rejects a duplicate Float32
+  exclusion. [NumPy lookup](docs/api-reference.md#numpy-lookup-and-examples)
+  and [porting examples](docs/getting-started.md#port-a-numpy-workflow)
+  show correlation orientation, scalar reads and missing-channel JSON.
+- [Deployment](docs/deployment.md) covers relocated ESM and CommonJS apps
+  with 13 executable lookups, nine recipes and 179 application checks on
+  each tier. The 12 Linux x64 container cases used the qualified archives.
+  The AWS emulator and local HTTP checks leave the runtime floors unchanged.
+- [Calibration](docs/developer-fit-beta.md#reproduce-the-calibration-comparison)
+  reproduces first use, RSS, warm median and p95 and the crossover against
+  JS quickselect. Short jobs still favor JavaScript.
+- [Sensor batches](docs/getting-started.md#group-sensor-batches-in-the-development-checkout)
+  exercise 15 grouped reductions, list and paired indexing, five additional
+  integer input types and explicit Float32 narrowing. The independent
+  NumPy 2.2.6 check passed 918 comparisons per backend on Windows x64.
+  No claim of automatic promotion or unrestricted NumPy indexing.
 
 ### Developer expectations, 22 December
 

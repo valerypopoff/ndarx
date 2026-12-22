@@ -24,6 +24,7 @@ import {
   float32ReadView,
   float64ReadView,
   fromFloat32Array as internalFromFloat32Array,
+  integerImports,
   fromInt32Array as internalFromInt32Array,
   fromUint8Array as internalFromUint8Array,
   wasmByteProjection,
@@ -104,9 +105,8 @@ export interface AxisReduceOptions {
 
 type BasicReduceOptions = ScalarReduceOptions | AxisReduceOptions;
 
-export type ReduceOptions = BasicReduceOptions;
-
-type SupportedReductionOptions = ReduceOptions;
+type GroupedAxes = { axis: readonly number[]; keepdims?: boolean; ddof?: never };
+export type ReduceOptions = BasicReduceOptions | GroupedAxes;
 
 export interface ScalarStatsOptions {
   axis?: never;
@@ -115,7 +115,7 @@ export interface ScalarStatsOptions {
 }
 
 export interface AxisStatsOptions {
-  axis: number;
+  axis: number | readonly number[];
   ddof?: 0 | 1;
   keepdims?: boolean;
 }
@@ -123,6 +123,7 @@ export interface AxisStatsOptions {
 export type StatsOptions = ScalarStatsOptions | AxisStatsOptions;
 
 export type SupportedTypedArray =
+  | Uint8Array
   | Float32Array
   | Float64Array
   | Int32Array;
@@ -145,6 +146,7 @@ const CONSTRUCTION_DTYPES = ['bool', 'int32', 'float32', 'float64'] as const;
 const RANGE_DTYPES = ['int32', 'uint32', 'float64'] as const;
 const FROMBUFFER_DTYPES = ['uint8', 'float32', 'float64'] as const;
 const TYPED_ARRAY_DTYPES = ['int32', 'float32', 'float64'] as const;
+const EXPORT_DTYPES = [...TYPED_ARRAY_DTYPES, 'bool'] as const;
 const CAST_DTYPES = ['bool', 'int32', 'uint32', 'float32', 'float64'] as const;
 const RECORDED_CAST_TARGETS = new Map<string, string>([
   ['bool', 'int32'],
@@ -471,7 +473,7 @@ const requireCContiguous = (
   if (!readStableArrayMetadata(toInternal(array)).isCContiguous) {
     throw new NdarxError(
       'NDARX_E_VALUE',
-      `[NDARX_E_VALUE] ${operation} supports C-contiguous input`,
+      `[NDARX_E_VALUE] ${operation} supports C-contiguous input. Use ascontiguousarray(x) for a strided floating view.`,
     );
   }
 };
@@ -545,9 +547,11 @@ function requireIntegerIndices(operation: string, indices: unknown): asserts ind
   }
 }
 
-const snapshotIntegerIndices = (operation: string, indices: unknown): number[] => {
+const snapshotIntegerIndices = (
+  operation: string, indices: unknown, knownLength?: number, first?: unknown,
+): number[] => {
   requireIntegerIndices(operation, indices);
-  const length = indices.length;
+  const length = knownLength ?? indices.length;
   if (!Number.isSafeInteger(length) || length < 0
       || length > MAX_JS_NUMBER_STAGING_ELEMENTS) {
     throw new NdarxError(
@@ -563,8 +567,8 @@ const snapshotIntegerIndices = (operation: string, indices: unknown): number[] =
         `[NDARX_E_INDEX] ${operation} expects a dense list of safe-integer indices`,
       );
     }
-    const value = indices[index];
-    if (!Number.isSafeInteger(value)) {
+    const value = index === 0 && knownLength !== undefined ? first : indices[index];
+    if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
       throw new NdarxError(
         'NDARX_E_INDEX',
         `[NDARX_E_INDEX] ${operation} expects a list of safe-integer indices`,
@@ -683,6 +687,26 @@ const stableTolist = (array: InternalNdArray): SupportedList<number | boolean> =
     slots += prefix * (i + 1 < shape.length ? 6 : 1);
     if (slots > MAX_JS_NUMBER_STAGING_ELEMENTS) throw new NdarxError('NDARX_E_VALUE', 'tolist nested output exceeds the JS staging limit');
   }
+  // Coordinate tables can be large. Build the final rows from one compact
+  // Int32 snapshot instead of widening and staging a second flat JS list.
+  if (dtype === 'int32' && shape.length === 2 && readStableArrayMetadata(array).isCContiguous) {
+    const [height, width] = shape;
+    const values = invokeInternalMethod<Int32Array>(array, 'toI32TypedArray');
+    // Keep the common [row, column] case packed. Large holey outer
+    // arrays caused intermittent peak growth across repeated exports.
+    if (width === 2) {
+      const pairs: number[][] = [];
+      for (let i = 0; i < values.length; i += 2) pairs.push([values[i], values[i + 1]]);
+      return pairs;
+    }
+    const rows = new Array<number[]>(height);
+    for (let i = 0, k = 0; i < height; ++i) {
+      const row = new Array<number>(width);
+      for (let j = 0; j < width; ++j) row[j] = values[k++];
+      rows[i] = row;
+    }
+    return rows;
+  }
   const flat = flatValues(array, dtype === 'bool');
   if (!shape.length) return flat[0];
   return shape.length === 1 ? flat : buildSupportedList(flat, shape, 0, 0) as SupportedList<number | boolean>;
@@ -705,6 +729,7 @@ const SUPPORTED_METHOD_ARITY: Readonly<Record<SupportedArrayMethod, number>> = {
 };
 
 const requireMethodArity = (name: SupportedArrayMethod, args: unknown[]): void => {
+  if (name === 'item' && args.length === 0) return;
   if (name === 'booleanMask') return requireCallArity('NdArray.booleanMask', args.length, 1, 2);
   const expected = SUPPORTED_METHOD_ARITY[name];
   if (args.length !== expected) {
@@ -714,6 +739,62 @@ const requireMethodArity = (name: SupportedArrayMethod, args: unknown[]): void =
     );
   }
 };
+
+// Keep the list and paired forms distinct from basic slicing. Never pass
+// user-controlled arrays or accessors directly into either backend.
+function selectIndices(array: InternalNdArray, indices: unknown[]): SupportedNdArray {
+  const op = 'NdArray.getItem';
+  const { shape, dtype, isCContiguous, itemSize } = readStableArrayMetadata(array);
+  const length = indices.length;
+  if (!shape.length || !Number.isSafeInteger(length) || length < 0 || length > MAX_JS_NUMBER_STAGING_ELEMENTS) {
+    throw new NdarxError('NDARX_E_INDEX', 'getItem needs a bounded index list and a nonscalar input');
+  }
+  const first = length && Object.hasOwn(indices, 0) ? indices[0] : undefined;
+  if (!Array.isArray(first)) {
+    checkedArrayByteSize([length, ...shape.slice(1)], itemSize, op);
+    const rows = snapshotIntegerIndices(op, indices, length, first);
+    return toSupported(invokeInternalMethod<InternalNdArray>(array, 'take', [rows, 0]));
+  }
+  if (shape.length !== 2 || length !== 2 || !Object.hasOwn(indices, 1)) {
+    throw new NdarxError('NDARX_E_INDEX', 'Paired selection needs a matrix and [rows, columns]');
+  }
+  const rows = snapshotIntegerIndices(op, first);
+  const cols = snapshotIntegerIndices(op, indices[1]);
+  if (rows.length !== cols.length && rows.length !== 1 && cols.length !== 1) {
+    throw new NdarxError('NDARX_E_INDEX', 'Paired indices must have equal lengths or one singleton');
+  }
+  const n = rows.length === 1 ? cols.length : rows.length;
+  checkedArrayByteSize([n], itemSize, op);
+  const position = (i: number, size: number) => {
+    if (i < -size || i >= size) throw new NdarxError('NDARX_E_INDEX', `Index ${i} outside dimension of length ${size}`);
+    return i < 0 ? size + i : i;
+  };
+  if (isCContiguous) {
+    // Reuse an index snapshot. Reshape shares storage even for offset views.
+    const linear = rows.length === n ? rows : cols;
+    for (let i = 0; i < n; ++i) {
+      linear[i] = position(rows[rows.length === 1 ? 0 : i], shape[0]) * shape[1]
+        + position(cols[cols.length === 1 ? 0 : i], shape[1]);
+    }
+    const flat = invokeInternalMethod<InternalNdArray>(array, 'reshape', [[shape[0] * shape[1]]]);
+    try {
+      return toSupported(invokeInternalMethod<InternalNdArray>(flat, 'take', [linear, 0]));
+    } finally {
+      releasePrivateTemporary(flat);
+    }
+  }
+  // Avoid flattening the whole source to read a few pixels from a view.
+  const out = dtype === 'int32' ? new Int32Array(n)
+    : dtype === 'float32' ? new Float32Array(n) : new Float64Array(n);
+  const point = [0, 0];
+  for (let i = 0; i < n; ++i) {
+    point[0] = position(rows[rows.length === 1 ? 0 : i], shape[0]);
+    point[1] = position(cols[cols.length === 1 ? 0 : i], shape[1]);
+    out[i] = invokeInternalMethod<number>(array, 'item', [point]);
+  }
+  if (out instanceof Int32Array) return fromInt32Array(out, [n]);
+  return out instanceof Float32Array ? fromFloat32Array(out, [n]) : fromFloat64Array(out, [n]);
+}
 
 const normalizeSupportedIndex = (index: unknown, rank: number): string => {
   if (typeof index === 'number') {
@@ -728,7 +809,7 @@ const normalizeSupportedIndex = (index: unknown, rank: number): string => {
   if (typeof index !== 'string') {
     throw new NdarxError(
       'NDARX_E_TYPE',
-      '[NDARX_E_TYPE] NdArray.getItem expects an integer or an index string',
+      '[NDARX_E_TYPE] NdArray.getItem expects an integer, a slice string, an index list or paired coordinate lists',
     );
   }
   const tokens = index.split(',').map((token) => token.trim());
@@ -776,10 +857,11 @@ const callSupportedArrayMethod = (
       if (args[0] === undefined) dtypeFailure('NdArray.astype', args[0], CAST_DTYPES);
       requireRequestedDtype('NdArray.astype', args[0], CAST_DTYPES, 'float64');
       const arrayDtype = readStableArrayMetadata(array).dtype;
-      if (RECORDED_CAST_TARGETS.get(arrayDtype) !== args[0]) {
+      const narrowing = arrayDtype === 'float64' && args[0] === 'float32';
+      if (!narrowing && RECORDED_CAST_TARGETS.get(arrayDtype) !== args[0]) {
         throw new NdarxError(
           'NDARX_E_DTYPE',
-          `[NDARX_E_DTYPE] NdArray.astype does not support ${arrayDtype} -> ${String(args[0])}. Accepted target: ${RECORDED_CAST_TARGETS.get(arrayDtype)}.`,
+          `[NDARX_E_DTYPE] NdArray.astype does not support ${arrayDtype} -> ${String(args[0])}. Accepted target: ${arrayDtype === 'float64' ? 'int32 or float32' : RECORDED_CAST_TARGETS.get(arrayDtype)}.`,
         );
       }
       if (arrayDtype === 'float64' && args[0] === 'int32') {
@@ -801,7 +883,7 @@ const callSupportedArrayMethod = (
       return toSupported(invokeInternalMethod<InternalNdArray>(array, 'astype', args));
     }
     case 'booleanMask': {
-      requireArrayDtype('NdArray.booleanMask', array, FLOAT_DTYPES);
+      requireArrayDtype('NdArray.booleanMask', array, TYPED_ARRAY_DTYPES);
       requireArrayDtype('NdArray.booleanMask mask', args[0], BOOL_ONLY);
       const mask = toInternal(args[0]);
       requireCContiguous('NdArray.booleanMask mask', mask);
@@ -844,11 +926,22 @@ const callSupportedArrayMethod = (
       }
       return toSupported(result);
     }
-    case 'getItem':
-      requireArrayDtype(`NdArray.${name}`, array, FLOAT_DTYPES);
-      return toSupported(invokeInternalMethod<InternalNdArray>(array, 'getItem', [
-        normalizeSupportedIndex(args[0], getArrayShape(array).length),
-      ]));
+    case 'getItem': {
+      requireArrayDtype('NdArray.getItem', array, TYPED_ARRAY_DTYPES);
+      if (Array.isArray(args[0])) return selectIndices(array, args[0]);
+      const { dtype, shape } = readStableArrayMetadata(array);
+      const view = invokeInternalMethod<InternalNdArray>(array, 'getItem', [
+        normalizeSupportedIndex(args[0], shape.length),
+      ]);
+      // Gather and Int32 export require contiguous indices. A top-k prefix
+      // or offset range is already contiguous and keeps the shared storage.
+      if (dtype !== 'int32' || readStableArrayMetadata(view).isCContiguous) return toSupported(view);
+      try {
+        return toSupported(invokeInternalMethod<InternalNdArray>(view, 'copy'));
+      } finally {
+        releasePrivateTemporary(view);
+      }
+    }
     case 'reshape': {
       requireArrayDtype('NdArray.reshape', array, FLOAT_DTYPES);
       requireCContiguous('NdArray.reshape', array);
@@ -868,7 +961,7 @@ const callSupportedArrayMethod = (
       return toSupported(invokeInternalMethod<InternalNdArray>(array, name, args));
     case 'take':
       if (!Array.isArray(args[0])) return gatherIndices(array, args[0] as IndexArray, args[1] as number, false);
-      requireArrayDtype('NdArray.take', array, FLOAT_DTYPES);
+      requireArrayDtype('NdArray.take', array, TYPED_ARRAY_DTYPES);
       args[0] = snapshotIntegerIndices('NdArray.take', args[0]);
       requireSafeIntegerAxis('NdArray.take', args[1]);
       return toSupported(invokeInternalMethod<InternalNdArray>(array, 'take', args));
@@ -876,6 +969,12 @@ const callSupportedArrayMethod = (
       return stableTolist(array);
     case 'item':
       requireArrayDtype('NdArray.item', array, SUPPORTED_DTYPES);
+      if (args.length === 0) {
+        const { shape, size } = readStableArrayMetadata(array);
+        if (size !== 1) throw new NdarxError('NDARX_E_INDEX',
+          `item() requires exactly one element. Received shape [${shape}]. Pass an index for each axis.`);
+        return invokeInternalMethod(array, 'item', [shape.map(() => 0)]);
+      }
       if (!Array.isArray(args[0])) {
         throw new NdarxError(
           'NDARX_E_TYPE',
@@ -957,17 +1056,18 @@ function displayShape(state: StableArrayState): readonly number[] {
   }
 }
 
-function serializeArray(state: StableArrayState, implicit: boolean) {
+function serializeArray(state: StableArrayState, implicit: boolean, nullable = false) {
   const shape = displayShape(state);
   const size = checkedShapeProduct(shape, 'toJSON');
   if (size > 1048576 || (implicit && size > 4096)) {
     throw new NdarxError('NDARX_E_VALUE', `[NDARX_E_VALUE] JSON export of [${shape}] is too large. Use ${size <= 1048576 ? 'explicit .toJSON() or ' : ''}a binary export or smaller slices.`);
   }
   const { dtype } = readStableArrayMetadata(state.array);
-  const data = flatValues(state.array, dtype === 'bool');
+  const data: (number | boolean | null)[] = flatValues(state.array, dtype === 'bool');
   for (let i = 0; i < data.length; i++) {
     if (typeof data[i] === 'number' && !Number.isFinite(data[i])) {
-      throw new NdarxError('NDARX_E_VALUE', `[NDARX_E_VALUE] Nonfinite value at flat index ${i}. Clean with nanToNum or use binary export.`);
+      if (nullable) data[i] = null;
+      else throw new NdarxError('NDARX_E_VALUE', `[NDARX_E_VALUE] Nonfinite value at flat index ${i}. Use .toJSON({ nonFinite: 'null' }), clean with nanToNum or use binary export.`);
     }
   }
   return { dtype, shape: [...shape], data };
@@ -1059,7 +1159,12 @@ for (const name of SUPPORTED_ARRAY_METHODS) {
       if (name === 'toJSON') {
         const state = stateByStableProxy.get(this as object);
         if (!state) throw new NdarxError('NDARX_E_TYPE', 'toJSON expects an ndarx array receiver');
-        if (args.length !== 1 || typeof args[0] !== 'string') requireMethodArity(name, args);
+        if (args.length === 1 && typeof args[0] !== 'string') {
+          const options = snapshotOptions('toJSON', args[0] as {nonFinite?: string}, ['nonFinite']);
+          if (options?.nonFinite !== 'null') throw new NdarxError('NDARX_E_VALUE', "Use .toJSON({ nonFinite: 'null' }) or .toJSON() for strict export.");
+          return invokeSupported(() => serializeArray(state, false, true));
+        }
+        if (args.length !== 1) requireMethodArity(name, args);
         return invokeSupported(() => serializeArray(state, args.length === 1));
       }
       if (wasmDense && name === 'copy' && args.length === 0) {
@@ -1347,19 +1452,28 @@ const normalizeReshapeShape = (shape: unknown): number[] => {
 };
 
 /** Snapshot a typed view, preserving precision and respecting its offset. Bytes widen to Float64. */
+/** Copy a numeric input. Typed views preserve float precision. JS numbers default to Float64.
+ * @example array([[1, 2], [3, 4]], 'float32')
+ */
 export function array(data: Float32Array, shape?: readonly number[]): SupportedNdArray<'float32'>;
-export function array(data: Float64Array | Uint8Array, shape?: readonly number[]): SupportedNdArray<'float64'>;
+export function array(
+  data: Float64Array | Uint8Array | Int8Array | Int16Array | Uint16Array | Uint32Array | Uint8ClampedArray,
+  shape?: readonly number[],
+): SupportedNdArray<'float64'>;
 export function array(data: Int32Array, shape?: readonly number[]): SupportedNdArray<'int32'>;
+export function array(data: SupportedArrayInput, dtype: 'float32'): SupportedNdArray<'float32'>;
+export function array(data: readonly number[], shape: readonly number[], dtype: 'float32'): SupportedNdArray<'float32'>;
 export function array(data: SupportedArrayInput, dtype?: 'float64'): SupportedNdArray<'float64'>;
 export function array(
   data: readonly number[],
   shape: readonly number[],
   dtype?: 'float64',
 ): SupportedNdArray<'float64'>;
+export function array(data: readonly number[], shape: readonly number[], dtype?: FloatDType): SupportedNdArray<FloatDType>;
 export function array(
   data: unknown,
-  shapeOrDtype?: readonly number[] | 'float64',
-  dtype?: 'float64',
+  shapeOrDtype?: readonly number[] | 'float64' | 'float32',
+  dtype?: 'float64' | 'float32',
 ): SupportedNdArray {
   return invokeSupported(() => {
     requireCallArity('array', arguments.length, 1, 3);
@@ -1372,7 +1486,12 @@ export function array(
       if (nodeTypes.isFloat64Array(data)) return fromFloat64Array(data, shape);
       if (nodeTypes.isInt32Array(data)) return fromInt32Array(data, shape);
       if (nodeTypes.isUint8Array(data)) return fromUint8Array(data, shape);
-      throw new NdarxError('NDARX_E_DTYPE', 'array expects a Float32Array, Float64Array, Int32Array or Uint8Array');
+      if (nodeTypes.isInt16Array(data)) return toSupported(integerImports.Int16Array(data, shape));
+      if (nodeTypes.isUint16Array(data)) return toSupported(integerImports.Uint16Array(data, shape));
+      if (nodeTypes.isInt8Array(data)) return toSupported(integerImports.Int8Array(data, shape));
+      if (nodeTypes.isUint32Array(data)) return toSupported(integerImports.Uint32Array(data, shape));
+      if (nodeTypes.isUint8ClampedArray(data)) return toSupported(integerImports.Uint8ClampedArray(data, shape));
+      throw new NdarxError('NDARX_E_DTYPE', 'array expects Float32, Float64 or an integer typed array up to 32 bits');
     }
     if (arguments.length === 3 && !Array.isArray(shapeOrDtype)) {
       throw new NdarxError(
@@ -1414,12 +1533,15 @@ export function array(
         : dtype !== undefined
           ? dtype
           : shapeOrDtype,
-      FLOAT64_ONLY,
+      FLOAT_DTYPES,
       'float64',
     );
+    if (shapeOrDtype === 'float32' || dtype === 'float32') {
+      return importSinglePrecision(snapshot, explicitShape);
+    }
     const result = createInternalArray(
       snapshot,
-      explicitShape ?? shapeOrDtype as 'float64' | undefined,
+      explicitShape ?? shapeOrDtype as 'float64' | 'float32' | undefined,
       dtype,
     );
     requireRankAtMost('array', result, explicitShape === undefined ? 2 : 3);
@@ -1427,11 +1549,27 @@ export function array(
   });
 }
 
-export function arrayFromFlat(
-  data: readonly number[],
-  shape: readonly number[],
-  dtype?: 'float64',
-): SupportedNdArray<'float64'> {
+// Consume the validated snapshot directly. Avoid a flattened JS number list
+// and a Float64 backend allocation before conversion.
+function importSinglePrecision(data: SupportedArrayInput, shape?: number[]) {
+  if (typeof data === 'number') return fromFloat32Array(Float32Array.of(data), []);
+  const first = data.length ? data[0] : undefined;
+  const columns = Array.isArray(first) ? first.length : undefined;
+  const dimensions = shape ?? (columns === undefined ? [data.length] : [data.length, columns]);
+  const values = new Float32Array(checkedArrayByteSize(dimensions, 4, 'array'));
+  for (let i = 0; i < data.length; i++) {
+    const row = data[i];
+    if (columns === undefined && typeof row === 'number') values[i] = row;
+    else if (columns !== undefined && typeof row !== 'number' && row.length === columns) {
+      values.set(row, i * columns);
+    } else throw new NdarxError('NDARX_E_VALUE', `array expects rectangular data. Check row ${i}.`);
+  }
+  return fromFloat32Array(values, dimensions);
+}
+
+export function arrayFromFlat(data: readonly number[], shape: readonly number[], dtype: 'float32'): SupportedNdArray<'float32'>;
+export function arrayFromFlat(data: readonly number[], shape: readonly number[], dtype?: 'float64'): SupportedNdArray<'float64'>;
+export function arrayFromFlat(data: readonly number[], shape: readonly number[], dtype?: FloatDType) {
   requireCallArity('arrayFromFlat', arguments.length, 2, 3);
   return array(data, shape, dtype);
 }
@@ -1852,17 +1990,22 @@ export function frombuffer(
   });
 }
 
+/** Independent C-order snapshot. Masks use one byte per value, 0 or 1.
+ * @example const keep = toTypedArray(isfinite(readings))
+ */
+export function toTypedArray(array: SupportedNdArray<'bool'>): Uint8Array;
 export function toTypedArray(array: SupportedNdArray<'int32'>): Int32Array;
 export function toTypedArray(array: SupportedNdArray<'float64'>): Float64Array;
 export function toTypedArray(array: SupportedNdArray<'float32'>): Float32Array;
 export function toTypedArray(array: SupportedNdArray<'float32' | 'float64'>): Float32Array | Float64Array;
-export function toTypedArray(array: SupportedNdArray<'float32' | 'float64' | 'int32'>): SupportedTypedArray;
+export function toTypedArray(array: SupportedNdArray<'float32' | 'float64' | 'int32'>): Float32Array | Float64Array | Int32Array;
+export function toTypedArray(array: IndexInput): SupportedTypedArray;
 export function toTypedArray(
-  array: SupportedNdArray<'int32' | 'float32' | 'float64'>,
+  array: SupportedNdArray<'bool' | 'int32' | 'float32' | 'float64'>,
 ): SupportedTypedArray {
   return invokeSupported(() => {
     requireCallArity('toTypedArray', arguments.length, 1);
-    requireArrayDtype('toTypedArray', array, TYPED_ARRAY_DTYPES);
+    requireArrayDtype('toTypedArray', array, EXPORT_DTYPES);
     const state = stateByStableProxy.get(array);
     if (state?.privateVector) return invokeInternalMethod<Float64Array>(state.array, 'toF64TypedArray');
     const pending = state?.pending;
@@ -1877,6 +2020,10 @@ export function toTypedArray(
       invokeInternalMethod(internal, 'toF64TypedArrayInto', [output]);
       state.firstBatchExport = false;
       return output;
+    }
+    if (dtype === 'bool') {
+      const bytes = invokeInternalMethod<Uint8ClampedArray>(internal, 'toUint8ClampedArray');
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
     }
     if (dtype === 'float32') return invokeInternalMethod<Float32Array>(internal, 'toF32TypedArray');
     if (dtype === 'int32') {
@@ -1979,18 +2126,18 @@ export function takeAlongAxis<D extends RankDType>(a: SupportedNdArray<D>, indic
 }
 
 export function take<D extends RankDType>(array: SupportedNdArray<D>, indices: IndexArray, axis: number): SupportedNdArray<D>;
-export function take<D extends 'float32' | 'float64'>(array: SupportedNdArray<D>, indices: number[], axis: number): SupportedNdArray<D>;
-export function take(array: SupportedNdArray, indices: number[] | IndexArray, axis: number): SupportedNdArray {
+export function take<D extends RankDType>(array: SupportedNdArray<D>, indices: readonly number[], axis: number): SupportedNdArray<D>;
+export function take(array: SupportedNdArray, indices: readonly number[] | IndexArray, axis: number): SupportedNdArray {
   return invokeSupported(() => {
     requireCallArity('take', arguments.length, 3);
     if (!Array.isArray(indices)) {
       requireArrayDtype('take', array, TYPED_ARRAY_DTYPES);
-      return gatherIndices(toInternal(array), indices, axis, false);
+      return gatherIndices(toInternal(array), indices as IndexArray, axis, false);
     }
-    requireArrayDtype('take', array, FLOAT_DTYPES);
+    requireArrayDtype('take', array, TYPED_ARRAY_DTYPES);
     const normalizedIndices = snapshotIntegerIndices('take', indices);
     requireSafeIntegerAxis('take', axis);
-    return toSupported<'float32' | 'float64'>(invokeInternalMethod<InternalNdArray>(
+    return toSupported<RankDType>(invokeInternalMethod<InternalNdArray>(
       toInternal(array),
       'take',
       [normalizedIndices, axis],
@@ -1998,9 +2145,169 @@ export function take(array: SupportedNdArray, indices: number[] | IndexArray, ax
   });
 }
 
+type FloatDType = 'float32' | 'float64';
+
+function shapeAxes(op: string, value: number | readonly number[], rank: number, insert = false) {
+  const input = typeof value === 'number' ? [value] : value;
+  if (!Array.isArray(input)) throw new NdarxError('NDARX_E_AXIS', `${op} expects an axis or axis list`);
+  const count = input.length;
+  const bound = insert ? rank + count : rank;
+  if (!Number.isSafeInteger(count) || count < 0 || count > bound || bound > MAX_ARRAY_RANK) {
+    throw new NdarxError('NDARX_E_AXIS', `${op} received too many axes for rank ${rank}`);
+  }
+  const axes: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const x = Object.hasOwn(input, i) ? input[i] : undefined;
+    requireSafeIntegerAxis(op, x);
+    const axis = x < 0 ? bound + x : x;
+    if (axis < 0 || axis >= bound || axes.includes(axis)) {
+      throw new NdarxError('NDARX_E_AXIS', `${op} needs distinct axes in [-${bound}, ${bound - 1}]. Received ${x}.`);
+    }
+    axes.push(axis);
+  }
+  return axes;
+}
+
+/** Share storage and permute axes. Omit axes to reverse them.
+ * @example transpose(frames, [0, 2, 1])
+ */
+export function transpose<D extends FloatDType>(a: SupportedNdArray<D>, axes?: readonly number[]): SupportedNdArray<D> {
+  return invokeSupported(() => {
+    requireCallArity('transpose', arguments.length, 1, 2);
+    requireArrayDtype('transpose', a, FLOAT_DTYPES);
+    const rank = getArrayShape(a).length;
+    if (axes !== undefined && !Array.isArray(axes)) throw new NdarxError('NDARX_E_AXIS', 'transpose expects an axis list');
+    const order = axes === undefined ? Array.from({ length: rank }, (_, i) => rank - 1 - i) : shapeAxes('transpose', axes, rank);
+    if (order.length !== rank) throw new NdarxError('NDARX_E_AXIS', `transpose needs all ${rank} axes exactly once`);
+    return toSupported<D>(invokeInternalMethod<InternalNdArray>(toInternal(a), 'transposeAxes', [order]));
+  });
+}
+
+/** Swap two axes without copying data. @example swapaxes(frames, -1, -2) */
+export function swapaxes<D extends FloatDType>(a: SupportedNdArray<D>, first: number, second: number): SupportedNdArray<D> {
+  return invokeSupported(() => {
+    requireCallArity('swapaxes', arguments.length, 3);
+    requireArrayDtype('swapaxes', a, FLOAT_DTYPES);
+    const order = getArrayShape(a).map((_, i) => i);
+    requireSafeIntegerAxis('swapaxes', first);
+    requireSafeIntegerAxis('swapaxes', second);
+    const [i] = shapeAxes('swapaxes', first, order.length);
+    const [j] = shapeAxes('swapaxes', second, order.length);
+    [order[i], order[j]] = [j, i];
+    return toSupported<D>(invokeInternalMethod<InternalNdArray>(toInternal(a), 'transposeAxes', [order]));
+  });
+}
+
+// Basic indexing retains strides and offsets even on a reversed or broadcast view.
+function singletonView<D extends FloatDType>(a: SupportedNdArray<D>, spec: string[]) {
+  return toSupported<D>(invokeInternalMethod<InternalNdArray>(toInternal(a), 'getItem', [spec.join(',') || '...']));
+}
+
+/** Remove only singleton axes. @example squeeze(batch, 0) */
+export function squeeze<D extends FloatDType>(a: SupportedNdArray<D>, axis?: number | readonly number[]): SupportedNdArray<D> {
+  return invokeSupported(() => {
+    requireCallArity('squeeze', arguments.length, 1, 2);
+    requireArrayDtype('squeeze', a, FLOAT_DTYPES);
+    const shape = getArrayShape(a);
+    const axes = axis === undefined ? undefined : shapeAxes('squeeze', axis, shape.length);
+    return singletonView(a, shape.map((size, i) => {
+      if (axes ? !axes.includes(i) : size !== 1) return ':';
+      if (size !== 1) throw new NdarxError('NDARX_E_VALUE', `squeeze needs size 1 at axis ${i}. Received [${shape}].`);
+      return '0';
+    }));
+  });
+}
+
+/** Insert singleton dimensions at the specified output positions.
+ * @example expandDims(weights, 1) // column vector
+ */
+export function expandDims<D extends FloatDType>(a: SupportedNdArray<D>, axis: number | readonly number[]): SupportedNdArray<D> {
+  return invokeSupported(() => {
+    requireCallArity('expandDims', arguments.length, 2);
+    requireArrayDtype('expandDims', a, FLOAT_DTYPES);
+    const rank = getArrayShape(a).length;
+    const axes = shapeAxes('expandDims', axis, rank, true);
+    return singletonView(a, Array.from({length: rank + axes.length}, (_, i) => axes.includes(i) ? 'newaxis' : ':'));
+  });
+}
+
+/** Stable independent result. NaNs come last in both directions.
+ * @example sort(scores, { descending: true, axis: -1 })
+ */
+export function sort<D extends RankDType>(a: SupportedNdArray<D>, options?: ArgsortOptions): SupportedNdArray<D> {
+  return invokeSupported(() => {
+    requireCallArity('sort', arguments.length, 1, 2);
+    const opts = snapshotOptions('sort', options, ['axis', 'descending']) as ArgsortOptions | undefined;
+    const order = argsort(a, opts);
+    const source = toInternal(a);
+    let flat: InternalNdArray | undefined;
+    try {
+      if (opts?.axis === null || !getArrayShape(a).length) {
+        flat = invokeInternalMethod<InternalNdArray>(source, 'reshape', [[readStableArrayMetadata(source).size]]);
+        return gatherIndices(flat, order, 0, false) as SupportedNdArray<D>;
+      }
+      return gatherIndices(source, order, opts?.axis ?? -1, true) as SupportedNdArray<D>;
+    } finally {
+      if (tier === 'wasm') {
+        if (flat) releasePrivateTemporary(flat);
+        releasePrivateTemporary(toInternal(order));
+      }
+    }
+  });
+}
+
+type IndexInput = SupportedNdArray<RankDType | 'bool'>;
+interface IndexVector extends IndexArray { tolist(): number[] }
+interface CoordinateTable extends IndexArray { tolist(): number[][] }
+function coordinates(a: IndexInput, mode: 'nonzero' | 'flatnonzero' | 'argwhere') {
+  requireArrayDtype(mode, a, EXPORT_DTYPES);
+  const shape = getArrayShape(a);
+  const rank = shape.length;
+  if (!rank && mode === 'nonzero') throw new NdarxError('NDARX_E_VALUE', 'Use flatnonzero for a scalar input.');
+  const values = toTypedArray(a);
+  let count = 0;
+  for (let i = 0; i < values.length; i++) if (values[i] !== 0) count++;
+  const width = mode === 'flatnonzero' ? 1 : rank;
+  checkedArrayByteSize([count, width], 4, mode);
+  const data = new Int32Array(count * width);
+  let row = 0;
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] === 0) continue;
+    if (mode === 'flatnonzero') data[row] = i;
+    else {
+      let rest = i;
+      for (let d = rank - 1; d >= 0; d--) {
+        data[mode === 'argwhere' ? row * rank + d : d * count + row] = rest % shape[d];
+        rest = Math.floor(rest / shape[d]);
+      }
+    }
+    row++;
+  }
+  if (mode === 'nonzero') return shape.map((_, d) => fromInt32Array(data.subarray(d * count, (d + 1) * count), [count]));
+  return fromInt32Array(data, mode === 'flatnonzero' ? [count] : [count, rank]);
+}
+
+/** Return Int32 positions in logical C order. @example take(ids, flatnonzero(keep), 0) */
+export function flatnonzero(a: IndexInput): IndexVector {
+  requireCallArity('flatnonzero', arguments.length, 1);
+  return invokeSupported(() => coordinates(a, 'flatnonzero') as IndexVector);
+}
+
+/** Return one Int32 vector per axis. @example const [rows, cols] = nonzero(mask) */
+export function nonzero(a: IndexInput): IndexVector[] {
+  requireCallArity('nonzero', arguments.length, 1);
+  return invokeSupported(() => coordinates(a, 'nonzero') as IndexVector[]);
+}
+
+/** Return one coordinate row per match. @example argwhere(isnan(table)).tolist() */
+export function argwhere(a: IndexInput): CoordinateTable {
+  requireCallArity('argwhere', arguments.length, 1);
+  return invokeSupported(() => coordinates(a, 'argwhere') as CoordinateTable);
+}
+
 export function broadcastTo<DType extends 'float32' | 'float64'>(
   array: SupportedNdArray<DType>,
-  shape: number[],
+  shape: readonly number[],
 ): SupportedNdArray<DType> {
   return invokeSupported(() => {
     requireCallArity('broadcastTo', arguments.length, 2);
@@ -2607,7 +2914,7 @@ export function where(condition: BoolMask, x: Choice<'float32' | 'float64'>, y: 
       requireArrayDtype('where', value, FLOAT_DTYPES);
       const current = readStableArrayMetadata(toInternal(value)).dtype === 'float32' ? 'float32' : 'float64';
       if (dtype && current !== dtype) {
-        throw new NdarxError('NDARX_E_DTYPE', '[NDARX_E_DTYPE] where requires matching floating dtypes');
+        throw new NdarxError('NDARX_E_DTYPE', '[NDARX_E_DTYPE] where requires matching floating dtypes. Widen the Float32 operand with .astype("float64").');
       }
       dtype = current;
       const dims = getArrayShape(value);
@@ -2655,29 +2962,90 @@ const REDUCTION_BACKEND_METHODS = {
 
 type ReductionName = keyof typeof REDUCTION_BACKEND_METHODS;
 
+// Collapse selected axes into a single domain. Reducing one axis at a
+// time would average unequally sized NaN groups and lose within-group
+// variance. Adjacent axes on C-order input need only a reshape view.
+function groupedReduction(
+  name: ReductionName | 'std' | 'variance' | 'nanstd' | 'nanvar',
+  source: InternalNdArray,
+  axes: readonly number[],
+  keepdims: boolean,
+  method: StableBackendMethod,
+  ddof?: number,
+): SupportedNdArray {
+  const { shape, itemSize } = readStableArrayMetadata(source);
+  const count = axes.length;
+  if (!Number.isSafeInteger(count) || count < 1 || count > shape.length) {
+    throw new NdarxError('NDARX_E_AXIS', `${name} requires 1 to ${shape.length} distinct axes for shape [${shape}]`);
+  }
+  const selected = new Set<number>();
+  for (let i = 0; i < count; ++i) {
+    const value = Object.hasOwn(axes, i) ? axes[i] : undefined;
+    requireSafeIntegerAxis(name, value);
+    const axis = value < 0 ? value + shape.length : value;
+    if (axis < 0 || axis >= shape.length || selected.has(axis)) {
+      throw new NdarxError('NDARX_E_AXIS', `${name} needs distinct in-range axes. Received ${value} for shape [${shape}].`);
+    }
+    selected.add(axis);
+  }
+  const ordered = [...selected].sort((x, y) => x - y);
+  const first = ordered[0];
+  const length = checkedShapeProduct(ordered.map(i => shape[i]), name);
+  if (!length && ['min', 'max', 'nanmin', 'nanmax'].includes(name)) {
+    throw new NdarxError('NDARX_E_VALUE', `${name} cannot reduce an empty array`);
+  }
+  const remaining = shape.map((_, i) => i).filter(i => !selected.has(i));
+  const collapsed = remaining.map(i => shape[i]);
+  checkedArrayByteSize(collapsed, itemSize, name);
+  collapsed.splice(first, 0, length);
+  checkedArrayByteSize(collapsed, itemSize, name);
+  const temporary: InternalNdArray[] = [];
+  try {
+    let input = source;
+    if (count > 1) {
+      if (ordered[count - 1] - first + 1 !== count) {
+        remaining.splice(first, 0, ...ordered);
+        input = invokeInternalMethod<InternalNdArray>(source, 'transposeAxes', [remaining]);
+        temporary.push(input);
+      }
+      // The private reshape kernel packs non-contiguous views in logical order.
+      input = invokeInternalMethod<InternalNdArray>(input, 'reshape', [collapsed]);
+      temporary.push(input);
+    }
+    const args = ddof === undefined ? [first, false] : [first, ddof, false];
+    if (name === 'nanstd' || name === 'nanvar') args.push(name === 'nanstd');
+    const reduced = invokeInternalMethod<InternalNdArray>(input, method, args);
+    if (!keepdims) return toSupported(reduced);
+    temporary.push(reduced);
+    const output = shape.map((n, i) => selected.has(i) ? 1 : n);
+    return toSupported(invokeInternalMethod<InternalNdArray>(reduced, 'reshape', [output]));
+  } finally {
+    if (tier === 'wasm') for (const raw of temporary) releasePrivateTemporary(raw);
+  }
+}
+
 const reduction = (
   name: ReductionName,
   array: SupportedNdArray,
-  options?: SupportedReductionOptions,
+  options?: ReduceOptions,
 ): number | SupportedNdArray => invokeSupported(() => {
   requireArrayDtype(name, array, FLOAT_DTYPES);
   const normalizedOptions = snapshotOptions(
     name,
     options,
     ['axis', 'keepdims', 'ddof'],
-  ) as SupportedReductionOptions | undefined;
+  ) as ReduceOptions | undefined;
   if ((normalizedOptions as { ddof?: unknown } | undefined)?.ddof !== undefined) {
     throw new NdarxError(
       'NDARX_E_VALUE',
       `[NDARX_E_VALUE] ${name} does not support ddof`,
     );
   }
-  if (normalizedOptions?.axis !== undefined
-      && (!Number.isInteger(normalizedOptions.axis)
-        || !Number.isSafeInteger(normalizedOptions.axis))) {
+  const axis = normalizedOptions?.axis;
+  if (axis !== undefined && !Array.isArray(axis) && !Number.isSafeInteger(axis)) {
     throw new NdarxError(
       'NDARX_E_AXIS',
-      `[NDARX_E_AXIS] ${name} supports one safe-integer axis`,
+      `[NDARX_E_AXIS] ${name} expects a safe-integer axis or a nonempty list of distinct axes`,
     );
   }
   const keepdims = normalizedOptions !== undefined
@@ -2695,6 +3063,9 @@ const reduction = (
       'NDARX_E_VALUE',
       `[NDARX_E_VALUE] ${name} does not support this keepdims option`,
     );
+  }
+  if (axis !== undefined && typeof axis !== 'number') {
+    return groupedReduction(name, toInternal(array), axis, keepdims ?? false, REDUCTION_BACKEND_METHODS[name].axis);
   }
   const matrix = stateByStableProxy.get(array)?.pending;
   if (matrix?.kind === 'projection' && matrix.squared && name === 'mean' && !keepdims
@@ -2727,7 +3098,7 @@ const reduction = (
     }
   }
   const reductionShape = getArrayShape(array);
-  const reductionAxis = normalizedOptions?.axis;
+  const reductionAxis = axis;
   const normalizedReductionAxis = reductionAxis === undefined
     ? undefined
     : reductionAxis < 0
@@ -2779,8 +3150,8 @@ const reduction = (
 type PublicReduction = {
   (array: SupportedNdArray<'float32' | 'float64'>): number;
   (array: SupportedNdArray<'float32' | 'float64'>, options: ScalarReduceOptions): number;
-  <DType extends 'float32' | 'float64'>(array: SupportedNdArray<DType>, options: AxisReduceOptions): SupportedNdArray<DType>;
-  <DType extends 'float32' | 'float64'>(array: SupportedNdArray<DType>, options: BasicReduceOptions): number | SupportedNdArray<DType>;
+  <DType extends 'float32' | 'float64'>(array: SupportedNdArray<DType>, options: AxisReduceOptions | GroupedAxes): SupportedNdArray<DType>;
+  <DType extends 'float32' | 'float64'>(array: SupportedNdArray<DType>, options: ReduceOptions): number | SupportedNdArray<DType>;
 };
 
 const makeReduction = (name: ReductionName): PublicReduction =>
@@ -2789,7 +3160,7 @@ const makeReduction = (name: ReductionName): PublicReduction =>
     return reduction(
       name,
       args[0] as SupportedNdArray,
-      args[1] as SupportedReductionOptions | undefined,
+      args[1] as ReduceOptions | undefined,
     );
   }) as PublicReduction;
 
@@ -2850,7 +3221,7 @@ function rawMagnitude(x: RawVector, meanSquare: boolean): number {
 }
 
 function makeMagnitude(name: 'norm' | 'rms'): Magnitude {
-  return (function (data: RawVector | SupportedNdArray, options?: BasicReduceOptions) {
+  return (function (data: RawVector | SupportedNdArray, options?: ReduceOptions) {
     if (ArrayBuffer.isView(data)) {
       requireCallArity(name, arguments.length, 1);
       const single = intrinsicTypedArrayName(data) === 'Float32Array';
@@ -2865,7 +3236,9 @@ function makeMagnitude(name: 'norm' | 'rms'): Magnitude {
   }) as Magnitude;
 }
 
-/** Euclidean norm of a vector, flattened array or axis slice. */
+/** Euclidean length. Keep the reduced axis for row-wise division.
+ * @example norm(x, { axis: 1, keepdims: true })
+ */
 export const norm = makeMagnitude('norm');
 /** Root mean square with scaled recovery at extreme magnitudes. */
 export const rms = makeMagnitude('rms');
@@ -2914,7 +3287,13 @@ export function cumsum<D extends 'float32' | 'float64'>(a: SupportedNdArray<D>, 
   });
 }
 
+/** Sum over one or several dimensions. Use keepdims when normalizing.
+ * @example sum(frames, { axis: [0, 1] })
+ */
 export const sum = makeReduction('sum');
+/** Omit axis for a number. Keep reduced dimensions to broadcast back over rows.
+ * @example subtract(x, mean(x, { axis: 1, keepdims: true }))
+ */
 export const mean = makeReduction('mean');
 
 const typedOffset = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float64Array.prototype), 'byteOffset')!.get!;
@@ -2961,7 +3340,7 @@ type PercentileInput = PercentileResult | Float64Array;
 type Levels = number | readonly number[];
 
 const medianLevels = [50];
-function snapshotLevels(q: Levels): number[] {
+function snapshotLevels(q: Levels, fraction = false): number[] {
   const source = Array.isArray(q) ? q : [q];
   const length = source.length;
   if (!Number.isSafeInteger(length) || length < 0 || length > MAX_JS_NUMBER_STAGING_ELEMENTS) {
@@ -2973,15 +3352,17 @@ function snapshotLevels(q: Levels): number[] {
     if (typeof level !== 'number') {
       throw new NdarxError('NDARX_E_TYPE', '[NDARX_E_TYPE] expected a number or a dense array of percentile levels');
     }
-    if (!(level >= 0 && level <= 100)) {
-      throw new NdarxError('NDARX_E_VALUE', '[NDARX_E_VALUE] percentile levels must be in [0, 100]');
+    if (!(level >= 0 && level <= (fraction ? 1 : 100))) {
+      throw new NdarxError('NDARX_E_VALUE', fraction
+        ? '[NDARX_E_VALUE] quantile levels must be in [0, 1]. For percentages use percentile.'
+        : '[NDARX_E_VALUE] percentile levels must be in [0, 100]');
     }
     levels[i] = level;
   }
   return levels;
 }
 
-function orderStatistic(name: 'median' | 'percentile' | 'nanmedian' | 'nanpercentile', a: PercentileInput, q: Levels, options?: ReduceOptions) {
+function orderStatistic(name: 'median' | 'percentile' | 'nanmedian' | 'nanpercentile' | 'quantile' | 'nanquantile', a: PercentileInput, q: Levels, options?: BasicReduceOptions) {
   return invokeSupported(() => {
     const opts = snapshotOptions(name, options, ['axis', 'keepdims']);
     const vector = ArrayBuffer.isView(a);
@@ -3004,7 +3385,8 @@ function orderStatistic(name: 'median' | 'percentile' | 'nanmedian' | 'nanpercen
       throw new NdarxError('NDARX_E_VALUE', '[NDARX_E_VALUE] keepdims requires an axis and a boolean');
     }
     const list = Array.isArray(q);
-    const levels = q === 50 ? medianLevels : snapshotLevels(q);
+    const fraction = name === 'quantile' || name === 'nanquantile';
+    const levels = q === 50 && !fraction ? medianLevels : snapshotLevels(q, fraction);
     let input: Float64Array | InternalNdArray;
     if (vector) {
       if (intrinsicTypedArrayName(a) !== 'Float64Array' || isSharedArrayBuffer(intrinsicTypedArrayBuffer(a))) {
@@ -3018,7 +3400,7 @@ function orderStatistic(name: 'median' | 'percentile' | 'nanmedian' | 'nanpercen
       input = toInternal(a);
     }
     const raw = invokeStablePercentile(input, levels, axis, opts?.keepdims === true, list,
-      name === 'nanmedian' || name === 'nanpercentile');
+      name === 'nanmedian' || name === 'nanpercentile' || name === 'nanquantile', fraction);
     if (!list && axis < 0) {
       try {
         return invokeInternalMethod<number>(raw, 'item', [[]]);
@@ -3039,36 +3421,60 @@ function orderStatistic(name: 'median' | 'percentile' | 'nanmedian' | 'nanpercen
 
 export function median(a: PercentileInput, options?: ScalarReduceOptions): number;
 export function median(a: PercentileInput, options: AxisReduceOptions): PercentileResult;
-export function median(a: PercentileInput, options?: ReduceOptions): number | PercentileResult;
-export function median(a: PercentileInput, options?: ReduceOptions) {
+export function median(a: PercentileInput, options?: BasicReduceOptions): number | PercentileResult;
+export function median(a: PercentileInput, options?: BasicReduceOptions) {
   requireCallArity('median', arguments.length, 1, 2);
   return orderStatistic('median', a, 50, options);
 }
 
 export function percentile(a: PercentileInput, q: number, options?: ScalarReduceOptions): number;
-export function percentile(a: PercentileInput, q: readonly number[], options?: ReduceOptions): PercentileResult;
+export function percentile(a: PercentileInput, q: readonly number[], options?: BasicReduceOptions): PercentileResult;
 export function percentile(a: PercentileInput, q: Levels, options: AxisReduceOptions): PercentileResult;
-export function percentile(a: PercentileInput, q: Levels, options?: ReduceOptions): number | PercentileResult;
-export function percentile(a: PercentileInput, q: Levels, options?: ReduceOptions) {
+export function percentile(a: PercentileInput, q: Levels, options?: BasicReduceOptions): number | PercentileResult;
+export function percentile(a: PercentileInput, q: Levels, options?: BasicReduceOptions) {
   requireCallArity('percentile', arguments.length, 2, 3);
   return orderStatistic('percentile', a, q, options);
 }
 
 export function nanmedian(a: PercentileInput, options?: ScalarReduceOptions): number;
 export function nanmedian(a: PercentileInput, options: AxisReduceOptions): PercentileResult;
-export function nanmedian(a: PercentileInput, options?: ReduceOptions): number | PercentileResult;
-export function nanmedian(a: PercentileInput, options?: ReduceOptions) {
+export function nanmedian(a: PercentileInput, options?: BasicReduceOptions): number | PercentileResult;
+export function nanmedian(a: PercentileInput, options?: BasicReduceOptions) {
   requireCallArity('nanmedian', arguments.length, 1, 2);
   return orderStatistic('nanmedian', a, 50, options);
 }
 
 export function nanpercentile(a: PercentileInput, q: number, options?: ScalarReduceOptions): number;
-export function nanpercentile(a: PercentileInput, q: readonly number[], options?: ReduceOptions): PercentileResult;
+export function nanpercentile(a: PercentileInput, q: readonly number[], options?: BasicReduceOptions): PercentileResult;
 export function nanpercentile(a: PercentileInput, q: Levels, options: AxisReduceOptions): PercentileResult;
-export function nanpercentile(a: PercentileInput, q: Levels, options?: ReduceOptions): number | PercentileResult;
-export function nanpercentile(a: PercentileInput, q: Levels, options?: ReduceOptions) {
+export function nanpercentile(a: PercentileInput, q: Levels, options?: BasicReduceOptions): number | PercentileResult;
+export function nanpercentile(a: PercentileInput, q: Levels, options?: BasicReduceOptions) {
   requireCallArity('nanpercentile', arguments.length, 2, 3);
   return orderStatistic('nanpercentile', a, q, options);
+}
+
+/** Linear quantiles using fractions in [0, 1].
+ * @example quantile(samples, [0.5, 0.99], { axis: 0 })
+ */
+export function quantile(a: PercentileInput, q: number, options?: ScalarReduceOptions): number;
+export function quantile(a: PercentileInput, q: readonly number[], options?: BasicReduceOptions): PercentileResult;
+export function quantile(a: PercentileInput, q: Levels, options: AxisReduceOptions): PercentileResult;
+export function quantile(a: PercentileInput, q: Levels, options?: BasicReduceOptions): number | PercentileResult;
+export function quantile(a: PercentileInput, q: Levels, options?: BasicReduceOptions) {
+  requireCallArity('quantile', arguments.length, 2, 3);
+  return orderStatistic('quantile', a, q, options);
+}
+
+/** Linear quantiles using fractions in [0, 1], ignoring NaNs.
+ * @example nanquantile(samples, [0.5, 0.99], { axis: 0 })
+ */
+export function nanquantile(a: PercentileInput, q: number, options?: ScalarReduceOptions): number;
+export function nanquantile(a: PercentileInput, q: readonly number[], options?: BasicReduceOptions): PercentileResult;
+export function nanquantile(a: PercentileInput, q: Levels, options: AxisReduceOptions): PercentileResult;
+export function nanquantile(a: PercentileInput, q: Levels, options?: BasicReduceOptions): number | PercentileResult;
+export function nanquantile(a: PercentileInput, q: Levels, options?: BasicReduceOptions) {
+  requireCallArity('nanquantile', arguments.length, 2, 3);
+  return orderStatistic('nanquantile', a, q, options);
 }
 
 export const min = makeReduction('min');
@@ -3077,6 +3483,9 @@ export const prod = makeReduction('prod');
 export const argmin = makeIndexReduction('argmin');
 export const argmax = makeIndexReduction('argmax');
 export const nansum = makeReduction('nansum');
+/** Ignore missing values. An all-missing slice gives NaN.
+ * @example nanmean(table, { axis: 0 }).toJSON({ nonFinite: 'null' })
+ */
 export const nanmean = makeReduction('nanmean');
 export const nanmin = makeReduction('nanmin');
 export const nanmax = makeReduction('nanmax');
@@ -3102,12 +3511,11 @@ const makeStatistic = (
       options,
       ['axis', 'ddof', 'keepdims'],
     ) as StatsOptions | undefined;
-    if (normalizedOptions?.axis !== undefined
-        && (!Number.isInteger(normalizedOptions.axis)
-          || !Number.isSafeInteger(normalizedOptions.axis))) {
+    if (normalizedOptions?.axis !== undefined && !Array.isArray(normalizedOptions.axis)
+        && !Number.isSafeInteger(normalizedOptions.axis)) {
       throw new NdarxError(
         'NDARX_E_AXIS',
-        `[NDARX_E_AXIS] ${name} supports one safe-integer axis`,
+        `[NDARX_E_AXIS] ${name} expects a safe-integer axis or a nonempty list of distinct axes`,
       );
     }
     if (normalizedOptions?.ddof !== undefined) {
@@ -3132,6 +3540,9 @@ const makeStatistic = (
       );
     }
     const ddof = normalizedOptions?.ddof ?? 0;
+    if (Array.isArray(normalizedOptions?.axis)) {
+      return groupedReduction(name, toInternal(array), normalizedOptions.axis, keepdims ?? false, methods.axis, ddof);
+    }
     if (name === 'nanvar' || name === 'nanstd') {
       const internal = toInternal(array);
       const root = name === 'nanstd';
@@ -3161,6 +3572,9 @@ const nanSpreadMethods = { all: 'nanSpreadAll', axis: 'nanSpreadAxis' } as const
 export const nanvar = makeStatistic('nanvar', nanSpreadMethods);
 export const nanstd = makeStatistic('nanstd', nanSpreadMethods);
 export const variance = makeStatistic('variance', { all: 'varAll', axis: 'varAxis' });
+/** Population deviation by default. Pass ddof: 1 for sample spread.
+ * @example std(train, { axis: 0, keepdims: true })
+ */
 export const std = makeStatistic('std', { all: 'stdAll', axis: 'stdAxis' });
 
 type JoinDtype = 'float32' | 'float64';
@@ -3499,6 +3913,8 @@ function framePeak(samples: Float64Array, length: number, blocked: boolean) {
  * Filter a real frame with a real gain vector. By default the result owns
  * fresh storage. Supply a separate exact-length destination for streaming.
  * It is overwritten only on success and returned by identity.
+ * With oneSided=true, supply Math.floor(samples.length / 2) + 1 gains
+ * starting at DC. Only even lengths include the Nyquist bin.
  */
 export function filterFloat64Frame(
   samples: Float64Array, gain: SupportedNdArray<'float64'>, oneSided = true,
@@ -3993,11 +4409,11 @@ function scopeHandles<H extends ScopeHandle, A extends ScopeValue>(
       return registerIndices(argsort(scores, { axis: packed ? null : 0, descending }));
     },
     readIndices(order: ScopedIndices) { return toTypedArray(resolveOrder(order)); },
-    take(a: H, indices: number[] | ScopedIndices, axis: number) {
+    take(a: H, indices: readonly number[] | ScopedIndices, axis: number) {
       requireCallArity('scope take', arguments.length, 3);
       const source = resolve(a);
       if (Array.isArray(indices)) return register(take(source, indices, axis) as A);
-      return register(take(source, resolveOrder(indices), axis) as A);
+      return register(take(source, resolveOrder(indices as ScopedIndices), axis) as A);
     },
     takeAlongAxis(a: H, indices: ScopedIndices, axis: number) {
       requireCallArity('scope takeAlongAxis', arguments.length, 3);
@@ -4040,7 +4456,7 @@ export type ScopedIndices = { readonly [scopedIndices]: true };
 interface ScopedOperations<H> {
   /** Reverse the axes as a scoped view, like NdArray.T. Use copy() for packed storage. */
   transpose(a: H): H;
-  take(a: H, indices: number[] | ScopedIndices, axis: number): H;
+  take(a: H, indices: readonly number[] | ScopedIndices, axis: number): H;
   clip(a: H, min: number | null, max: number | null): H;
   argmin: IndexReduction<H, ScopedIndices>;
   argmax: IndexReduction<H, ScopedIndices>;
@@ -4080,7 +4496,7 @@ interface ScopedOperations<H> {
   logicalNot(a: ScopedMask): ScopedMask;
   logicalAnd(a: ScopedMask, b: ScopedMask): ScopedMask;
   logicalOr(a: ScopedMask, b: ScopedMask): ScopedMask;
-  booleanMask(a: H, mask: ScopedMask, columns?: number[]): H;
+  booleanMask(a: H, mask: ScopedMask, columns?: readonly number[]): H;
   abs(a: H): H;
   add(a: H, b: H | number): H;
   subtract(a: H, b: H | number): H;
@@ -4878,7 +5294,9 @@ function matrixOperation(
   });
 }
 
-/** Pearson correlation of feature columns. Constant features give NaN. */
+/** Pearson correlation of feature columns. Matches rowvar=False in NumPy.
+ * @example corrcoef(observations).item([0, 1])
+ */
 export function corrcoef(a: SupportedNdArray<'float64'>): SupportedNdArray<'float64'> {
   requireCallArity('corrcoef', arguments.length, 1);
   return matrixOperation('corrcoef', a);
@@ -5004,6 +5422,9 @@ type PublicMatmulOperation = PublicBinaryArrayOperation & {
   (left: SupportedNdArray<'float32'>, right: SupportedNdArray<'float32'>): SupportedNdArray<'float32'>;
 };
 
+/** Multiply matching floating dtypes. Two vectors produce a rank-zero array.
+ * @example matmul(array([1, 2]), array([3, 4])).item() // 11
+ */
 export const matmul: PublicMatmulOperation = ((...args: unknown[]) => {
   requireCallArity('matmul', args.length, 2);
   const [a, b] = args as [SupportedNdArray, SupportedNdArray];
@@ -5096,6 +5517,9 @@ function float32VectorProduct(a: InternalNdArray, b: InternalNdArray, left: read
   }
 }
 
+export function tolist(array: CoordinateTable): number[][];
+export function tolist(array: IndexVector): number[];
+export function tolist<D extends SupportedDType>(array: SupportedNdArray<D>): SupportedList<D extends 'bool' ? boolean : number>;
 export function tolist<D extends SupportedDType>(array: SupportedNdArray<D>): SupportedList<D extends 'bool' ? boolean : number> {
   return invokeSupported(() => {
     requireCallArity('tolist', arguments.length, 1);

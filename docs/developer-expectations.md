@@ -1,5 +1,10 @@
 # What Node.js developers are likely to expect from ndarx
 
+**23 December follow-up.** See the [qualified beta review](developer-fit-beta.md)
+for the current ranking, public discovery check, deployment tests and
+measurements on the installed archives. The sections below record the
+earlier checkout and the work that led to qualification.
+
 ## Checkout follow-up
 
 **The ten recommendations are implemented locally.** The ranked review

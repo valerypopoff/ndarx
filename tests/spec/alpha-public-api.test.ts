@@ -463,7 +463,7 @@ describe('supported alpha package root', () => {
         call: () => (ndarx.sum as unknown as (
           value: ndarx.INdArray,
           options: { axis: number[] },
-        ) => unknown)(array, { axis: [0, 1] }),
+        ) => unknown)(array, { axis: [0, 0] }),
         code: 'NDARX_E_AXIS',
       },
       {

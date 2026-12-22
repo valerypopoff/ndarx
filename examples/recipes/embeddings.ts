@@ -30,8 +30,8 @@ async function serve() {
     try {
       const queries = np.array(normalize(batch), [batch.length / width, width]);
       const scores = np.matmul(queries, corpus);
-      const indices = np.argmax(scores, { axis: 1 }).tolist() as number[];
-      parentPort!.postMessage({ matches: indices.map(i => ids[i]) });
+      const indices = np.toTypedArray(np.argmax(scores, { axis: 1 }));
+      parentPort!.postMessage({ matches: Array.from(indices, i => ids[i]) });
     } catch (e) {
       parentPort!.postMessage({ error: (e as Error).message });
     }

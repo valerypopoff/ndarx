@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import recipes from '../examples/recipes/run.cjs';
+import { checkBundles } from './check-bundles.mjs';
 import { applicationExpectations } from './beta-policy.mjs';
 import { copyConsumerExamples, resolveNpmCli, run, runConsumerSuites } from './packed-consumer.mjs';
 
@@ -51,8 +52,32 @@ test('standalone recipe survives relocation and a clean install', async t => {
   assert.equal(sources.length, expected.recipes);
   for (const file of sources) await cp(join(root, 'examples/recipes', file), join(copy, file));
   const env = { ...process.env, NODE_PATH: '', NDARX_FORCE_WASM: '', NDARX_EXPECT_TIER: tier };
+  await cp(join(root, 'examples/recipes/api-help.cjs'), join(copy, 'api-help.cjs'));
+  run(process.execPath, ['-e', `
+    const n = require('ndarx'), assert = require('node:assert/strict');
+    assert.equal(n.tier, process.env.NDARX_EXPECT_TIER);
+    for (const example of require('./api-help.cjs').examples) {
+      assert.ok(example.expression);
+      assert.deepEqual(example.run(n), example.expected, example.signature);
+    }
+  `], { cwd: copy, env });
+  t.diagnostic(tier + ' installed API examples passed');
+  for (const [file, hints] of [
+    ['stable-api', ['expandDims(weights', 'sum(frames', 'std(train', 'argwhere(isnan', 'quantile(samples']],
+    ['supported-array', ['ids.booleanMask', "nonFinite: 'null'", 'n.std(x']],
+  ]) {
+    const types = await readFile(join(copy, 'node_modules/ndarx/dist', file + '.d.ts'), 'utf8');
+    for (const hint of hints) assert.ok(types.includes('@example') && types.includes(hint), hint);
+  }
+  await cp(join(root, 'examples/deployment/handler.ts'), join(copy, 'handler.ts'));
+  await cp(join(root, 'examples/preprocessing/normalize.ts'), join(copy, 'normalize.ts'));
+  await mkdir(join(copy, 'bundles'));
+  checkBundles(join(copy, 'bundles'), tier, env);
+  t.diagnostic(tier + ' externalized CommonJS and ESM bundles passed');
   run(process.execPath, ['node_modules/typescript/bin/tsc', '--strict', '--target', 'ES2022',
-    '--module', 'NodeNext', '--outDir', 'dist', ...sources], { cwd: copy, env });
+    '--module', 'NodeNext', '--outDir', 'dist', 'handler.ts', 'normalize.ts', ...sources], { cwd: copy, env });
+  const normalized = run(process.execPath, ['dist/normalize.js'], { cwd: copy, env, capture: true });
+  assert.ok(normalized.includes('normalize | ' + tier));
   for (const name of Object.keys(recipes)) {
     const result = run(process.execPath, ['dist/' + name + '.js'], { cwd: copy, env, capture: true });
     assert.ok(result.includes(name + ' |'), name);

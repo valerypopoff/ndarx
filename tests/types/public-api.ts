@@ -1,4 +1,5 @@
 import {
+  squeeze, expandDims, transpose, swapaxes, sort, quantile, nanquantile, flatnonzero, nonzero, argwhere,
   eye, fullLike, zerosLike, onesLike, saveNpy, loadNpy,
   interp,
   prepareInterp,
@@ -333,8 +334,11 @@ sum(arrayValue, { ddof: undefined });
 mean(arrayValue, statsOptions);
 // Reduction options now form a compatible subset of statistics options.
 variance(arrayValue, reduceOptions);
-// @ts-expect-error alpha reductions accept one axis, not a multi-axis list
-sum(arrayValue, { axis: [0, 1] });
+const grouped: INdArray<'float64'> = sum(arrayValue, { axis: [0, 1] as const });
+std(arrayValue, { axis: [0, -1], ddof: 1 });
+arrayValue.getItem([[1, 0], [0, 1]] as const);
+arrayValue.getItem([1, 0] as const);
+void grouped;
 // @ts-expect-error axis must be numeric
 sum(arrayValue, { axis: '0' });
 // Every already axis-capable reduction supports keepdims.
@@ -418,8 +422,44 @@ const materialized64: SupportedNdArray<'float64'> = ascontiguousarray(arrayValue
 ascontiguousarray(zeros([2], 'int32'));
 // @ts-expect-error Float32 export is not a Float64Array
 const wrongFloatExport: Float64Array = toTypedArray(zeros([2], 'float32'));
-// @ts-expect-error list take requires floating data
-take(zeros([2], 'int32'), [0], 0);
+const ids32 = array(Int32Array.of(1, 2));
+const chosen = [1, 0] as const;
+const labels: SupportedNdArray<'int32'> = take(ids32, chosen, 0);
+const features32 = array([[1, 2], [3, 4]], 'float32');
+const featureOrder = features32.reshape(features32.shape).take(chosen, 1);
+const mask32 = all(isfinite(featureOrder), { axis: 1 });
+const snapshotMask: Uint8Array = toTypedArray(mask32);
+const positions: Int32Array = toTypedArray(flatnonzero(mask32));
+const precision: number = featureOrder.item(chosen);
+const singleValue: number = array([1], [1], 'float32').item();
+const nullable: (number | null)[] = features32.toJSON({ nonFinite: 'null' }).data;
+const matrix32: SupportedNdArray<'float32'> = transpose(squeeze(expandDims(features32, -1)), chosen);
+const selected32 = ids32.booleanMask(mask32);
+const positions32 = argwhere(mask32);
+const axes32 = nonzero(mask32);
+const alertRows: number[][] = positions32.tolist();
+const alertRowsFn: number[][] = tolist(positions32);
+const rowPositions: number[] = axes32[0].tolist();
+const linearPositions: number[] = tolist(flatnonzero(mask32));
+const best = argsort(array([0.4, 0.8]), { descending: true }).getItem(':1');
+const bestIds: Int32Array = toTypedArray(take(ids32, best, 0));
+const idPairs: Int32Array = toTypedArray(positions32.getItem([[0], [0]]));
+void [alertRows, alertRowsFn, rowPositions, linearPositions, bestIds, idPairs];
+// @ts-expect-error A coordinate table always has two axes
+const wrongRank: number[] = positions32.tolist();
+// @ts-expect-error A general Int32 array need not be a coordinate table
+const unknownRank: number[][] = tolist(ids32);
+const sorted32: SupportedNdArray<'int32'> = sort(selected32);
+const q1: number = quantile(new Float64Array(4), 0.25);
+const q2: SupportedNdArray<'float64'> = nanquantile(array([4]), [.25,.75] as const);
+void [labels, snapshotMask, positions, precision, singleValue, nullable, swapaxes(matrix32,0,1), positions32, axes32, sorted32, q1, q2];
+features32.booleanMask(mask32, chosen);
+// @ts-expect-error explicit JSON policy must map missing values to null
+features32.toJSON({ nonFinite: 'zero' });
+// @ts-expect-error quantile requires Float64
+quantile(features32, 0.5);
+// @ts-expect-error table columns are integer positions
+ids32.take(['bad'], 0);
 const joinedSingle: SupportedNdArray<'float32'> = concatenate([byteSingle, byteSingle]);
 const stackedSingle: SupportedNdArray<'float32'> = stack([byteSingle, byteSingle]);
 const horizontalSingle: SupportedNdArray<'float32'> = hstack([byteSingle, byteSingle]);
@@ -440,8 +480,11 @@ const maskData: boolean[] = isfinite(array(new Uint8Array(4), [2, 2])).toJSON().
 const numericFile = loadNpy(saveNpy(array(new Float64Array(1))));
 if (numericFile.dtype === 'float32') toBuffer(numericFile);
 zeros(4);
-// @ts-expect-error No implicit integer narrowing.
-array(new Uint16Array(2));
+const pixels16: INdArray<'float64'> = array(new Uint16Array(2));
+const samples16: INdArray<'float32'> = array(new Int16Array(2)).astype('float32');
+void pixels16; void samples16;
+// @ts-expect-error No implicit narrowing of 64-bit integers.
+array(new BigUint64Array(2));
 // @ts-expect-error Only plain floating point and signed int32 files.
 saveNpy(isfinite(typedQuery));
 // @ts-expect-error No integer toBuffer conversion.

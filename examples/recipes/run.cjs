@@ -54,10 +54,10 @@ const recipes = {
     terms: 'fft rfft irfft frequency spectrum remove DC offset demean subtract mean notch tone gain interpolation resampling accelerometer',
   },
   embeddings: {
-    checkoutOnly: 'typed array construction and index tolist',
+    checkoutOnly: 'typed array construction and vector matmul',
     kit: null,
     task: 'Search a resident Float32 embedding matrix by cosine similarity in a worker',
-    api: ['array', 'matmul', 'argmax', 'tolist'],
+    api: ['array', 'matmul', 'argmax', 'toTypedArray'],
     terms: 'batched vector retrieval nearest neighbors worker_threads queue requests',
   },
   fit: {
@@ -70,11 +70,13 @@ const recipes = {
 
 for (const [name, recipe] of Object.entries(recipes)) {
   recipe.kitUrl = recipe.kit && `https://github.com/valerypopoff/ndarx/blob/${revision}/examples/recipes/${name}.ts`;
-  recipe.builds = recipe.checkoutOnly ? `Checkout only (${recipe.checkoutOnly})` : 'Checkout and frozen kit';
+  recipe.builds = recipe.checkoutOnly
+    ? `Checkout + 1074a92 (kit lacks ${recipe.checkoutOnly})`
+    : 'Checkout + 1074a92 + frozen kit';
 }
 
 function show(names) {
-  console.log(`Run commands in the checkout. Frozen kit links point to ${revision.slice(0, 7)}.`);
+  console.log(`All nine recipes run on the checkout and the qualified 1074a92 archives. Frozen kit links point to ${revision.slice(0, 7)}.`);
   for (const name of names) {
     const { task, api, builds, kit, kitUrl } = recipes[name];
     console.log(`${task}\n  ${builds}\n  ${api.join(', ')}\n  npm run recipes -- ${name}  (examples/recipes/${name}.ts)`);
@@ -89,12 +91,18 @@ function main(args) {
   if (name === '--find') {
     const words = rest.join(' ').toLowerCase().replace(/\b(?:ndarx|numpy|np|linalg|s)\./g, '')
       .split(/[\s._()-]+/).filter(Boolean);
+    if (words.some(word => /^(?:normali[sz](?:e|ation)|standardi[sz](?:e|ation)|zscore)$/.test(word))) {
+      console.log('Normalize rows or fit column statistics on training data\n  examples/preprocessing/normalize.ts\n  npm run example:normalize');
+      return;
+    }
     const matches = names.filter(key => {
       const { task, api, terms } = recipes[key];
       const text = [key, task, ...api, terms].join(' ').toLowerCase();
       return words.length && words.every(word => text.includes(word));
     });
+    const found = require('./api-help.cjs').lookup(rest.join(' '));
     if (matches.length) return show(matches);
+    if (found) return;
     console.error('No matching recipe. Try npm run recipes -- --list');
     return 1;
   }

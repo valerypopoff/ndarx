@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import recipes from '../examples/recipes/run.cjs';
+import help from '../examples/recipes/api-help.cjs';
 
 const root = process.cwd();
 const outputPath = join(root, 'docs', 'api-reference.md');
@@ -16,6 +17,13 @@ const compatibility = JSON.parse(
 const compatibilityByApi = new Map(
   compatibility.operations.map((record) => [record.api, record]),
 );
+
+// The flat constructor shares the broader array record but has a narrower signature.
+for (const record of [...contract.runtimeExports, ...contract.supportedArrayMembers]) {
+  if (record.compatibilityRecord && record.scope && record.name !== 'arrayFromFlat') {
+    throw new Error(`Duplicate scope for ${record.name}. Edit the compatibility record instead.`);
+  }
+}
 
 const cell = (value) => String(value ?? '').replaceAll('|', '\\|').replaceAll('\n', ' ');
 const normalizeLineEndings = (value) => value.replace(/\r\n?/g, '\n');
@@ -33,7 +41,7 @@ const lines = [
   '',
   'Search before building with `npm run recipes -- --find conditioning` or `npm run recipes -- --find filterFiniteFloat64`. After [setup](getting-started.md#build-the-native-development-runtime), run `npm run recipes -- <name>` from the checkout. Methods such as `readRows` belong to the scope passed to your callback.',
   '',
-  'The version string is the same for both builds. The build column applies to the current file. With the [frozen kit](getting-started.md#install-the-beta), use the final column for the original examples at revision `6909566`. Those files may cover fewer steps.',
+  'All nine recipes work on the [qualified 1074a92 archives](development.md#release-progress). The build column compares this checkout against the older kit. Version strings alone cannot distinguish them. With the [frozen kit](getting-started.md#install-the-beta), use the final column for the original examples at revision `6909566`. Those files may cover fewer steps.',
   '',
   '| Checkout recipe and task | APIs in the current file | Works with | Frozen example |',
   '|---|---|---|---|',
@@ -41,6 +49,15 @@ const lines = [
     `| [\`${name}\`](../examples/recipes/${name}.ts) · ${cell(task)} | ${api.map(x => `\`${x}\``).join(', ')} | ${cell(builds)} | ${kitUrl ? `[${cell(kit)}](${kitUrl})` : 'None'} |`),
   '',
   'See [choosing storage and output ownership](getting-started.md#choose-an-execution-path), [NumPy equivalents](getting-started.md#port-a-numpy-workflow) and [Float64 workflows](development.md#float64-workflows).',
+  '',
+  '## NumPy lookup and examples',
+  '',
+  "Run `npm run recipes -- --find np.std` before setup. In Node after setup, define `const n = require('ndarx')`. The calls here show typical arguments. Checkout extensions require this source build. See [porting pitfalls](getting-started.md#port-a-numpy-workflow).",
+  '',
+  '| NumPy | ndarx | Try in Node | Result | Check before porting |',
+  '|---|---|---|---|---|',
+  ...help.examples.map(({ numpy, signature, expression, expected, note }) =>
+    `| \`${cell(numpy)}\` | \`${cell(signature)}\` | \`${cell(expression)}\` | \`${cell(JSON.stringify(expected))}\` | ${cell(note)} |`),
   '',
   '## Runtime exports',
   '',
@@ -87,7 +104,7 @@ for (const record of contract.supportedArrayMembers) {
   lines.push(
     `| \`${cell(record.name)}\` | ${cell(record.kind)} | ${cell(record.category)} | `
       + `${compatibilityRecord ? `\`${cell(compatibilityRecord.status)}\`` : 'product contract'} | `
-      + `${cell(record.scope)} |`,
+      + `${cell(compatibilityRecord?.scope ?? record.scope)} |`,
   );
 }
 

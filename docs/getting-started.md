@@ -7,7 +7,8 @@ If you already have the verified local kit, follow the extracted
 before installing and the backend check afterward. A mean of 20 confirms
 the example. Without a kit, [work from source](#work-from-source).
 
-**0.1.0-beta.1 is under test and has not been published.** The npm commands
+**0.1.0-beta.1 has not been published.** The [qualified revision](development.md#release-progress)
+passed its retained installation checks. New development changes need separate checks. The npm commands
 in this section describe the intended public install. Use the
 [checkout](#prerequisites) or [local archives](#run-outside-the-checkout) today.
 
@@ -46,11 +47,14 @@ Run `npm run recipes -- fit` after building to try the conditioning check.
 
 ### Match the recipe to your build
 
-The development checkout and the frozen kit share a version string.
+The development checkout, qualified archives and frozen kit share a version string.
 From your app directory, inspect the installed package with
 `node -p "require('ndarx').showRuntime().package.buildIdentity"`.
-A revision starting with `6909566` identifies the frozen build. A null
-identity can occur on a modified checkout. Use that checkout's own files.
+A revision starting with `1074a92` identifies the qualified source. All
+nine recipes work there. A revision starting with `6909566` identifies
+the earlier frozen kit. A null identity can occur on a modified checkout.
+Use that checkout's own files. See the [bundling and deployment guide](deployment.md)
+before packaging a service.
 
 The [recipe index](api-reference.md#find-a-working-example) links both sets.
 With the kit you can use today's `align`, `fit` and `rank` files directly.
@@ -177,8 +181,12 @@ Node previews at most eight values and may label deferred computations.
 columns and Boolean masks. The JS result is independent. JSON keeps the
 shape even for empty arrays. `JSON.stringify(x)` accepts up to 4,096
 values. Use `x.toJSON()` explicitly for up to 1,048,576 values. Both
-reject NaN and infinities. Use `nanToNum` only if replacing them makes
-sense. JSON stringification also turns negative zero into zero. Use
+reject NaN and infinities by default. In the development checkout,
+`x.toJSON({ nonFinite: 'null' })` returns an independent snapshot with
+each NaN and infinity mapped to null. If null means a missing reading in
+your API, validate numeric inputs and check for overflow before mapping
+results. Preserve the original missing-data mask so overflow in a measured
+cell can be reported separately. JSON also turns negative zero into zero. Use
 [NPY](#exchange-numpy-files) to keep special floating values or larger arrays.
 
 `array(view, shape?)` snapshots a typed view. Float32, Float64 and Int32
@@ -603,6 +611,29 @@ Float32 rounding and scopes.
 
 ## Port a NumPy workflow
 
+**Check orientation and return types first.** A square table hides a
+correlation error because both orientations have the same shape. This
+example works on the qualified archives and the development checkout.
+
+```js
+const n = require('ndarx')
+const x = n.array([[1, 2, 3], [3, 1, 8], [4, 5, 1]])
+console.log(n.corrcoef(x).item([0, 1])) // 0.576557 rounded, NumPy rowvar=False
+console.log(n.corrcoef(x.T.copy()).item([0, 1])) // 0.693375 rounded, NumPy default
+const v = n.array([1, 3])
+console.log(n.std(v), n.std(v, { axis: 0 }).tolist()) // 1, 1
+const q = n.nanpercentile(n.array([[1, NaN], [3, NaN]]), 50, { axis: 0 })
+console.log(Array.from(n.toTypedArray(q), v => Number.isFinite(v) ? v : null)) // [2, null]
+```
+
+Both `cov` and `corrcoef` use **observations in rows**. With no axis,
+`std` returns a number. With an axis it returns an array, even at rank
+zero. The default divisor uses `ddof: 0`. Use `ddof: 1` for sample spread.
+An offline channel has no percentile. The guarded `toJSON()` rejects
+nonfinite results, so choose a missing-data policy before serialization.
+Use matching floating dtypes. Mixed arrays do not promote automatically.
+See [lookup examples](api-reference.md#numpy-lookup-and-examples).
+
 | NumPy | ndarx |
 | --- | --- |
 | `np.eye(3, 2, k=-1)` | `np.eye(3, 2, -1)`. Pass `'float32'` fourth for Float32. |
@@ -638,6 +669,134 @@ See [diagnostic conventions](development.md#least-squares-diagnostics).
 See the [supported reference](api-reference.md) for dtypes and layouts.
 The [Float64 workflow guide](development.md#float64-workflows) covers
 reusable buffers, scoped calculations and when to retain an output.
+
+### Group sensor batches in the development checkout
+
+These additions require a build newer than the qualified archives. The
+following port takes two frames of two stereo samples, calculates each
+channel's energy scale, then retrieves the samples at two coordinates.
+
+```js
+const n = require('ndarx')
+const frames = n.array(Int16Array.of(3, 0, -3, 16, 3, 0, -3, 0), [2, 2, 2])
+console.log(n.rms(frames, { axis: [0, 1] }).tolist()) // [3, 8]
+const samples = frames.reshape([4, 2])
+console.log(samples.getItem([[1, 3], [1, 0]]).astype('float32').tolist()) // [16, -3]
+```
+
+| NumPy | Development checkout |
+| --- | --- |
+| `np.nanmean(a, axis=(0, 2), keepdims=True)` | `n.nanmean(a, { axis: [0, 2], keepdims: true })` groups every valid reading once. |
+| `x[[1, -1, 1]]` | `x.getItem([1, -1, 1])` copies rows in order, retaining duplicates. |
+| `x[rows, cols]` | `x.getItem([rows, cols])` pairs two matrix index lists of equal length or expands a singleton. |
+| `x[np.ix_(rows, cols)]` | `x.take(rows, 0).take(cols, 1)` selects a rectangle. |
+
+Use a nonempty list of distinct positive or negative axes (including
+zero) with `sum`, `prod`, `min`, `max`, `mean`, `variance`, `std`,
+`nansum`, `nanmin`, `nanmax`, `nanmean`, `nanvar`, `nanstd`, `norm`
+or `rms`. Boolean, arg, percentile and scoped axis methods keep their
+single-axis contracts. For Euclidean length, the group is treated as a
+single vector. Matrix norm orders are outside this API.
+
+`array` copies the supplied span. Int8, Uint8, Uint8Clamped, Int16,
+Uint16, Uint32 and Buffer inputs widen exactly to Float64. Int32,
+Float32 and Float64 retain their dtype. Contiguous Float64 arrays
+can narrow explicitly via `.astype('float32')`. Expect rounding,
+underflow to zero or overflow to infinity just as with Float32Array.
+Use Float64 for large counters, coordinates or timestamps.
+
+### Normalize rows and standardize features
+
+From the built development checkout run `npm run example:normalize`.
+The [TypeScript example](../examples/preprocessing/normalize.ts) shows two
+different computations. Row normalization gives each nonzero observation
+unit length. Standardization fits a mean and standard deviation per feature
+on training data and reuses them on validation data.
+
+**Keep the axis you reduced when broadcasting back.** On a square matrix
+the wrong orientation can produce a plausible answer with the correct shape.
+
+```ts
+import * as n from 'ndarx'
+const x = n.array([[1, 2], [3, 4]])
+const totals = n.sum(x, { axis: 1, keepdims: true }) // shape [2, 1]
+const fractions = n.divide(x, totals)
+console.log(n.sum(fractions, { axis: 1 }).tolist()) // [1, 1]
+```
+
+Omitting `keepdims` gives totals shaped `[2]`. The columns would be divided
+by 3 and 7. The runnable example also handles zero rows, extremes of
+floating-point range and constant training columns. It rejects missing
+or nonfinite values. Apply your cleaning policy before fitting.
+
+### Work with masks and labels
+
+These examples use the local development API. The 1074a92 archives
+retain the earlier interface.
+
+```ts
+import * as n from 'ndarx'
+const x = n.array([[1, 2], [3, NaN], [4, 5]], 'float32')
+const ids = n.array(Int32Array.of(101, 102, 103))
+const keep = n.all(n.isfinite(x), { axis: 1 })
+const cols = [1, 0] as const
+const features = x.booleanMask(keep, cols)
+console.log(ids.booleanMask(keep).tolist())               // [101, 103]
+console.log(n.toTypedArray(keep))                         // Uint8Array [1, 0, 1]
+const missing: number[][] = n.argwhere(n.isnan(x)).tolist() // [[1, 1]]
+console.log(n.take(ids, n.flatnonzero(keep), 0).tolist()) // [101, 103]
+console.log(features.reshape(features.shape).item([0, 0])) // 2
+```
+
+- Use `flatnonzero` for flat positions, `nonzero` for one index vector per
+  axis and `argwhere` for one coordinate row per match. These return
+  Int32 positions in logical C order. NaN counts as nonzero. Use
+  `isfinite` or `isnan` first for missing-data work.
+- Prefer `booleanMask` when you only need selected data. It avoids
+  exporting and reimporting coordinates. For a vector use `toTypedArray`
+  for a precisely typed independent snapshot. For coordinate results,
+  `argwhere(mask).tolist()` returns `number[][]` directly. Each vector
+  from `nonzero` and the result of `flatnonzero` give `number[]` with
+  `tolist()`. General arrays have a wider return type.
+- `transpose(x, [1, 0])`, `swapaxes(x, 0, 1)`, `expandDims(x, 0)` and
+  `squeeze(x)` share floating storage, including sliced inputs. An explicit
+  squeeze axis must have size one. Use `ascontiguousarray` before a
+  reshape when needed.
+- `sort(x)` creates a stable, independent result along the last axis,
+  placing NaNs last. Use `{ axis: null }` to flatten. For aligned IDs
+  use `argsort` and gather by the same permutation.
+- `quantile` and `nanquantile` accept fractions in [0, 1] on contiguous
+  Float64 data. Use `percentile` for percentages. A single fraction
+  without an axis returns a number. An explicit axis returns an array.
+  Use `.item()` whenever the result has exactly one element.
+
+### Return the top matches with their IDs
+
+In the development checkout, slice the Int32 permutation before gathering.
+For a catalog held in memory, import IDs once. Only the winners need to
+cross back into JavaScript. The sort still ranks the entire vector.
+
+```ts
+import * as n from 'ndarx'
+const ids = n.array(Int32Array.of(9, 2, 1, 7))
+const scores = n.array([1, NaN, 1, 0]) // NaN marks an ineligible match
+const k = 3
+const count = Math.min(k, n.countNonzero(n.isfinite(scores)))
+const best = n.argsort(scores, { descending: true }).getItem(':' + count)
+const matches = n.toTypedArray(n.take(ids, best, 0))    // [9, 1, 7]
+const values = n.toTypedArray(n.take(scores, best, 0))  // [1, 1, 0]
+```
+
+Here scores are finite or NaN. Equal scores retain input order and NaNs
+sort last. For unbounded scores, filter infinities first. For cosine
+similarity, skip zero vectors and widen before squaring tiny Float32
+values. Equal directions can round differently. Scaling each nonzero
+vector by its largest absolute component before computing its norm
+can help with proportional vectors.
+
+Contiguous Int32 slices share storage. Negative steps or columns that
+yield a noncontiguous Int32 slice are packed into independent storage
+for `take` and `toTypedArray`. Floating slices keep their strides.
 
 ### Exchange NumPy files
 

@@ -7,6 +7,7 @@ before repeating a run or publishing a ratio.
 
 | Question | Reference |
 | --- | --- |
+| When does native beat a JS loop including startup? | [Small and large calibration, RSS and crossover](developer-fit-beta.md#reproduce-the-calibration-comparison) |
 | Which package, backend and environment ran? | [Artifact provenance](#artifact-provenance-and-retained-package-execution) |
 | How do I compare Node applications or Pyodide? | [Workflow diagnostics](#peer-and-application-workflow-diagnostic) |
 | Which current local comparisons passed their own controls? | [Paired Node diagnostic](#paired-node-diagnostic) |
@@ -4882,6 +4883,75 @@ allocator/RSS/hardware-counter observation is supplied. Rayon is fixed to one wh
 enabled; optional self-threading matmul backends are not controlled or observed.
 No-default features disable Rayon, not CPU SIMD. Core JSON is printed only after
 all cases validate; the caller owns safe capture and source/build provenance.
+
+## Array workflow comparison
+
+On 23 December 2026, compare the local development build with the saved
+checkout immediately before the ten workflow changes. Both used release
+binaries. Each batch processes a 4,096 × 8 table. It rotates the order of
+five tasks to reduce ordering effects. The comparison includes scoped
+percentiles, standard deviation followed by a mean, mask and sum, stable
+ranking and gather, and Float32 construction from a JS list. The baseline
+constructs a Float64 array then casts it. The changed route directly
+requests Float32. Results are specific to this mix.
+
+| Windows x64 | Median µs before → after | p95 µs before → after | Peak RSS MiB before → after |
+|---|---:|---:|---:|
+| Node 22.22.3 native | 1,218 → 921 | 1,908 → 1,432 | 211.7 → 167.7 |
+| Node 22.22.3 Wasm | 3,385 → 2,210 | 6,394 → 3,661 | 193.4 → 157.9 |
+| Node 24.15.0 native | 1,252 → 930 | 1,923 → 1,456 | 205.6 → 161.9 |
+| Node 24.15.0 Wasm | 2,678 → 1,544 | 4,113 → 2,895 | 188.7 → 153.8 |
+
+Each cell uses 11 fresh processes per build, alternating launch order,
+20 warmups and 120 timed batches per process. Timings pool 1,320 samples
+per build using nearest-rank p95. Peak RSS is the median process high
+water mark. Each task checks a scalar result for equality across runs.
+Separate [NumPy checks](development.md#array-workflow-checks) compare full
+outputs. The first shorter comparison found an 11% native ranking slowdown.
+A contiguous gather with fixed-width copies brought the combined rank
+and gather median below baseline on both tiers. In the longer mixed run
+the native mask-and-sum median moved from 76 to 79 µs on Node 22
+and 76 to 77 µs on Node 24. Its p95 went from 101 to 98 and 102 to
+102 µs respectively. In a separate mask-and-sum comparison, all four
+medians were within 1 µs of baseline. Node 24 Wasm p95 rose from 153 to
+164 µs on that run. Three further pairs measured 160 → 147, 147 → 143
+and 143 → 151 µs. The tail varied in both directions. Measure individual
+jobs before extrapolating.
+
+To compare builds, retain a separate copy of the previous built package
+including its loader and binaries. From the updated checkout run the
+[workflow driver](../benchmarks/p0/array-workflows.cjs), passing that
+directory. The optional mask run isolates selection and summation.
+The local comparison used the following paths.
+
+```sh
+node benchmarks/p0/array-workflows.cjs target/fit-review/before10
+node benchmarks/p0/array-workflows.cjs target/fit-review/before10 --mask
+```
+
+### Reading ranked matches and alert coordinates
+
+The [local application trials](../plan.md#local-application-trials-23-december)
+exposed two workarounds. These Windows x64 diagnostics isolate readback
+after sorting or locating matches. For each result take the median of four
+fresh processes, alternating the workaround and new implementation, with
+30 warmups. Process peak RSS includes setup and garbage collection.
+These figures do not measure end-to-end search or alert detection.
+
+- **Ranking** held 131,072 Float64 scores, Int32 IDs and their permutation.
+  Over 200 calls, exporting the permutation and scores and selecting ten
+  matches in JS took 0.382–0.425 ms at median across Node 22.22.3 and
+  24.15.0 on native and Wasm. Slicing the first ten indices and gathering
+  both outputs took 0.020–0.027 ms. p95 fell from 0.529–0.664 to
+  0.037–0.070 ms. Peak RSS fell by 22–82 MiB. Reuse imported IDs.
+- **Coordinates** held 65,536 pairs and exported nested lists 80 times.
+  The old `tolist()` took 5.01–10.92 ms at median. The new one took
+  1.06–1.36 ms. Peak RSS rose by 6–12 MiB on Node 22 and fell by
+  19–75 MiB on Node 24. The evaluator's manual Int32 export and pairing
+  loop took 1.05–1.17 ms. On Node 24 Wasm its p95 was 4.10 ms compared
+  with 5.01 ms for the new method. Retain flat indices when the consumer
+  accepts them. Preallocating the outer list was faster at median but
+  intermittently raised Node 24 native peak RSS above 240 MiB.
 
 ## Dependency setup
 

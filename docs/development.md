@@ -10,7 +10,7 @@ then [build](#building) the backends your change affects. Use the
 | Find the code responsible for a behavior | [Architecture and ownership](architecture.md#ownership-map) |
 | Change the supported API | [Product contract](../PRODUCT.md), [API reference](api-reference.md) and [compatibility policy](compatibility.md) |
 | Verify memory, safety or recovery | [Testing](testing.md), [storage invariants](storage-invariants.md) and [worker checks](worker-validation.md) |
-| Compare complete jobs with other Node libraries | [Application results](workflow-comparison.md) and [reproduction commands](workflow-comparison.md#reproduction) |
+| Compare complete jobs with other Node libraries | [Startup and crossover](developer-fit-beta.md#reproduce-the-calibration-comparison), [application results](workflow-comparison.md) and [reproduction commands](workflow-comparison.md#reproduction) |
 | Measure individual operations or workers | [Benchmarking](benchmarking.md) and [worker timing](worker-validation.md#summary-worker-latency) |
 | Check a package or a historical candidate | [Package checks](#package-checks) and [release progress](#release-progress) |
 
@@ -75,6 +75,84 @@ revision, clean tracked and untracked status and no hidden index entries
 (`assume-unchanged` or `skip-worktree`). A dirty development build can
 have a null identity. Rebuild after any source or documentation change
 before collecting revision-bound evidence. Keep timing runs isolated.
+
+## Deployment and lookup checks
+
+After a build, run the following from the root. Allow npm to read the
+cached TypeScript and Node declarations for offline standalone installs.
+
+```sh
+npm run test:app
+NDARX_FORCE_WASM=1 npm run test:app
+npm run docs:api:test
+node scripts/generate-api-reference.mjs --check
+```
+
+In PowerShell use `$env:NDARX_FORCE_WASM='1'` for the second command and
+restore the previous value afterward. `npm run beta:preflight` runs both
+tiers automatically. It checks the relocated app, executable lookup
+examples and externalized ESM and CommonJS bundles. See the
+[deployment guide](deployment.md) for the separate local container matrix.
+
+Maintain short examples in [api-help.cjs](../examples/recipes/api-help.cjs).
+Lookup and the generated reference use the same expressions. Search
+also matches names and NumPy aliases in the manifests. Edit behavior
+in [the compatibility record](tier1-compatibility.json) and regenerate
+with `npm run docs:api`. The reference rejects duplicate scope overrides
+except for the narrower `arrayFromFlat` alias. Add allocation and error
+tests when changing [grouped reductions or paired coordinates](getting-started.md#group-sensor-batches-in-the-development-checkout).
+
+Run `python tests/crossval/check_developer_fit.py` with NumPy 2.2.6 and a
+built checkout for 918 comparisons per backend. Covers Float32 and
+Float64, all 15 grouped reducers, paired selections, arbitrary order,
+missing readings, transposed and reversed inputs and retained dimensions.
+The existing fixture-backed parity inventory remains separate.
+
+On contiguous input, adjacent grouped axes use a reshape view and a
+single backend reduction. A gap requires an axis permutation. Noncontiguous
+input can require a full logical-order copy. Always release private Wasm
+temporaries without releasing the caller's array or result. Pair selection
+uses a flat gather on C layouts and reads requested elements on other
+layouts. Widening new integer spans has a temporary Float64 vector.
+None of these changes alter the qualified archive bytes.
+
+### Array workflow checks
+
+Build the native addon and every Wasm flavor before building TypeScript.
+The bindings now include direct fractional selection and byte export for
+boolean masks. A stale binary can load while missing a new method.
+
+```sh
+npm run typecheck:public
+npm run api:check
+npm run example:normalize
+python tests/crossval/check_array_workflows.py
+```
+
+Use NumPy 2.2.6 for the last command. Its 24 seeded inputs give 576
+comparisons per tier, with exact checks for Float32, indices and masks,
+and 1e-13 relative and absolute tolerances for Float64. The
+[behavior tests](../tests/spec/ergonomics.test.ts) also cover empty
+views, ranked Int32 slices, coordinate list ownership, invalid options,
+singleton reads, signed zero and a discontinuity at one third between
+widely separated values.
+
+- Use the captured permutation and basic index kernels for singleton
+  views and transposes. Reshaping a noncontiguous view can copy data.
+- The selection kernel accepts fractions directly. Converting one third
+  to a percent and back gives a position just below 1 on four samples.
+  Preserve that case when changing either adapter.
+- Contiguous final-axis gathers copy four or eight bytes per value after
+  validating each index. Keep strided and non-final-axis fallback tests.
+  Stable sorting uses a temporary Int32 permutation. A flattened strided
+  sort can also need an input copy.
+- Position helpers snapshot the input and stage Int32 coordinates in JS.
+  For direct filtering use `booleanMask` to avoid those temporaries.
+  Read-only TypeScript arguments still require runtime snapshot validation.
+- Run `npm run beta:preflight` to check the installed declarations,
+  lookup examples, [normalization app](../examples/preprocessing/normalize.ts)
+  and original nine recipes. The new app travels separately from the
+  immutable release recipe inventory.
 
 ## Check the TypeScript recipes
 
@@ -147,7 +225,9 @@ The [inspection tests](../tests/spec/developer-experience.test.ts) include a
 100-million-element broadcast view. Logging must sample at most eight values
 or identify pending work without evaluating it. Keep the JSON size checks
 ahead of data access. Preserve logical traversal for strided inputs and
-reject nonfinite JSON values before the serializer silently writes null.
+reject nonfinite JSON values by default. Only an explicit
+`toJSON({ nonFinite: 'null' })` maps them to null. The property key
+supplied by JSON.stringify must always take the strict path.
 
 The [NPY tests](../tests/spec/npy.test.ts) include NumPy 2.2.6 bytes and a
 column projection. The [porting example](getting-started.md#exchange-numpy-files)
@@ -877,7 +957,7 @@ See the [forecast preparation example](../examples/array-apps/README.md#forecast
 and `tests/spec/strided-selection.test.ts`. The NumPy fixtures
 `getitem_nested` and `take_feature_window` exercise the public root.
 
-Use a contiguous Bool vector of length `rows` with Float32 or Float64
+Use a contiguous Bool vector of length `rows` with Int32, Float32 or Float64
 `matrix.booleanMask(mask)` to keep whole rows, including on strided
 inputs. The output has shape `[kept, columns]`. Apply the same mask
 to a target vector to get `[kept]`. For reordered or repeated columns,
@@ -1184,8 +1264,8 @@ order. Reversing an ascending result would reverse ties and move NaNs
 to the front. Use `descending: true` for highest scores first.
 
 - Use `take(data, order, axis)` to apply one Int32 vector to every
-  row or column. It supports all three data dtypes. The existing
-  list overload and `data.take(order, axis)` work for both floating dtypes.
+  row or column. The list overload and `data.take(order, axis)` also
+  support Int32, Float32 and Float64. Read-only index lists are valid.
 - Use `takeAlongAxis(data, order, axis)` for different positions per
   row or column. The ranks and all dimensions except the selected
   one must match. Both gathers accept repeated and negative indices,
@@ -1312,7 +1392,7 @@ views with aligned storage use a single typed scan in `compare_ufunc`.
 Sharing an allocation alone does not qualify. `nanvar` and `nanstd`
 accept Float32 and Float64 arrays and the statistics options used by
 `variance` and `std`. Omit the axis for a number, or pass one axis
-(negative indices allowed) for an independent array of the input dtype.
+or a list of distinct axes (negative indices allowed) for an independent array of the input dtype.
 `keepdims` requires an axis. Each slice uses its own non-NaN count.
 A slice with infinity or at most `ddof` observations returns NaN without
 a warning. Empty slices follow that rule. The default is population
@@ -2216,6 +2296,11 @@ and [installed application checks](testing.md#installed-application-matrix)
 on native and Wasm. Include [long signal runs](testing.md#node-26-wasm-monitor-lifetime),
 [CSV diagnostics](testing.md#node-26-csv-memory) and the Linux Node 24
 [affinity and fixed-size controls](testing.md#cpu-affinity-and-fixed-sizes).
+For revisions with the expanded array API, run both
+`python tests/crossval/check_array_workflows.py` and
+`python tests/crossval/check_developer_fit.py` with NumPy 2.2.6.
+Verify the installed runtime's build identity against the bundle commit
+in every cell. The version alone cannot distinguish these builds.
 Retain failed restores separately when testing another npm version. Only
 the full eight-package rehearsal can qualify the supported platform set.
 
@@ -2260,7 +2345,11 @@ loader and standalone application checks. This tests the script only.
    installs must have no platform packages.
    Extract the 21 JSON files from `beta-reports` into `results/`.
    Run `node scripts/check-beta.mjs results <source-sha> <digest>`.
-4. On Windows x64, warm `target/npm-cache` with the runtime dependencies,
+4. On Windows x64, warm `target/npm-cache` with the runtime dependencies.
+   Rehearse both installs in disposable consumers with the relay's npm
+   and offline settings before starting the clocks. A fresh consumer can
+   resolve newer versions within a range than the checkout lock pins.
+   Confirm both installations succeed without network access,
    then run `node tests/support/blind/run.mjs prepare-beta <new-dir> <tier> <digest>`
    separately for `native` and `wasm` against the same extracted bundle.
    Use distinct fresh sessions and directories outside the checkout.
@@ -2275,12 +2364,31 @@ loader and standalone application checks. This tests the script only.
 ## Release progress
 
 **npm publication is on hold.** Follow the [product queue](../plan.md#execution-queue).
-The installation matrix for `98e155d` passed on all seven targets across
-Node 22, 24 and 26. Keep those receipts separate from the full
-[beta rehearsal](#beta-rehearsal) for a final build. The older `6909566`
-rehearsal and blind sessions apply only to its original archives.
+The [beta rehearsal](https://github.com/valerypopoff/ndarx/actions/runs/51168406361)
+qualified `1074a92a415c58ad56cc55f4303846663829f334` on 23 December
+2026 local time. Attempts 1 and 2 lacked Apple Silicon capacity. Attempt
+3 assembled all eight unsigned archives. Attempt 4 completed the queued
+Apple Silicon Node 22 install and verified all 21 reports on those bytes.
+From `target/qship/audited` recheck the retained reports with
 
-To review the local records, run `python target/qmem/qualify.py --check`
+```sh
+node scripts/check-beta.mjs ../results 1074a92a415c58ad56cc55f4303846663829f334 be6d6c38af0743f205b2a9a0a34f2ca626d7fbb1db1c062a9975793dc778777d
+```
+
+Keep `target/qship/QUALIFICATION.md`, the Git bundle, ZIP files and
+`evidence/final` together. Preserve the original native cache failure
+and both private evaluator records locally. npm resolved
+`@types/node@22.20.8` before running the native trial. After caching
+it, the same packet, submission and clock passed in `blind-native-replay`.
+Both that directory and `blind-wasm` passed the relay verifier. Benchmark
+diagnostics passed after installing the separate benchmarks lock.
+The [safety run](https://github.com/valerypopoff/ndarx/actions/runs/51168442176)
+covers the same commit. These results grant no signing or write access.
+
+### Earlier checks
+
+The `6909566` kit and `98e155d` memory and installation checks remain
+historical. For the latter run `python target/qmem/qualify.py --check`
 and `python target/qmatrix/verify.py` where those kits are retained.
 The latter covers Mac package selection only. Check the six macOS 15
 runtime results in `target/qmatrix/mac-receipts.json` against the same

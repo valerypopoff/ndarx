@@ -323,6 +323,22 @@ fn gather_chunks(
         let inner = checked_shape_size(&shape[axis + 1..], "index gather")?;
         let count = shape[axis];
         let contiguous = a.is_c_contiguous();
+        if along && contiguous && inner == 1 {
+            // Adjacent lanes need a single validated index per element.
+            // Constant copy widths avoid a dynamic memcpy for each value.
+            for block in 0..bytes / item / count {
+                let row = a.offset() + block * dim * item;
+                for slot in 0..count {
+                    let start = row + position(block * count + slot)? * item;
+                    if item == 4 {
+                        emit(&data[start..start + 4]);
+                    } else {
+                        emit(&data[start..start + 8]);
+                    }
+                }
+            }
+            return Ok(());
+        }
         for block in 0..bytes / item / inner / count {
             for slot in 0..count {
                 let base = (block * count + slot) * inner;

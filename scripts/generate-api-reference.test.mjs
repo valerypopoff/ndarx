@@ -21,7 +21,7 @@ test('recipe links and API names match the runnable TypeScript sources', async (
     const pinned = 'https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/';
     const expected = ['camera', 'embeddings'].includes(name) ? null : pinned + `examples/recipes/${name}.ts`;
     assert.equal(kitUrl, expected);
-    const candidate = 'https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/';
+    const candidate = 'https://github.com/valerypopoff/ndarx/blob/1074a92a415c58ad56cc55f4303846663829f334/';
     assert.ok(readme.includes(`(${candidate}examples/recipes/${name}.ts)`), name);
     const row = reference.split('\n').find(line => line.includes(`(../examples/recipes/${name}.ts)`));
     assert.ok(row.includes(builds) && row.includes(expected ?? '| None |'), name);
@@ -71,12 +71,27 @@ test('a checkout without build products can find recipes and explain setup', asy
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual([...result.stdout.matchAll(/npm run recipes -- (\w+)/g)].map(m => m[1]), expected, query);
   }
+  for (const [query, hint] of [
+    ['np.std', 'ddof'], ['np.corrcoef', 'rowvar=False'], ['np.load', 'loadNpy(bytes)'],
+    ['transpose', 'x.T'], ['dot', 'dot(a, b)'], ['np.eye', 'eye(rows'],
+    ['np.var', 'variance'], ['np.sin()', 'sin'], ['getItem', 'paired'], ['np.matmul', '[5,11]'],
+  ]) {
+    const result = run('--find', query);
+    assert.equal(result.status, 0, query);
+    assert.ok(result.stdout.includes(hint), query);
+  }
+  for (const query of ['normalization', 'normalize rows', 'standardize']) {
+    assert.match(run('--find', query).stdout, /npm run example:normalize/);
+  }
+  for (const query of ['np.expand_dims', 'expandDims', 'np.sort', 'argwhere', 'np.quantile', 'toJSON']) {
+    assert.match(run('--find', query).stdout, /Checkout extension/, query);
+  }
   const list = run('--list');
   assert.equal(list.status, 0);
-  assert.equal(list.stdout.match(/Checkout and frozen kit/g)?.length, 3);
-  assert.equal(list.stdout.match(/Checkout only/g)?.length, 6);
-  assert.match(run('--find', 'conditioning').stdout, /Checkout and frozen kit[\s\S]*6909566\w+\/examples\/recipes\/fit\.ts/);
-  assert.match(run('--find', 'filterFiniteFloat64').stdout, /Checkout only[\s\S]*\/examples\/recipes\/clean\.ts/);
+  assert.equal(list.stdout.match(/Checkout \+ 1074a92 \+ frozen kit/g)?.length, 3);
+  assert.equal(list.stdout.match(/Checkout \+ 1074a92 \(kit lacks/g)?.length, 6);
+  assert.match(run('--find', 'conditioning').stdout, /Checkout \+ 1074a92 \+ frozen kit[\s\S]*6909566\w+\/examples\/recipes\/fit\.ts/);
+  assert.match(run('--find', 'filterFiniteFloat64').stdout, /Checkout \+ 1074a92 \(kit lacks[\s\S]*\/examples\/recipes\/clean\.ts/);
   assert.match(run('--find', 'camera').stdout, /No frozen example/);
   assert.match(run('rank').stderr, /npm ci.*npm run build:debug/);
   assert.equal(run('--find', 'nonexistent').status, 1);
@@ -85,6 +100,7 @@ test('a checkout without build products can find recipes and explain setup', asy
 const fixtureFiles = [
   'examples/recipes/run.cjs',
   'scripts/generate-api-reference.mjs',
+  'examples/recipes/api-help.cjs',
   'docs/api-reference.md',
   'docs/public-api-contract.json',
   'docs/tier1-compatibility.json',
@@ -113,6 +129,15 @@ async function checkReference(root, t) {
     maxBuffer: 128 * 1024,
   });
 }
+
+test('a stale Float32 exclusion cannot override the tested matmul scope', async t => {
+  const root = await createFixture(t);
+  const path = join(root, 'docs/public-api-contract.json');
+  const contract = JSON.parse(await readFile(path, 'utf8'));
+  contract.runtimeExports.find(r => r.name === 'matmul').scope = 'Float32 vectors are excluded.';
+  await writeFile(path, JSON.stringify(contract));
+  await assert.rejects(checkReference(root, t), { code: 'COMMAND_FAILED', status: 1, stderr: /Duplicate scope for matmul/ });
+});
 
 test('API-reference freshness accepts CRLF-only drift but rejects semantic drift', { timeout: 45_000 }, async (t) => {
   const root = await createFixture(t);

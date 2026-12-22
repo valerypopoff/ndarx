@@ -2784,6 +2784,43 @@ pub fn linear_percentile(
     .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+#[napi(js_name = "quantileVectorWithPolicy", ts_return_type = "NdArray")]
+pub fn quantile_vector(
+    data: Float64Array,
+    levels: Vec<f64>,
+    keep: bool,
+    list: bool,
+    omit_nan: bool,
+) -> Result<ArrayOutput> {
+    let mut values = try_vec_with_capacity(data.len(), "quantile snapshot")?;
+    values.extend_from_slice(data.as_ref());
+    stats::select_vector_with_policy::<true>(values, &levels, keep, list, omit_nan)
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Linear quantiles over all values or one axis.
+#[napi(js_name = "linearQuantileWithPolicy", ts_return_type = "NdArray")]
+pub fn linear_quantile(
+    a: &NdArray,
+    levels: Vec<f64>,
+    axis: i32,
+    keep: bool,
+    list: bool,
+    omit_nan: bool,
+) -> Result<ArrayOutput> {
+    stats::select_with_policy::<true>(
+        &a.inner,
+        &levels,
+        (axis != -1).then_some(axis as usize),
+        keep,
+        list,
+        omit_nan,
+    )
+    .map(|arr| ArrayOutput { inner: arr })
+    .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 #[napi(js_name = "filterRealFrame", strict)]
 pub fn filter_real_frame(
     samples: Float64Array,

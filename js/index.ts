@@ -62,6 +62,8 @@ export {
   withFloat64Scope,
   type Float64Scope,
   type ScopedFloat64,
+  transpose, swapaxes, squeeze, expandDims,
+  flatnonzero, nonzero, argwhere, sort, quantile, nanquantile,
   argsort, takeAlongAxis, type ArgsortOptions, type ScopedIndices,
   type ScopedMask,
   type ScopedSpectrum,

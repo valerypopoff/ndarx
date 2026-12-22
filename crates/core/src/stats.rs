@@ -1625,7 +1625,7 @@ fn interpolate(lo: f64, hi: f64, t: f64) -> f64 {
 }
 
 fn order_stat(values: &mut [f64], q: f64, sorted: bool) -> f64 {
-    let pos = (values.len() - 1) as f64 * (q / 100.0);
+    let pos = (values.len() - 1) as f64 * q;
     let index = pos.floor() as usize;
     let t = pos - index as f64;
     if sorted {
@@ -1639,7 +1639,12 @@ fn order_stat(values: &mut [f64], q: f64, sorted: bool) -> f64 {
     interpolate(*lo, hi, t)
 }
 
-fn select_levels(values: &mut [f64], levels: &[f64], output: &mut [f64], stride: usize) {
+fn select_levels<const UNIT: bool>(
+    values: &mut [f64],
+    levels: &[f64],
+    output: &mut [f64],
+    stride: usize,
+) {
     if values.is_empty() {
         return;
     }
@@ -1648,7 +1653,7 @@ fn select_levels(values: &mut [f64], levels: &[f64], output: &mut [f64], stride:
         values.sort_unstable_by(f64::total_cmp);
     }
     for (i, &q) in levels.iter().enumerate() {
-        output[i * stride] = order_stat(values, q, sorted);
+        output[i * stride] = order_stat(values, if UNIT { q } else { q / 100.0 }, sorted);
     }
 }
 
@@ -1663,19 +1668,31 @@ pub fn percentile_vector(
 
 /// The adapter owns this snapshot. Reuse it directly as selection scratch.
 pub fn percentile_vector_with_policy(
+    values: Vec<f64>,
+    levels: &[f64],
+    keep: bool,
+    list: bool,
+    omit_nan: bool,
+) -> NdarxResult<NdArray> {
+    select_vector_with_policy::<false>(values, levels, keep, list, omit_nan)
+}
+
+/// UNIT accepts fractions directly so exact sample indices survive rounding.
+pub fn select_vector_with_policy<const UNIT: bool>(
     mut values: Vec<f64>,
     levels: &[f64],
     keep: bool,
     list: bool,
     omit_nan: bool,
 ) -> NdarxResult<NdArray> {
+    let limit = if UNIT { 1.0 } else { 100.0 };
     if values.is_empty()
         || (!list && levels.len() != 1)
-        || levels.iter().any(|q| !(0.0..=100.0).contains(q))
+        || levels.iter().any(|q| !(0.0..=limit).contains(q))
     {
-        return Err(NdarxError::ValueError(
-            "percentile requires nonempty data and levels in [0, 100]".into(),
-        ));
+        return Err(NdarxError::ValueError(format!(
+            "expected nonempty data and levels in [0, {limit}]"
+        )));
     }
     let mut shape = Vec::new();
     if list {
@@ -1688,9 +1705,9 @@ pub fn percentile_vector_with_policy(
     output.resize(levels.len(), f64::NAN);
     if omit_nan {
         values.retain(|v| !v.is_nan());
-        select_levels(&mut values, levels, &mut output, 1);
+        select_levels::<UNIT>(&mut values, levels, &mut output, 1);
     } else if !values.iter().any(|x| x.is_nan()) {
-        select_levels(&mut values, levels, &mut output, 1);
+        select_levels::<UNIT>(&mut values, levels, &mut output, 1);
     }
     NdArray::from_f64_vec_owned(output, &shape, DType::Float64)
 }
@@ -1715,14 +1732,27 @@ pub fn percentile_with_policy(
     list: bool,
     omit_nan: bool,
 ) -> NdarxResult<NdArray> {
+    select_with_policy::<false>(a, levels, axis, keep, list, omit_nan)
+}
+
+/// UNIT accepts fractions directly so exact sample indices survive rounding.
+pub fn select_with_policy<const UNIT: bool>(
+    a: &NdArray,
+    levels: &[f64],
+    axis: Option<usize>,
+    keep: bool,
+    list: bool,
+    omit_nan: bool,
+) -> NdarxResult<NdArray> {
+    let limit = if UNIT { 1.0 } else { 100.0 };
     if a.dtype() != DType::Float64
         || !a.is_c_contiguous()
         || (!list && levels.len() != 1)
-        || levels.iter().any(|q| !(0.0..=100.0).contains(q))
+        || levels.iter().any(|q| !(0.0..=limit).contains(q))
     {
-        return Err(NdarxError::ValueError(
-            "percentile requires contiguous Float64 data and levels in [0, 100]".into(),
-        ));
+        return Err(NdarxError::ValueError(format!(
+            "expected contiguous Float64 data and levels in [0, {limit}]"
+        )));
     }
     let mut shape = a.shape().to_vec();
     let width = if let Some(ax) = axis {
@@ -1773,7 +1803,7 @@ pub fn percentile_with_policy(
                     scratch[n] = x;
                     n += usize::from(!x.is_nan());
                 }
-                select_levels(&mut scratch[..n], levels, &mut output[group..], groups);
+                select_levels::<UNIT>(&mut scratch[..n], levels, &mut output[group..], groups);
                 continue;
             }
             scratch.clear();
@@ -1791,7 +1821,7 @@ pub fn percentile_with_policy(
                 scratch.extend((0..width).map(|i| src[base + i * stride]));
             }
             if omit_nan || !scratch.iter().any(|x| x.is_nan()) {
-                select_levels(&mut scratch, levels, &mut output[group..], groups);
+                select_levels::<UNIT>(&mut scratch, levels, &mut output[group..], groups);
             }
         }
     };
@@ -1833,7 +1863,7 @@ pub fn median_all(a: &NdArray) -> NdarxResult<f64> {
     if values.iter().any(|value| value.is_nan()) {
         return Ok(f64::NAN);
     }
-    Ok(order_stat(&mut values, 50.0, false))
+    Ok(order_stat(&mut values, 0.5, false))
 }
 
 // ---------------------------------------------------------------------------

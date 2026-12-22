@@ -6,7 +6,7 @@ type SupportedCastTarget<DType extends SupportedDType> =
   [DType] extends ['bool'] ? 'int32'
     : [DType] extends ['int32' | 'float32'] ? 'float64'
       : [DType] extends ['uint32'] ? 'float32'
-        : [DType] extends ['float64'] ? 'int32'
+        : [DType] extends ['float64'] ? 'int32' | 'float32'
           : never;
 
 interface SupportedNdArrayBase<DType extends SupportedDType> {
@@ -21,11 +21,19 @@ interface SupportedNdArrayBase<DType extends SupportedDType> {
   readonly isCContiguous: boolean;
   readonly isFContiguous: boolean;
 
-  item(indices: number[]): number;
+  /** Read one element. Omit indices only when the array has exactly one value.
+   * @example n.std(x, { axis: 0 }).item() // for a vector x
+   */
+  item(): number;
+  item(indices: readonly number[]): number;
   /** Logical C order, including strided views. Up to three axes. */
   tolist(): SupportedList<DType extends 'bool' ? boolean : number>;
   /** Independent, flat C-order data. Rejects NaN and infinity. */
   toJSON(): { dtype: DType; shape: number[]; data: (DType extends 'bool' ? boolean : number)[] };
+  /** Explicit missing-value policy for HTTP responses. JSON.stringify stays strict.
+   * @example result.toJSON({ nonFinite: 'null' })
+   */
+  toJSON(options: { nonFinite: 'null' }): { dtype: DType; shape: number[]; data: (DType extends 'bool' ? boolean : number | null)[] };
   toF64Array(): number[] | Float64Array;
   astype<Target extends SupportedCastTarget<DType>>(dtype: Target): SupportedNdArray<Target>;
 
@@ -33,26 +41,37 @@ interface SupportedNdArrayBase<DType extends SupportedDType> {
   mayShareMemory(other: SupportedNdArray): boolean;
 }
 
-interface SupportedFloatCapabilities<DType extends 'float32' | 'float64'> {
+interface SupportedSelection<DType extends 'int32' | 'float32' | 'float64'> {
+  /** Copy selected rows or flatten a same-shape selection.
+   * @example ids.booleanMask(keep)
+   */
+  booleanMask(mask: SupportedNdArray<'bool'>): SupportedNdArray<DType>;
+  booleanMask(mask: SupportedNdArray<'bool'>, columns: readonly number[]): SupportedNdArray<DType>;
+  /** Basic slices share storage except strided Int32 results, which are packed for indexing.
+   * A list gathers rows. Two lists gather paired matrix coordinates, broadcasting a singleton.
+   * @example const best = argsort(scores, { descending: true }).getItem(':5')
+   */
+  getItem(index: number | string | readonly number[] | readonly [readonly number[], readonly number[]]): SupportedNdArray<DType>;
+  /** Gather a list along one axis, preserving repeats and negative indices. */
+  take(indices: readonly number[] | SupportedNdArray<'int32'>, axis: number): SupportedNdArray<DType>;
+}
+
+interface SupportedFloatCapabilities<DType extends 'float32' | 'float64'> extends SupportedSelection<DType> {
   readonly T: SupportedNdArray<DType>;
-  reshape(shape: number[]): SupportedNdArray<DType>;
+  /** Shared C-order view. Use x.copy().reshape(shape) for strided inputs.
+   * @example x.reshape([2, -1])
+   */
+  reshape(shape: readonly number[]): SupportedNdArray<DType>;
   /** Independent rank-one copy in logical C order, including strided views. */
   flatten(): SupportedNdArray<DType>;
   /** Independent C-contiguous copy of the logical view, preserving shape. */
   copy(): SupportedNdArray<DType>;
-
-  getItem(index: number | string): SupportedNdArray<DType>;
-
-  /** A vector mask selects rows. A same-shape matrix mask returns a flat selection. Both copy. */
-  booleanMask(mask: SupportedNdArray<'bool'>): SupportedNdArray<DType>;
-  /** Select rows and gather columns in the requested order in one copy. */
-  booleanMask(mask: SupportedNdArray<'bool'>, columns: number[]): SupportedNdArray<DType>;
-  take(indices: number[] | SupportedNdArray<'int32'>, axis: number): SupportedNdArray<DType>;
 }
 
 type SupportedCapabilities<DType extends SupportedDType> =
   DType extends 'float64' ? SupportedFloatCapabilities<'float64'>
-    : DType extends 'float32' ? SupportedFloatCapabilities<'float32'> : object;
+    : DType extends 'float32' ? SupportedFloatCapabilities<'float32'>
+      : DType extends 'int32' ? SupportedSelection<'int32'> : object;
 
 /**
  * Array contract exposed by the supported package root.

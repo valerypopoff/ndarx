@@ -73,7 +73,7 @@ describe('Supported array inspection and interchange', () => {
     expect(() => np.frombuffer(packet, { dtype: 'float32', offset: 1 })).toThrow(np.NdarxError);
     expect(() => np.frombuffer(packet, { dtype: 'float32', count: 6 })).toThrow(np.NdarxError);
     expect(() => np.array(new Float32Array(3), [2, 2])).toThrow(np.NdarxError);
-    expect(() => (np.array as Function)(new Uint16Array(2))).toThrow(np.NdarxError);
+    expect(() => (np.array as Function)(new BigUint64Array(2))).toThrow(np.NdarxError);
   });
 
   it('creates rectangular identities and shape matching arrays', () => {

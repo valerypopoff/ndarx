@@ -1,8 +1,16 @@
 # Compatibility contract
 
-Development inventory updated 2026-12-22. Release qualification remains open.
+Development inventory updated 2026-12-23. The [unsigned 1074a92 archives](development.md#release-progress)
+passed the 21-pair matrix. This checkout adds [grouped axes, paired reads
+and integer inputs](getting-started.md#group-sensor-batches-in-the-development-checkout).
+The [normalization and selection workflows](getting-started.md#normalize-rows-and-standardize-features)
+add view operations, coordinates, stable sorting, quantiles, integer
+filtering and explicit nullable JSON. Run the [workflow differential check](../tests/crossval/check_array_workflows.py)
+alongside the original suite. These extensions need fresh package qualification. The separate
+[NumPy comparison](../tests/crossval/check_developer_fit.py) covers
+grouped reductions and coordinate lists without changing fixture counts.
 
-For checkout-only additions see [array inspection and interchange](getting-started.md#inspect-and-return-results)
+For features shared with 1074a92 see [array inspection and interchange](getting-started.md#inspect-and-return-results)
 and [numeric NPY files](getting-started.md#exchange-numpy-files). Typed
 construction, matching-shape constructors, strided lists, Float32 vectors
 and Buffer exchange have direct backend tests. Only the mapped fixture cases
@@ -18,12 +26,12 @@ The Tier-1 contract takes precedence whenever the two views appear to disagree.
 
 ## Current Tier-1 milestone
 
-The current manifest contains <!-- ndarx-claim: tier1-operation-count -->132<!-- /ndarx-claim --> operation records.
+The current manifest contains <!-- ndarx-claim: tier1-operation-count -->142<!-- /ndarx-claim --> operation records.
 
 | Status | Count | What the count establishes |
 |---|---:|---|
 | `parity-tested` | <!-- ndarx-claim: parity-tested-count -->67<!-- /ndarx-claim --> | The record's narrow scope is backed by checked-in NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim --> fixtures and both native and forced-Wasm test paths. |
-| `supported subset` | <!-- ndarx-claim: supported-subset-count -->40<!-- /ndarx-claim --> | Direct ndarx behavior tests exist, but mapped NumPy fixture evidence or full option coverage is incomplete. |
+| `supported subset` | <!-- ndarx-claim: supported-subset-count -->50<!-- /ndarx-claim --> | Direct ndarx behavior tests exist, but mapped NumPy fixture evidence or full option coverage is incomplete. |
 | `intentional analogue` | <!-- ndarx-claim: intentional-analogue-count -->25<!-- /ndarx-claim --> | A JavaScript/Node-specific API serves a similar purpose with deliberately different semantics. |
 | `exists` | 0 | No root operation relies on export presence alone. |
 | `stub` | 0 | No Tier-1 operation is currently represented only by a placeholder. |
@@ -37,7 +45,7 @@ spread on constant data. The [numerical guide](implementation/07-numerical-corre
 requires both layout-specific NumPy comparisons and separate application
 accuracy checks. The final `v0.1` dtype and option matrix is still open.
 
-The supported `ndarx` root is now a separate enforcement boundary. Its <!-- ndarx-claim: runtime-export-count -->133<!-- /ndarx-claim -->
+The supported `ndarx` root is now a separate enforcement boundary. Its <!-- ndarx-claim: runtime-export-count -->143<!-- /ndarx-claim -->
 runtime exports and <!-- ndarx-claim: type-export-count -->35<!-- /ndarx-claim --> type-only exports are snapshot-checked across CommonJS,
 ESM, and generated declarations. The same contract records all <!-- ndarx-claim: supported-array-member-count -->24<!-- /ndarx-claim --> supported
 array properties and methods with their kind, scope, and compatibility link.

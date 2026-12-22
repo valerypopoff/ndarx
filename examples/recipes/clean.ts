@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { filterFiniteFloat64, fromFloat64Array, withFloat64Scope } from 'ndarx';
 
-// Checkout only. For independent readings, size once for the largest packet.
+// Checkout and 1074a92. For independent readings, size once for the largest packet.
 // Consume the prefix before reuse. Omit the destination for retained results.
 const scratch = new Float64Array(4);
 for (const packet of [Float64Array.of(20, NaN, -0, 23), Float64Array.of(Infinity, 21)]) {

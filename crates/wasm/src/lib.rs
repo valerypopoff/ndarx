@@ -2159,6 +2159,40 @@ pub fn linear_percentile(
     .map_err(to_js_err)
 }
 
+#[wasm_bindgen(js_name = "quantileVectorWithPolicy")]
+pub fn quantile_vector(
+    values: Vec<f64>,
+    levels: Vec<f64>,
+    keep: bool,
+    list: bool,
+    omit_nan: bool,
+) -> Result<NdArray, JsError> {
+    stats::select_vector_with_policy::<true>(values, &levels, keep, list, omit_nan)
+        .map(|inner| NdArray { inner })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linearQuantileWithPolicy")]
+pub fn linear_quantile(
+    a: &NdArray,
+    levels: Vec<f64>,
+    axis: i32,
+    keep: bool,
+    list: bool,
+    omit_nan: bool,
+) -> Result<NdArray, JsError> {
+    stats::select_with_policy::<true>(
+        &a.inner,
+        &levels,
+        (axis != -1).then_some(axis as usize),
+        keep,
+        list,
+        omit_nan,
+    )
+    .map(|arr| NdArray { inner: arr })
+    .map_err(to_js_err)
+}
+
 // One SIMD lane per field. Limit temporary storage to a single tile,
 // independent of frame size, and copy only accepted triples back to JS.
 #[cfg(target_feature = "simd128")]

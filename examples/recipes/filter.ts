@@ -41,6 +41,8 @@ export function removeOffset(frame: Float64Array, out: Float64Array) {
 
 // For a tone, use a notch. At 1 kHz, eight samples give 125 Hz per bin.
 // Reject 250 Hz (bin 2) while retaining the baseline and 125 Hz signal.
+// true selects a one-sided gain with Math.floor(n / 2) + 1 bins.
+// Bin k is k * sampleRate / n Hz. Only even n includes a Nyquist bin.
 const gain = array([1, 1, 0, 1, 1], 'float64');
 const out = new Float64Array(8);
 for (const offset of [10, 20]) {

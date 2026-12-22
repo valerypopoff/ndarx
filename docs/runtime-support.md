@@ -2,7 +2,9 @@
 
 This page owns the `0.1.0-beta.1` runtime floors. [`scripts/package-contract.mjs`](../scripts/package-contract.mjs) owns the machine-readable values, and `npm run runtime:check` prevents package metadata and the retained-package rehearsal or public-promotion workflows from drifting away from them. The validator parses `.github/workflows/release.yml` for concrete retained-package rows and `.github/workflows/publish-candidate.yml` for the public-install rows; missing, duplicate, or extra tuples fail instead of passing because a required string happens to occur elsewhere in YAML. It also parses executable `run` blocks in each native runtime job and requires that job's exact target/floor assertion; comments and unrelated steps do not count as runtime evidence.
 
-Until the first beta candidate passes the complete retained-artifact workflow and application gates, these are candidate support boundaries rather than a claim that prebuilt packages are publicly available.
+[The 1074a92 archives passed the retained installation matrix](development.md#release-progress).
+Publication remains on hold. [Local deployment checks](deployment.md#local-container-checks)
+provide supplemental evidence for Linux x64. They leave these floors unchanged.
 
 ## Node.js
 

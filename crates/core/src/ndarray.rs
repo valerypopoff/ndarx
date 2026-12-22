@@ -2743,10 +2743,10 @@ impl NdArray {
     /// Compress the first axis of a floating vector or matrix in logical order.
     pub fn filter_rows(&self, mask: &NdArray, columns: Option<&[isize]>) -> NdarxResult<Self> {
         match (self.dtype, mask.dtype) {
-            (DType::Float32, DType::Bool) => self.gather_rows::<4>(mask, columns),
+            (DType::Float32 | DType::Int32, DType::Bool) => self.gather_rows::<4>(mask, columns),
             (DType::Float64, DType::Bool) => self.gather_rows::<8>(mask, columns),
             _ => Err(NdarxError::TypeError(
-                "expected floating data and a bool mask".into(),
+                "expected float32, float64 or int32 data and a bool mask".into(),
             )),
         }
     }
@@ -3340,8 +3340,10 @@ impl NdArray {
     /// ECMAScript ToUint8Clamp in logical C order. The saturating Rust cast
     /// maps NaN and negative values to zero, and positive overflow to 255.
     pub fn copy_u8_clamped_into(&self, destination: &mut [u8]) -> NdarxResult<()> {
-        if !matches!(self.dtype, DType::Float32 | DType::Float64) {
-            return Err(NdarxError::DTypeError("expected float32 or float64".into()));
+        if !matches!(self.dtype, DType::Float32 | DType::Float64 | DType::Bool) {
+            return Err(NdarxError::DTypeError(
+                "expected float32, float64 or bool".into(),
+            ));
         }
         let count = checked_nbytes(self.shape(), 1, "toUint8ClampedArray")?;
         if destination.len() != count {
@@ -3359,7 +3361,9 @@ impl NdArray {
             });
         }
         let source = &buffer[self.offset..self.offset + count * self.dtype.itemsize()];
-        if self.dtype == DType::Float64 {
+        if self.dtype == DType::Bool {
+            destination.copy_from_slice(source);
+        } else if self.dtype == DType::Float64 {
             for (out, &bytes) in destination.iter_mut().zip(source.as_chunks::<8>().0) {
                 *out = f64::from_ne_bytes(bytes).round_ties_even() as u8;
             }

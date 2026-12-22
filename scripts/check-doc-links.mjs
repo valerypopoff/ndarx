@@ -122,6 +122,7 @@ function parseTarget(rawTarget) {
 // The root README also ships in the npm archive. Check its repository
 // links against this source tree even before it reaches the default branch.
 const repositoryLinks = [
+  'https://github.com/valerypopoff/ndarx/blob/1074a92a415c58ad56cc55f4303846663829f334/',
   'https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/',
   'https://github.com/valerypopoff/ndarx/blob/codex/beta1-rehearsal/',
   'https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/',

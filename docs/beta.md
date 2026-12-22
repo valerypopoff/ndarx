@@ -5,6 +5,12 @@ is `next`. The first release is for evaluation. Selecting a version,
 building archives and passing a rehearsal grant no publication authority.
 There is no public alpha requirement and no prior supported npm version.
 
+The [qualified 1074a92 revision](development.md#release-progress) is the
+reference for the unsigned beta. The older kit is `6909566`. Grouped
+reductions, coordinate lists, additional integer inputs and the
+[developer experience improvements](../plan.md#array-workflows-23-december)
+in this working tree require fresh qualification before release.
+
 ## Supported scope
 
 - Use the [supported root](api-reference.md) in Node.js 22, 24 or 26.
@@ -16,7 +22,7 @@ There is no public alpha requirement and no prior supported npm version.
   restores](runtime-support.md#native-targets-and-floors).
 - Float64 is the default. Use Float32 only for recorded roles, including
   typed exchange, selection, same-dtype arithmetic, statistics and dense
-  matrix and vector multiplication in the checkout. The frozen kit
+  matrix and vector multiplication in 1074a92 and the checkout. The frozen kit
   requires rank-2 Float32 pairs. Use Float64 for solvers, signal processing and
   mixed-scale calculations. Boolean masks, Int32 indices and byte image
   conversions have the [listed scopes](tier1-compatibility.json). The
