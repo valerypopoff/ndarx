@@ -119,8 +119,10 @@ None of these changes alter the qualified archive bytes.
 ### Array workflow checks
 
 Build the native addon and every Wasm flavor before building TypeScript.
-The bindings now include direct fractional selection and byte export for
-boolean masks. A stale binary can load while missing a new method.
+Run `npm run adapter:check` after each Wasm build. Both adapters must
+provide `linearQuantileWithPolicy` and `quantileVectorWithPolicy` for
+fractional selection, along with byte export for boolean masks. A stale
+binary can load while missing a new method.
 
 ```sh
 npm run typecheck:public
