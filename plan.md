@@ -26,6 +26,34 @@ qualification.
 
 ## Execution queue
 
+### Linux Node 24 Wasm follow-up, 22 December
+
+The [CPU-pinned and fixed-size checks](docs/testing.md#cpu-affinity-and-fixed-sizes)
+now use the OS peak as well as sampled RSS. Across four workers per build,
+mixed peaks on CPU 4 narrowed from 408–439 to 379–381 MiB. The median
+peak for unpinned million-row batches fell from 457.5 to 396.7 MiB, with
+about one matrix of run-to-run variation still visible. Keep the
+250,000-row unpinned control and repeat all schedules on the next local
+package. These development measurements do not qualify a release.
+
+### Local CSV qualification follow-up, 22 December
+
+The updated Wasm CSV worker passed [ten million-row iterations](docs/testing.md#node-26-csv-memory)
+in Float64 and Float32 on Windows and Linux x64 with Node 26. Each pass
+owns its temporaries and borrows the transpose for correlation. Retain
+the 100,000 row-visit preview limit and use native for large repeated
+jobs. This checkout needs fresh package qualification before release.
+
+### Local signal qualification follow-up, 22 December
+
+The 5,000-frame Node 26 Wasm monitor exceeded the RSS limit on Windows
+and Linux at `7a53a67`. The working checkout now releases private arrays
+per frame. [Both output widths](docs/testing.md#node-26-wasm-monitor-lifetime)
+passed through 50,000 frames with unchanged accuracy and faster median
+and p95 times in the paired 5,000-frame comparisons. Rebuild and qualify
+the updated source before any release decision. Keep the original
+qualification record separate.
+
 ### Developer expectations, 22 December
 
 **Ten improvements implemented locally. Publication remains on hold.**

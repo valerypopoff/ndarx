@@ -388,6 +388,23 @@ test('default reports remain uninstrumented; traced reports preserve numerical o
   assert.equal(reports[1].memoryTrace.samples[0].phase, 'beforeParse');
   assert.equal(reports[1].memoryTrace.samples.at(-1).phase, 'afterYield');
   assert.equal(reports[1].memoryTrace.samples.at(-1).iteration, 2);
+  for (const report of [reports[1], single]) {
+    for (const { stagesMs } of report.runs) {
+      assert.equal(Object.hasOwn(stagesMs, 'statisticsCopy'), report.dtype === 'float32');
+      assert.equal(Object.hasOwn(stagesMs, 'transposeView'), tier === 'wasm');
+      assert.ok(stagesMs.transposeCopy >= 0);
+      if (tier === 'wasm') assert.equal(stagesMs.transposeCopy, 0);
+    }
+    if (tier === 'wasm') {
+      const settled = report.memoryTrace.samples.filter(sample => sample.phase === 'afterYield');
+      assert.equal(settled.length, report.iterations);
+      for (const sample of settled) {
+        assert.ok(sample.wasmCreated > 0);
+        assert.equal(sample.wasmUnregistered, sample.wasmCreated);
+        assert.equal(sample.wasmOutstanding, 0);
+      }
+    }
+  }
 });
 
 const workerUrl = (body) => new URL('data:text/javascript,' + encodeURIComponent(

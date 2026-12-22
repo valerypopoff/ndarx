@@ -745,7 +745,7 @@ The workflow pins the nightly date, cargo-fuzz version, Linux runner generation,
 
 Use an installed consumer containing the current `array-apps` sources and
 its own package.json. Run each combination in a fresh Node process on
-both majors, first as shown and then with `--long` appended.
+Node 22, 24 and 26, first as shown and then with `--long` appended.
 
 ```powershell
 node tests/support/array-soak.mjs $native native spectrum
@@ -769,8 +769,45 @@ generation, verification and the yield.
 The FFT monitor checks 64 bins (`signal`) and 2,047 bins (`spectrum`).
 Both import 32,768 bytes per frame and zero at setup. Exports are 1,024
 and 32,752 bytes respectively. Sweep 64 different dominant frequencies
-with a weaker secondary tone and check every bin. Windows x64 installed
-builds on Node 22.22.3 and 24.15.0 passed both schedules with 480 total
+with a weaker secondary tone and check every bin.
+
+### Node 26 Wasm monitor lifetime
+
+At `7a53a67`, repeated imports alone grew Wasm linear memory. Adding the
+FFT reproduced the growth before slicing or exporting. In a diagnostic
+copy of the bindings, each real FFT frame registered five handles and
+relied on finalizers for all five. A separate scoped probe released all
+25,000 handles synchronously in 5,000 frames. Linear memory stayed at
+1.375 MiB on both hosts. Process RSS also includes JavaScript, the
+worker and the test harness. Run [signal-lifetime.test.ts](../tests/spec/signal-lifetime.test.ts)
+to check the actual monitor on success and failure, including the full
+FFT and borrowed projection bank.
+
+Local x64 comparison with identical relaxed-SIMD Wasm binaries and the
+updated JS and monitor. Each cell shows the median across six fresh
+processes per version for 5,000 frames. Order was ABBA, BAAB, ABBA
+with A as the original build. Growth starts at frame 100. Timing runs
+used uninstrumented bindings and ordinary GC.
+
+| Host and bins | RSS growth MiB, before → after | Peak RSS MiB, before → after | Median µs, before → after | p95 µs, before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Windows 26.8.1, 64 | 206.5 → 1.4 | 293.8 → 86.9 | 93.7 → 46.0 | 335.3 → 65.5 |
+| Windows 26.8.1, 2,047 | 237.0 → 1.9 | 327.3 → 87.6 | 158.1 → 82.4 | 391.3 → 129.1 |
+| Ubuntu WSL2 26.15.1, 64 | 239.6 → 7.8 | 341.2 → 102.1 | 75.2 → 47.0 | 108.6 → 83.3 |
+| Ubuntu WSL2 26.15.1, 2,047 | 183.3 → 7.7 | 284.5 → 103.5 | 104.4 → 84.7 | 176.7 → 152.1 |
+
+All 24 original long runs crossed the 128 MiB growth limit. All 24
+updated runs passed with 1,200 successful recoveries and the same
+maximum absolute amplitude error (1.564e-13). Extending the loop to
+50,000 frames once per host and width kept growth from frame 100 below
+13 MiB on Windows and 21 MiB on Linux. The extended diagnostic retained
+all timing samples and kept the same 60-second deadline. Scalar and
+standard SIMD Wasm also passed both 5,000-frame workloads on both hosts.
+
+### Earlier Windows FFT measurements
+
+Windows x64 installed builds on Node 22.22.3 and 24.15.0 passed both
+schedules with 480 total
 recoveries and maximum absolute amplitude error below 1.57e-13.
 Long runs with ordinary GC gave these results. Growth starts at request
 100. Growth from request 1 reached at most 85.2 MiB.
@@ -1096,6 +1133,7 @@ Keep the RSS stop, ordinary collection, deadline and event-loop turns.
 ```powershell
 node "$consumer/generate-csv.mjs" "$consumer/telemetry.csv" 1000000
 node "$consumer/run-worker.mjs" "$consumer/telemetry.csv" 10 wasm --diagnostic-wasm
+node "$consumer/run-worker.mjs" "$consumer/telemetry.csv" 10 wasm --diagnostic-wasm --dtype float32
 node tests/support/wasm-memory-soak.mjs $consumer
 ```
 
@@ -1105,6 +1143,26 @@ iterations 3 to 10 and soak batches 20 to 100. The [Wasm runner](../tests/suppor
 uses the native schedule and its 80-value analytic oracle unchanged.
 Use `tests/spec/dense-lifetime.test.ts` for escaped aliases, mutation,
 independent copies, error recovery and comparison with eager arithmetic.
+
+For a separate synchronous stress test, run
+`node tests/support/wasm-memory-soak.mjs $consumer --synchronous`.
+This omits all three turns between batches. It records `afterCompute`
+samples and enforces the same schedule, oracle, deadline and RSS limits.
+The ordinary check still requires `afterYield` samples. Compare
+`processPeakRss` (the OS high-water mark in bytes) across fresh processes.
+The parent timer can miss short spikes between imports.
+
+Use a fresh process per command. On Linux choose a CPU in the current
+affinity mask for the pinned run. The fixed-size controls use the same
+80-value oracle on every batch and compare batches 20 and 100 at the
+requested size. Both the OS peak and the timer samples must stay under
+1 GiB. Keep the default allocator and alternate builds between runs.
+
+```sh
+taskset -c 4 node tests/support/wasm-memory-soak.mjs "$consumer" --synchronous
+node tests/support/wasm-memory-soak.mjs "$consumer" --synchronous --rows=250000
+node tests/support/wasm-memory-soak.mjs "$consumer" --synchronous --rows=1000000
+```
 
 Windows x64, 18 December 2026, relaxed SIMD, three installed runs per cell.
 Ranges are sampled peak RSS and growth in MiB. All twelve runs passed.
@@ -1121,6 +1179,164 @@ order. Median time fell from 31.84–32.04 to 26.85–26.93 ms on Node 24
 and from 27.62–28.63 to 24.44–27.35 ms on Node 22. These are local
 diagnostics. The earlier byte projection still passed 1,000 frames on
 both majors. See local `target/dense` and `target/lifetime` for receipts.
+
+### Node 26 CSV memory
+
+22 December 2026, Windows x64 26.8.1 and Ubuntu x64 under WSL2 26.15.1.
+Compared the working builds immediately before and after scoped transpose
+with the same local Wasm binaries, generated CSV, ordinary GC and 1 GiB stop.
+The installed development copies include changes since `7a53a67`. The
+binding revision alone cannot identify this JavaScript. Keep this diagnostic
+separate from qualification of a packed release.
+
+On Float64 the deferred row subtraction captured a 61 MiB host snapshot
+per million rows. The old growth varied with collection. It reached
+311 MiB on Windows and 185 MiB on Linux across the initial and paired
+trials, though the paired Linux controls alone stayed below 1 MiB growth.
+On Float32 the original worker left 11 more Wasm wrappers to finalizers
+per pass. Linear memory grew by 153 MiB per pass after the first.
+Both ten-pass attempts per host hit the RSS stop at one million rows.
+
+The worker now drops private file bytes after parsing and runs each Wasm
+pass in its own scope. Using the transpose view for correlation recovered
+the time lost to a scoped copy. Keep the Float32 statistics copy for
+contiguous reductions. In separate `--trace-memory` runs, check
+`wasmOutstanding === 0` at every `afterYield` and stable linear capacity.
+Float64 reserved 245 MiB of Wasm memory, up from 184 MiB, while total RSS
+fell. Float32 held at 154 MiB. See [ownership](storage-invariants.md) and
+[the worker](../examples/preview-consumer/analyze.mjs).
+
+The paired comparisons alternate fresh processes in balanced order.
+Peak is the median of sampled process maxima. Times pool all ten numerical
+passes per worker, including the first. Warm p95 excludes only the first.
+Use nearest-rank p95. Float64 used eight workers per build and host.
+Float32 used six at a size both builds could complete.
+
+| Host | Precision and rows | Peak MiB before → after | Median ms | p95 ms | Warm p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Windows | Float64 1M | 652 → 410 | 59.0 → 43.8 | 103.2 → 101.8 | 72.3 → 47.9 |
+| Linux | Float64 1M | 547 → 424 | 54.3 → 46.4 | 96.0 → 95.5 | 86.0 → 58.2 |
+| Windows | Float32 250k | 484 → 187 | 53.4 → 28.0 | 69.1 → 51.0 | 60.0 → 32.6 |
+| Linux | Float32 250k | 502 → 204 | 50.4 → 27.4 | 60.7 → 46.1 | 60.4 → 35.3 |
+
+Including parsing, reference calculations and startup, median time for
+the full Float64 worker fell from 1,604 to 1,491 ms on Windows and 1,521
+to 1,467 ms on Linux. At 250k rows the Float32 worker fell from 871 to
+611 ms on Windows and 786 to 569 ms on Linux.
+
+At one million rows, three-pass Float32 controls gave median peaks of
+770 → 286 MiB on Windows and 640 → 304 MiB on Linux. Four full ten-pass
+Float32 runs per host then completed at median peaks of 286 and 304 MiB.
+Across all 24 updated ten-pass million-row relaxed-SIMD workers, growth
+from pass 3 to 10 stayed below 0.5 MiB. All 80 exported values and top
+pairs matched the corresponding completed Wasm controls. The independent
+oracle checked every pass. Scalar, SIMD and native also completed both
+precisions once per host. Repeated 10,000-row controls within preview
+limits showed no consistent numerical p95 loss. Single cold starts varied.
+
+The separate unscoped 100-batch check passed on both Node 26 hosts.
+The [Linux Node 24 follow-up](#linux-node-24-dense-snapshots) covers the
+intermittent growth seen on both builds. CSV reports and input hashes
+are in `target/csv26/results.json`. The ordinary Wasm preview limit remains
+100,000 row visits.
+
+### Linux Node 24 dense snapshots
+
+22 December 2026, local Ubuntu x64 under WSL2, Node 24.22.3, relaxed SIMD.
+Use the [installed worker](#installed-wasm-lifetime) in both modes. It
+computes column means, standard deviations, normalization and a Gram
+product over 100 batches of 1,024, 250,000 and 1,000,000 rows. A large
+input and its private snapshot each take 61 MiB.
+
+The first [snapshot cleanup](storage-invariants.md#large-wasm-float64-matrices)
+change solved the three-turn growth failures (5/12 to 0/12, reports in
+`target/soak24`). In synchronous calls, the registry could still hold
+three large buffers while waiting for a turn. The new adapter drops those
+holdings before a second copy and uses bounded backing for the private
+broadcast rows. Early cancellation alone still failed once in six runs.
+Pooling or changing just the large snapshot allocator also left spikes.
+
+A separate trace caught a full input clone during column means. Borrowing
+the private matrix for the same reduction kernel reduced maximum Wasm
+capacity from 154.2 to 77.9 MiB. Test both ownership and allocation with
+`tests/spec/dense-snapshot.test.ts` and the core `preallocated_allocations`
+suite. Public outputs remain independent.
+
+The synchronous comparison used fresh local consumers, with the earlier
+cleanup as the baseline. Eight workers per build and a four-worker repeat
+ran in balanced order. A diagnostic copy retained failures after validation.
+The OS recorded peak RSS for each process. Times pool the indicated batches
+with nearest-rank p95. All 192,000 analytic comparisons were exact.
+
+| Synchronous metric | Before | After |
+| --- | ---: | ---: |
+| Workers exceeding 128 MiB growth from batch 20 to 100 | 5/12 | 0/12 |
+| Worst growth | 184.2 MiB | 1.3 MiB |
+| Peak RSS range | 636.6–711.8 MiB | 409.8–442.9 MiB |
+| Median peak RSS | 639.4 MiB | 439.7 MiB |
+| Median 100-batch time | 5.36 s | 5.06 s |
+| Million-row median / p95 | 114.5 / 156.4 ms | 107.3 / 147.4 ms |
+| All sizes median / p95 | 26.6 / 149.3 ms | 23.2 / 141.9 ms |
+
+The 1,024-row p95 including startup rose from 1.31 to 1.43 ms. The
+repeat alone went from 1.18 to 0.69 ms. Across all workers after batch 20
+it went from 0.62 to 0.57 ms. Four ordinary workers per build passed,
+with median peaks of 518 and 442 MiB and million-row p95 of 137 and 116 ms.
+
+The earlier controls in `target/sync24` also covered fixed sizes and CPU
+pinning. After that change CPU 4 still ranged from 410 to 441 MiB. Two
+workers running only million-row batches peaked at 455 and 515 MiB.
+
+#### CPU affinity and fixed sizes
+
+A follow-up comparison used that version as its baseline. Allocation
+traces showed small results splitting a freed matrix slot. Wasm capacity
+then rose from 62.25 to 123.31 MiB by the second million-row batch. Leaving
+[temporary space for results](storage-invariants.md#large-wasm-float64-matrices)
+held it at 63.25 MiB through batch 100 in the trace. A 64 KiB reservation
+only delayed the expansion. The other change copies consecutive large
+snapshots into a private page-backed buffer. Neither change adds a yield,
+requests collection or changes a numerical kernel.
+
+Reserving before a smaller import on multiple CPUs could split a later
+large allocation across turns. Four ordinary workers peaked at 490–493 MiB
+in that trial. Reducing the size of the reservation did not fix it.
+Keep the 8 MiB threshold for one available CPU and 32 MiB elsewhere.
+Using page-backed copies on every size also slowed the 250,000-row case.
+
+Final runs used fresh local development consumers, the default allocator
+and balanced order. Each row compares four workers per build before and
+after the change. Peak ranges use the OS high-water mark, time is the median for
+100 batches, and p95 pools the individual calls including startup. The
+mixed schedule includes all three sizes. Only the last row yields.
+
+| Schedule | Peak RSS range (MiB) | Median peak (MiB) | Time (s) | p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| CPU 4, mixed | 407.7–438.8 → 378.8–381.0 | 409.1 → 380.3 | 5.46 → 5.01 | 126.2 → 118.0 |
+| CPU 4, 250k | 284.3–288.6 → 239.9–242.5 | 286.5 → 241.8 | 2.40 → 2.35 | 31.9 → 30.4 |
+| CPU 4, 1M | 393.1–517.7 → 333.3–455.7 | 454.6 → 364.6 | 11.86 → 11.67 | 142.3 → 136.2 |
+| Unpinned, 1M | 452.6–513.8 → 395.3–456.6 | 457.5 → 396.7 | 10.33 → 10.11 | 118.1 → 115.9 |
+| Unpinned, 250k | 288.4–315.7 → 301.5–320.7 | 310.1 → 314.5 | 2.19 → 2.17 | 27.5 → 25.4 |
+| Unpinned, mixed | 441.3–441.8 → 440.6–441.7 | 441.6 → 441.2 | 4.78 → 4.81 | 111.1 → 111.6 |
+| Unpinned, mixed with turns | 441.1–444.6 → 440.0–457.0 | 442.4 → 441.9 | 4.72 → 4.77 | 108.3 → 110.1 |
+
+All 56 workers passed the growth and RSS limits with 448,000 exact
+comparisons. The CPU-pinned mixed peaks narrowed substantially. At one
+million rows the reserved space lowered the typical peak, but a private
+copy or input can still overlap the next batch before collection.
+Unpinned 250,000-row batches stay on the ordinary path. Their median
+peak rose by 4.4 MiB. With turns, p95 rose from 108.3 to 110.1 ms including
+startup and was 107.5 and 107.6 ms after batch 20. Keep reporting both
+short peaks and warmed growth.
+
+The strict runner passed all four schedules on Linux Node 24 with scalar,
+SIMD and relaxed SIMD, the three CPU-pinned schedules with relaxed SIMD,
+and the mixed schedules on Windows Node 24. Each Linux flavor also kept
+originals, derived arrays, transposes and exports intact through 30 more
+batches and recovery from a bad shape. Ordinary Linux checks passed on
+Node 22 and 26. Ten CSV iterations of a million rows each matched the previous
+outputs for both dtypes. Local reports, capacity traces and input hashes
+are in `target/peak24`. Repeat on packaged builds before qualification.
 
 ## Installed application matrix
 

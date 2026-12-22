@@ -265,7 +265,9 @@ const noRow = new Float64Array(0);
 // Before deriving an independent array, replace the private Wasm owner
 // with one immutable snapshot. No exposed handle or view is consumed.
 const shareDense = (matrix: DenseMatrix): DenseMatrix => {
-  if ('source' in matrix.backing) matrix.backing = { data: wasmDense!.snapshot(matrix.backing.source) };
+  if ('source' in matrix.backing) {
+    matrix.backing = { data: wasmDense!.snapshot(matrix.backing.source, matrix.rows * matrix.width) };
+  }
   return matrix;
 };
 const runDense = (
@@ -2058,7 +2060,7 @@ const binaryUfunc = (
       const row = toInternal(right);
       const meta = readStableArrayMetadata(row);
       if (meta.dtype === 'float64' && meta.ndim === 1 && meta.size === matrix.width) {
-        const values = invokeInternalMethod<Float64Array>(row, 'toF64TypedArray');
+        const values = wasmDense.snapshotRow(row, matrix.rows, matrix.width);
         const { backing, rows, width, center } = shareDense(matrix);
         return pendingMatrix(operation === 'subtract'
           ? { kind: 'dense', backing, rows, width, center: values }
@@ -3923,6 +3925,10 @@ function scopeHandles<H extends ScopeHandle, A extends ScopeValue>(
   const createReductions = () => ({
     argmin: scopedIndex(argmin),
     argmax: scopedIndex(argmax),
+    transpose(a: H) {
+      requireCallArity('scope transpose', arguments.length, 1);
+      return register(resolve(a).T as A);
+    },
     clip(a: H, min: number | null, max: number | null) {
       requireCallArity('clip', arguments.length, 3);
       return register(clip(resolve(a), min, max) as A);
@@ -3995,6 +4001,8 @@ declare const scopedIndices: unique symbol;
 export type ScopedIndices = { readonly [scopedIndices]: true };
 
 interface ScopedOperations<H> {
+  /** Reverse the axes as a scoped view, like NdArray.T. Use copy() for packed storage. */
+  transpose(a: H): H;
   take(a: H, indices: number[] | ScopedIndices, axis: number): H;
   clip(a: H, min: number | null, max: number | null): H;
   argmin: IndexReduction<H, ScopedIndices>;
@@ -4557,6 +4565,9 @@ export function withFloat64Scope<T>(
     const choice = (v: ScopedOperand) => typeof v === 'number' ? v : resolve(v);
     const binary = (op: typeof add) => (a: ScopedFloat64, b: ScopedOperand) =>
       register(typeof b === 'number' ? op(resolve(a), b) : op(resolve(a), resolve(b)));
+    function spectrum(z: FourierSpectrum): ScopedSpectrum {
+      return { real: register(z.real), imag: register(z.imag) };
+    }
     let candidate: ScopedMatrixSlot | undefined;
     let sources: { state: StableArrayState; raw: InternalNdArray }[] | undefined;
     const scope: Float64Scope = {
@@ -4618,6 +4629,7 @@ export function withFloat64Scope<T>(
       },
       keep: a => resolve(a).copy(),
       slice: (a, index) => register(resolve(a).getItem(index)),
+      transpose: maskReductions.transpose,
       reshape: (a, shape) => register(resolve(a).reshape(shape)),
       copy: a => register(resolve(a).copy()),
       rowMask(flags) {
@@ -4694,10 +4706,8 @@ export function withFloat64Scope<T>(
         const [u, s, vh] = svd(resolve(a));
         return [register(u), register(s), register(vh)];
       },
-      rfft(a) {
-        const z = rfft(resolve(a));
-        return { real: register(z.real), imag: register(z.imag) };
-      },
+      fft: a => spectrum(fft(resolve(a))),
+      rfft: a => spectrum(rfft(resolve(a))),
       irfft: (z, n) => register(irfft({ real: resolve(z.real), imag: resolve(z.imag) }, n)),
     };
     try {
@@ -4744,6 +4754,8 @@ export interface Float64Scope extends ScopedOperations<ScopedFloat64> {
   lstsq(a: ScopedFloat64, b: ScopedFloat64, options: { diagnostics: true }): LeastSquaresResult<ScopedFloat64>;
   qr(a: ScopedFloat64): [q: ScopedFloat64, r: ScopedFloat64];
   svd(a: ScopedFloat64): [u: ScopedFloat64, s: ScopedFloat64, vh: ScopedFloat64];
+  /** All N frequency bins of a real input vector. Both components expire with the scope. */
+  fft(a: ScopedFloat64): ScopedSpectrum;
   rfft(a: ScopedFloat64): ScopedSpectrum;
   irfft(z: ScopedSpectrum, length: number): ScopedFloat64;
 }

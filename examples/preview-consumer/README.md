@@ -11,7 +11,7 @@ Report numbers are JSON. `maxInputRounding` measures the largest input change
 separately from computation error. The worker rejects overflow and columns
 that become constant at the requested precision.
 
-On Windows x64 use Node 22 or 24. Copy the supplied example files, including
+On Windows x64 use Node 22, 24 or 26. Copy the supplied example files, including
 the `batch-preprocessing` subdirectory, into a fresh project **outside the
 ndarx checkout**. Check each file and both archives against the supplier's
 SHA-256 list with `Get-FileHash -Algorithm SHA256`. Keep the originals.
@@ -64,26 +64,16 @@ node run-worker.mjs telemetry-1m.csv 10 native > stress-normal.json
 node --expose-gc run-worker.mjs telemetry-1m.csv 10 native > stress-gc-diagnostic.json
 ```
 
-The ordinary run is important: forced garbage collection can hide allocation-
-lifetime problems. The baseline `5d1616b` package reached roughly 2.8–2.9 GiB RSS
-on native and 1.3–1.5 GiB on Wasm during ten million-row iterations without forced
-collection. This was not a recommended steady-state memory budget. The later
-native backing-pressure and facade-metadata repairs passed six fresh installed
-million-row runs on Node 22/24 below the unchanged 1 GiB limit, without forced GC;
-their worst sampled observation was 986.4 MiB. The subsequent row-broadcast copy
-reduction passed six new installed runs at 697–772 MiB. The October 11 variance/std
-copy reduction passed six runs at 686.0–771.5 MiB. Its October 15 ordinary-build
-confirmation passes six runs at 694.7–771.4 MiB. A combined mean/std borrowing
-prototype failed the native soak and was rejected; axis borrowing is deferred.
-Wasm still crosses the
-same limit on both Node majors: **Wasm lifetime remains an open product issue**
-under a documented storage/ownership design hold. These are local sampled
-observations, not a universal memory bound or release-readiness claim.
+Use the ordinary run to measure memory. Forced garbage collection can hide
+retained allocations. The parser releases its private file buffer after parsing
+and keeps the numerical input for all iterations. On Wasm each pass runs in
+`withFloat64Scope` or `withFloat32Scope`, exports the small results and
+releases its temporary arrays before the next pass. Use a matching build
+that includes `scope.transpose` in both precisions.
+
 Keep the explicit `native` expected-tier argument for heavy native
 experiments so an automatic fallback cannot be mistaken for a native result.
-Use one bounded job per worker for application experiments; do not
-treat this example as a production server or launch unbounded concurrent jobs.
-See the [current development result and remaining work](https://github.com/valerypopoff/ndarx/blob/main/docs/developer-preview.md#float32-application-workloads-2026-12-12).
+Run one bounded job per worker and limit concurrency.
 
 `run-worker.mjs` keeps parsing and synchronous ndarx calls off the main thread,
 returns only the small report, samples process RSS, records a 20 ms heartbeat,
@@ -136,14 +126,11 @@ three event-loop turns, with collection requested only when `explicitGc` is true
 RSS is sampled, includes CSV/JS/runtime/backend storage, and is not peak memory.
 Timing includes host noise and does not establish a NumPy or competitor claim.
 
-Dense transpose matmul supports `matmul(standardized.T, standardized)` without
-an explicit copy. However, the ordinary CSV experiment raised sampled peaks to
-as much as 1,016 MiB versus the accepted roughly 694–772 MiB control. The example
-therefore retains `standardized.T.copy()` and the `transposeCopy` stage. This
-rejects an application optimization, not the correctly implemented matmul
-capability. Earlier `transposeView` reports are preserved as adverse evidence.
-The repeated-job schedule and safety limits remain unchanged.
-Native/Wasm core GEMM may still allocate packing workspace.
+For correlation, Wasm uses `s.matmul(s.transpose(z), z)` inside the scope.
+The report measures `transposeView` and records zero for `transposeCopy`.
+Native keeps `standardized.T.copy()` because a native view raised sampled
+peaks to 1,016 MiB in the earlier experiment. Both backends can still
+allocate matrix multiplication workspace.
 
 For **diagnosis only**, opt into bounded phase tracing in a fresh worker:
 

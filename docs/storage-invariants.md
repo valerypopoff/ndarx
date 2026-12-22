@@ -306,7 +306,10 @@ other export. Never infer ownership from `buffer.resizable`.
 For rank-2 `fromFloat64Array` imports with at least 131,072 elements,
 the Wasm adapter takes ownership of the typed allocation copied by
 wasm-bindgen. The private `DenseSource` lends it to axis-0 mean, variance
-and standard deviation. Immutable matrices up to 1,024 columns cache
+and standard deviation. For column means, private C-contiguous Float64
+matrices go directly to the axis kernel. This skips the input clone and
+preserves the same accumulation order, output ownership and `keepdims`.
+Immutable matrices up to 1,024 columns cache
 only the small reduction vectors, keyed by operation, ddof and keepdims.
 Each caller receives an independent result.
 
@@ -319,12 +322,51 @@ statistics. A copy can share immutable inputs but resolves independently.
 Transpose views resolve through their parent. Access through an experimental
 alias resolves the ordinary owner before any write.
 
+On Linux x64 Node 24 the Wasm adapter asks `denseHeadroom` to reserve
+1 MiB once before the first qualifying matrix import. The threshold is
+8 MiB with one CPU available and 32 MiB otherwise. This best-effort
+reservation holds no data. Once wasm-bindgen has copied the arguments
+to `denseFloat64`, Rust releases the space so small results can use it
+without splitting a freed matrix allocation. An import error releases it
+immediately. A scheduled immediate also releases it for read-only usage.
+Releasing it twice is harmless. Wasm can reuse freed pages within its
+existing linear memory.
+
+On that runtime the adapter uses private fixed-length views on bounded
+resizable buffers for broadcast rows of matrices of at least 32 MiB. The
+first matrix snapshot uses the ordinary copy. Subsequent large snapshots
+of the same size can use a single buffer grown in 4 MiB steps to the exact
+byte count. Rust fills it in one `denseSnapshotInto` call. With one CPU
+available, any consecutive pair of large snapshots qualifies. With more
+CPUs a size change switches back to ordinary copies until the next turn.
+Older bindings can omit either optimization. Public exports stay
+independent and a failed length check leaves the source usable.
+
+Only a private 32–192 MiB matrix snapshot can enter the cleanup registry.
+Each pending branch retains the same Float64 view. A finalizer can detach
+its dedicated buffer once that view becomes unreachable. Never register
+caller input, a public export or a subarray. A second snapshot before the
+scheduled immediate cancels all holdings **before** allocating its copy.
+The registry also drops its holdings if adding a copy across turns would
+exceed 192 MiB. Both cases leave live buffers intact and pause registration
+until the immediate runs. The sequence check keeps only the previous
+byte count. Correctness is independent of finalizer timing.
+See the [Linux checks](testing.md#linux-node-24-dense-snapshots).
+
 For `x.T.copy()` multiplied by that same pending `x`, Rust applies the
 row operations to a private transfer, preserving both rounding steps,
 and borrows its transpose for multiplication. The large matrix dies at
 return. Unrelated operands, layout changes and other operations resolve
 ordinary handles. Reading several different results can repeat work.
 No public handle is freed by the facade.
+
+Inside a Float32 or Float64 scope, `transpose` registers a private view.
+Borrowed sources remain caller-owned. On exit the scope releases the
+Wasm view before its registered source, even when a later operation throws.
+Use `read` or `keep` for independent output. The CSV worker imports its
+conditioned matrix through the scope on each pass, avoiding a large
+deferred Float64 host snapshot. Its final product borrows the transpose
+and the matrix together. This does not change ordinary `.T` lifetimes.
 
 ### Compatibility views
 

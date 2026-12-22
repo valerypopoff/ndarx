@@ -475,6 +475,13 @@ to compare them. Use `'full'` for the previous full FFT control.
 The bank is limited to 64 bins. To reconstruct a frame,
 pass the full complex spectrum to `ifft` before taking amplitudes.
 
+On Wasm each call uses one `withFloat64Scope`. It borrows the projection
+bank when needed and releases all private arrays before the next frame,
+including after a rejected frame. Each amplitude vector has independent
+storage. Use the updated checkout for the full FFT control, which uses
+the new scoped `fft` for real vectors. Run `node --test signal.test.mjs`
+to compare the spectra and check recovery.
+
 ## Vibration notch filter
 
 ```js

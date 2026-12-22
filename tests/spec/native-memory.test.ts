@@ -2,7 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { tier } from '../../js/index.js';
-import { NATIVE_MEMORY_FIELDS, readNativeMemorySnapshot, SOAK_ROWS, validateSoak } from '../support/native-memory-soak.mjs';
+import {
+  NATIVE_MEMORY_FIELDS, readNativeMemorySnapshot, SOAK_ROWS, validateSoak, validateSynchronousSoak,
+} from '../support/native-memory-soak.mjs';
 import { diagnosticPairs, retentionWindows, summarizeDiagnostics } from '../support/mixed-diagnostics.mjs';
 import { EXPORT_LENGTHS, finishExportReport, validateExportSamples, verifyValues } from '../support/native-export-soak.mjs';
 
@@ -258,5 +260,26 @@ describe('manual native soak contract', () => {
     expect(() => validateSoak(samples)).toThrow(/128 MiB/);
     samples[99].rss = samples[19].rss - 1;
     expect(validateSoak(samples).growthBytes).toBe(-1);
+  });
+
+  it('keeps synchronous runs distinct and enforces the same warm growth bound', () => {
+    const samples = validSamples().map(sample => ({ ...sample, phase: 'afterCompute' }));
+    expect(validateSynchronousSoak(samples).growthBytes).toBe(0);
+    expect(() => validateSoak(samples)).toThrow();
+    expect(() => validateSynchronousSoak(validSamples())).toThrow();
+    samples[99].rss += 128 * 1024 ** 2;
+    expect(() => validateSynchronousSoak(samples)).toThrow(/128 MiB/);
+  });
+
+  it.each([250_000, 1_000_000])('checks every fixed-size batch at %i rows', rows => {
+    const samples = validSamples().map(sample => ({ ...sample, phase: 'afterCompute', rows }));
+    expect(validateSynchronousSoak(samples, rows).growthBytes).toBe(0);
+    expect(() => validateSynchronousSoak(samples)).toThrow(/schedule/);
+    expect(() => validateSynchronousSoak(samples, 1024)).toThrow(/fixed row count/);
+    samples[2].rows = 1024;
+    expect(() => validateSynchronousSoak(samples, rows)).toThrow(/schedule/);
+    samples[2].rows = rows;
+    samples[99].rss += 128 * 1024 ** 2;
+    expect(() => validateSynchronousSoak(samples, rows)).toThrow(/128 MiB/);
   });
 });

@@ -1289,6 +1289,23 @@ pub fn scalar_vector_into(
     Ok(())
 }
 
+// Leave room for the small, longer-lived results of the first dense
+// computation. Otherwise they can split a just-freed matrix allocation,
+// forcing linear memory to grow by a second full matrix on the next call.
+thread_local! {
+    static DENSE_HEADROOM: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+#[wasm_bindgen(js_name = denseHeadroom)]
+pub fn dense_headroom(reserve: bool) {
+    let mut space = Vec::new();
+    if reserve {
+        // Best effort only. The reservation never holds input data.
+        let _ = space.try_reserve_exact(1024 * 1024);
+    }
+    DENSE_HEADROOM.set(space);
+}
+
 // A private, single-owner import. Reads borrow it until either the facade
 // requests its ordinary handle or a derived matrix needs a host snapshot.
 #[wasm_bindgen]
@@ -1299,19 +1316,37 @@ pub fn dense_source(data: Vec<f64>, shape: Vec<f64>) -> Result<DenseSource, JsEr
     from_float64_array(data, shape).map(|matrix| DenseSource(Some(matrix)))
 }
 
-#[wasm_bindgen(js_name = denseSnapshot)]
-pub fn dense_snapshot(source: &mut DenseSource) -> Result<js_sys::Float64Array, JsError> {
-    let matrix = source
+fn dense_snapshot_values(source: &mut DenseSource) -> Result<&[f64], JsError> {
+    source
         .0
         .as_mut()
-        .ok_or_else(|| JsError::new("empty dense source"))?;
-    let values = matrix
+        .ok_or_else(|| JsError::new("empty dense source"))?
         .inner
         .unique_f64_slice()
-        .ok_or_else(|| JsError::new("expected an exclusive Float64 import"))?;
-    let snapshot = js_sys::Float64Array::from(values);
+        .ok_or_else(|| JsError::new("expected an exclusive Float64 import"))
+}
+
+#[wasm_bindgen(js_name = denseSnapshot)]
+pub fn dense_snapshot(source: &mut DenseSource) -> Result<js_sys::Float64Array, JsError> {
+    let snapshot = js_sys::Float64Array::from(dense_snapshot_values(source)?);
     source.0 = None;
     Ok(snapshot)
+}
+
+// The adapter supplies a private destination. Keep the source usable if
+// validation fails and drop its Wasm storage only after the copy succeeds.
+#[wasm_bindgen(js_name = denseSnapshotInto)]
+pub fn dense_snapshot_into(
+    source: &mut DenseSource,
+    output: &js_sys::Float64Array,
+) -> Result<(), JsError> {
+    let values = dense_snapshot_values(source)?;
+    if output.length() as usize != values.len() {
+        return Err(JsError::new("invalid dense snapshot length"));
+    }
+    output.copy_from(values);
+    source.0 = None;
+    Ok(())
 }
 
 #[wasm_bindgen(js_name = denseRead)]
@@ -1347,6 +1382,9 @@ pub fn dense_float64(
     ddof: u32,
     keepdims: bool,
 ) -> Result<NdArray, JsError> {
+    // wasm-bindgen has already allocated the matrix argument. Return the
+    // headroom to the allocator before constructing the smaller results.
+    DENSE_HEADROOM.take();
     let width = width as usize;
     if width == 0
         || data.is_empty()
@@ -1384,15 +1422,7 @@ fn dense_result(
     let result = match operation {
         "transposeCopy" => inner.transpose().try_copy(),
         "gram" => blas::matmul(&inner.transpose(), inner),
-        "mean" => reduce(
-            ReduceOp::Mean,
-            inner,
-            &ReduceOptions {
-                axis: Some(vec![0]),
-                keepdims,
-                dtype: None,
-            },
-        ),
+        "mean" => ndarx_core::reduce::dense_matrix_mean(inner, keepdims),
         "std" => stats::std_axis(inner, 0, ddof as usize, keepdims),
         "variance" => stats::var_axis(inner, 0, ddof as usize, keepdims),
         _ => return Err(JsError::new("unsupported dense Float64 operation")),

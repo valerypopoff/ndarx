@@ -103,6 +103,10 @@ withFloat32Scope(s => s.selectRows(Float32Array.of(1), [null], [0], 0, { aligned
 withFloat32Scope(s => s.selectRows(Float32Array.of(1), [[1]], [0], 0));
 const scopedSingle: Float32Array = withFloat32Scope((s: Float32Scope) => {
   const x: ScopedFloat32 = s.from(Float32Array.of(1, 2), [2]);
+  const reversed: ScopedFloat32 = s.transpose(x);
+  s.read(reversed);
+  // @ts-expect-error transpose reverses all axes, with no axes argument
+  s.transpose(x, [0]);
   const series: ScopedFloat32 = s.cumsum(s.diff(x), prefixes);
   s.allclose(x, 1, { atol: 0 });
   s.all(s.isclose(0, x));
@@ -125,6 +129,10 @@ withFloat32Scope(s => s.rowMask(Uint8Array.of(1)));
 withFloat32Scope(async () => 1);
 const scopedResult: Float64Array = withFloat64Scope(s => {
   const x = s.borrow(arrayValue);
+  const reversed: ScopedFloat64 = s.transpose(x);
+  s.read(s.matmul(reversed, x));
+  // @ts-expect-error transpose needs a handle in this scope
+  s.transpose(arrayValue);
   const mask = s.rowMask(Uint8Array.of(1, 0));
   s.read(s.booleanMask(x, mask, [1, 0]));
   s.read(s.booleanMask(x, s.greater(x, x)));
@@ -495,6 +503,10 @@ copyToFloat64Array(response, new Float64Array(3));
 addIntoFloat64Array(response, response, new Float64Array(3));
 withFloat64Scope((s: Float64Scope) => {
   const samples: ScopedFloat64 = s.from(frame, [4]);
+  const full: ScopedSpectrum = s.fft(samples);
+  s.read(full.imag);
+  // @ts-expect-error the scoped full transform takes one real vector
+  s.fft(full);
   const spectrum: ScopedSpectrum = s.rfft(samples);
   const mask: ScopedMask = s.rowMask(new Uint8Array(4));
   return s.read(s.booleanMask(s.irfft(spectrum, 4), mask));

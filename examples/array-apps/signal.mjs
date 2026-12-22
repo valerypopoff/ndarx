@@ -52,13 +52,13 @@ export function vibrationMonitor(length, sampleRate, firstBin, lastBin, method =
   }
   const setup = transfers();
   const useFFT = method === 'fft' || method === 'full' || (method === 'auto' && (bins > 64 || (length === 4096 && bins === 64)));
-  const project = useFFT ? spectrum(length, firstBin, bins, method === 'full' ? np.fft : np.rfft)
+  const project = useFFT ? spectrum(length, firstBin, bins, method === 'full')
     : projection(length, firstBin, bins, setup);
-  function run(samples) {
+  function measure(samples, scope) {
     const scale = 2 ** scaleExponent(vector(samples, length));
-    const io = transfers();
+    const io = transfers(scope);
     const origin = samples[0] / scale;
-    const { amplitudes, span, peak } = project(samples, scale, origin, io);
+    const { amplitudes, span, peak } = project(samples, scale, origin, io, scope);
     if (peak <= 1e-12 * span) throw new RangeError('no AC signal in band');
     const winner = amplitudes.findIndex(value => peak - value <= peak * 1e-12);
     if (scale !== 1) {
@@ -69,13 +69,18 @@ export function vibrationMonitor(length, sampleRate, firstBin, lastBin, method =
     const bin = firstBin + winner;
     return { bin, hz: bin / length * sampleRate, amplitudes, copies: io.counts };
   }
+  // Release the frame, coefficients and views together on success or failure.
+  // Only the independent JS amplitudes escape. The projection bank spans frames.
+  const run = np.tier === 'wasm'
+    ? samples => np.withFloat64Scope(s => measure(samples, s))
+    : samples => measure(samples);
   return { run, setup: setup.counts };
 }
 
-function spectrum(length, firstBin, bins, transform) {
+function spectrum(length, firstBin, bins, full) {
   const centered = new Float64Array(length);
   const band = `${firstBin}:${firstBin + bins}`;
-  return (samples, scale, origin, io) => {
+  return (samples, scale, origin, io, scope) => {
     let sum = 0, span = 0;
     for (let t = 0; t < length; t++) {
       centered[t] = samples[t] / scale - origin;
@@ -84,10 +89,13 @@ function spectrum(length, firstBin, bins, transform) {
     }
     const mean = sum / length;
     for (let t = 0; t < length; t++) centered[t] -= mean;
-    const { real, imag } = transform(io.load(centered, [length]));
+    const ops = scope ?? np;
+    const input = io.load(centered, [length]);
+    const { real, imag } = full ? ops.fft(input) : ops.rfft(input);
+    const readBand = part => io.read(scope ? scope.slice(part, band) : part.getItem(band), [bins]);
     // Reuse the owned real export as the amplitude result.
-    const amplitudes = io.read(real.getItem(band), [bins]);
-    const imaginary = io.read(imag.getItem(band), [bins]);
+    const amplitudes = readBand(real);
+    const imaginary = readBand(imag);
     let peak = 0;
     for (let j = 0; j < bins; j++) {
       amplitudes[j] = Math.hypot(amplitudes[j] / length, imaginary[j] / length) * 2;
@@ -108,11 +116,12 @@ function projection(length, firstBin, bins, setup) {
     }
   }
   const bank = setup.load(basis, [length, 2 * bins]);
-  return (samples, scale, origin, io) => {
+  return (samples, scale, origin, io, scope) => {
+    const ops = scope ?? np;
     const frame = io.load(samples, [1, length]);
-    const shifted = np.subtract(scale === 1 ? frame : np.divide(frame, scale), origin);
-    const centered = np.subtract(shifted, np.mean(shifted));
-    const coefficients = io.read(np.matmul(centered, bank), [1, 2 * bins]);
+    const shifted = ops.subtract(scale === 1 ? frame : ops.divide(frame, scale), origin);
+    const centered = ops.subtract(shifted, ops.mean(shifted));
+    const coefficients = io.read(ops.matmul(centered, scope ? scope.borrow(bank) : bank), [1, 2 * bins]);
     const amplitudes = new Float64Array(bins);
     for (let j = 0; j < bins; j++) {
       amplitudes[j] = Math.hypot(coefficients[2 * j] / length, coefficients[2 * j + 1] / length) * 2;

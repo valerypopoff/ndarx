@@ -369,9 +369,17 @@ both payload sizes and exact RGB output against fresh packages. For
 Wasm byte projections, include `tests/spec/wasm-byte-projection.test.ts`
 and run the [repeated Float64 control](testing.md#repeated-wasm-byte-projections).
 
-For large Float64 ownership changes, run `tests/spec/dense-lifetime.test.ts`
-on both backends. Then run the [installed Wasm lifetime checks](testing.md#installed-wasm-lifetime)
-without exposed GC. Include the first use of each result in timings.
+For large Float64 or scoped view changes, run `tests/spec/dense-lifetime.test.ts`,
+`tests/spec/dense-snapshot.test.ts` and `tests/spec/scoped-transpose.test.ts`
+on both backends.
+Then run the [installed Wasm lifetime checks](testing.md#installed-wasm-lifetime)
+without exposed GC. On Linux x64 Node 24 run the [mixed batches](testing.md#linux-node-24-dense-snapshots)
+both normally and with `--synchronous`. Include a CPU-pinned repeat and the
+two [fixed-size runs](testing.md#installed-wasm-lifetime). Compare process
+peaks across fresh workers and warmed RSS growth within each worker.
+Include the first use of each result in timings. The core allocation test
+`private_dense_mean_avoids_a_full_input_copy` protects the private Wasm
+column mean path. Ordinary reductions retain their layout normalization.
 For [scalar vector operations](storage-invariants.md#large-wasm-float64-vectors),
 also run both [full-size application schedules](testing.md#full-size-signal-and-regression-soaks).
 
@@ -944,6 +952,29 @@ undoubled. For odd lengths the last bin is interior. Use `fft` for
 a full spectrum when reconstructing with `ifft`. Passing the shortened
 spectrum directly to `ifft` changes the transform length.
 
+For repeated real frames, use one `withFloat64Scope` per frame.
+`s.rfft(x)` produces the independent bins and `s.fft(x)` produces all N
+bins for a real vector. For a complex input use the root `fft` function.
+Read each band inside the scope so the import, both components and their
+views can be released together even if the frame is rejected.
+
+```ts
+import { withFloat64Scope } from 'ndarx';
+
+function first64Bins(frame: Float64Array) {
+  if (frame.length < 129) throw new RangeError('need 64 positive frequencies');
+  return withFloat64Scope(s => {
+    const z = s.rfft(s.from(frame, [frame.length]));
+    return { real: s.read(s.slice(z.real, '1:65')), imag: s.read(s.slice(z.imag, '1:65')) };
+  });
+}
+```
+
+These are independent, unnormalized coefficients. The
+[vibration monitor](../examples/array-apps/signal.mjs) also centers and
+scales samples, calculates amplitudes and rejects a flat signal.
+See the [lifetime and latency checks](testing.md#full-size-signal-and-regression-soaks).
+
 Use `irfft(spectrum, length)` to reconstruct a real frame from one-sided
 bins. Both components must be finite C-contiguous Float64 vectors with
 exactly `Math.floor(length / 2) + 1` entries. Supply the original positive
@@ -1444,7 +1475,7 @@ separate backing buffers and test a change in density after the prefix.
 - `from` copies a Float32Array. `borrow` accepts an existing Float32
   array and leaves its lifetime with the caller. `read` returns a fresh
   Float32Array and `keep` returns an independent ndarx array.
-- `slice`, `reshape`, `copy`, arithmetic, dense matrix and vector matmul, mean,
+- `slice`, `reshape`, `transpose`, `copy`, arithmetic, dense matrix and vector matmul, mean,
   standard deviation and their axis reductions follow ordinary Float32
   rules. Comparisons, finiteness checks, byte flags equal to one and
   logical operations produce local masks. Use `booleanMask` for gathers
@@ -1496,9 +1527,16 @@ See [measurements](benchmarking.md#automatic-sensor-projection) and
 
 - `from` takes an isolated Float64Array snapshot. `borrow` accepts an
   existing supported Float64 array and leaves its lifetime with the caller.
-- Use `slice` and `reshape` for views. Arithmetic accepts a handle on the
+- Use `slice`, `reshape` and `transpose` for views. Arithmetic accepts a handle on the
   left and a handle or scalar on the right. Other operations include
-  `matmul`, `cov`, `corrcoef`, `cholesky`, `rfft` and `irfft`.
+  `matmul`, `cov`, `corrcoef`, `cholesky`, `fft` (real input), `rfft` and `irfft`.
+- In either floating-point scope, `s.transpose(x)` reverses all axes like
+  `x.T`. For a dense matrix, `s.matmul(s.transpose(x), x)` computes its
+  Gram matrix without a separate packed transpose. Use
+  `s.copy(s.transpose(x))` when the next operation needs contiguous rows.
+  The [CSV worker](../examples/preview-consumer/analyze.mjs) uses both
+  forms for Float32, with one Wasm scope per iteration. Only independent
+  results leave the scope. See the [measurements](testing.md#node-26-csv-memory).
 - `take(a, indices, axis)` gathers rows or columns in caller order.
   `booleanMask(a, mask, columns?)` accepts the same selectors as the
   supported array method. Use one row mask for features and targets.
@@ -2161,6 +2199,25 @@ the checker never ran. Summarize anonymized findings in the
 [plan](../plan.md#p2-developer-feedback) with impact, reproduction,
 decision and retest status. Prioritize wrong answers, crashes and failed
 supported installations. Request a synthetic reproduction when needed.
+
+## Local package qualification
+
+For an offline Windows x64 and Linux x64 glibc check, start with a clean
+commit and verify a second checkout from its Git bundle. Build the root
+with all three Wasm flavors and build each native addon from that commit.
+Use Debian 12 for the Linux build and check the imported glibc versions.
+Keep the exact archives and their SHA-256 checksums together. Label the
+three-package inventory as partial and keep it separate from a release
+manifest. Never fill absent targets with other revisions or dummy packages.
+
+For each OS on Node 22, 24 and 26, record the actual Node and npm versions,
+installed paths, backend and build identity. Run the source suites, parity
+and [installed application checks](testing.md#installed-application-matrix)
+on native and Wasm. Include [long signal runs](testing.md#node-26-wasm-monitor-lifetime),
+[CSV diagnostics](testing.md#node-26-csv-memory) and the Linux Node 24
+[affinity and fixed-size controls](testing.md#cpu-affinity-and-fixed-sizes).
+Retain failed restores separately when testing another npm version. Only
+the full eight-package rehearsal can qualify the supported platform set.
 
 ## Beta rehearsal
 

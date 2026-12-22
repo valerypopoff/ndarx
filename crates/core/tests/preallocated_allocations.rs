@@ -386,6 +386,19 @@ fn dense_transposed_matmul_does_not_stage_the_full_inputs() -> Result<(), Box<dy
 }
 
 #[test]
+fn private_dense_mean_avoids_a_full_input_copy() -> Result<(), Box<dyn std::error::Error>> {
+    let matrix = NdArray::try_zeros(&[250_000, 8], DType::Float64)?;
+    for keepdims in [false, true] {
+        let (mean, requests) = observe(|| ndarx_core::reduce::dense_matrix_mean(&matrix, keepdims));
+        let mean = mean?;
+        assert!(requests.is_some_and(|r| r.bytes < 4096), "{requests:?}");
+        assert!(!mean.shares_storage(&matrix));
+        assert_eq!(mean.size(), 8);
+    }
+    Ok(())
+}
+
+#[test]
 fn float32_views_statistics_and_gemm_do_not_widen_full_inputs(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let rows = 262_144;

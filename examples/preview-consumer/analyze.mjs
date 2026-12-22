@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setImmediate } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { parentPort } from 'node:worker_threads';
+import { isMarkedAsUntransferable, parentPort } from 'node:worker_threads';
 import { createMemoryTrace } from './memory-trace.mjs';
 import { columnUnit, conditionColumns } from './condition-columns.mjs';
 
@@ -27,6 +27,20 @@ export function readTelemetry(input, dtype = 'float64') {
   // Keep the file as bytes. Decoding the whole file and splitting a million
   // rows leaves a large temporary JS heap competing with native arrays.
   const bytes = readFileSync(input);
+  try {
+    return parseTelemetry(bytes, ArrayType);
+  } finally {
+    // The parser owns the file bytes, never the returned numerical storage.
+    // Release the full-file buffer before loading the backend, even on error.
+    // A small pooled Buffer may share its backing with unrelated data.
+    if (bytes.byteLength === bytes.buffer.byteLength && !isMarkedAsUntransferable(bytes.buffer)) {
+      bytes.buffer.transfer(0);
+    }
+  }
+}
+
+function parseTelemetry(bytes, ArrayType) {
+  const dtype = ArrayType === Float32Array ? 'float32' : 'float64';
   let end = bytes.length;
   while (end && (bytes[end - 1] === 32 || (bytes[end - 1] >= 9 && bytes[end - 1] <= 13))) end--;
   const csv = bytes.subarray(0, end);
@@ -60,7 +74,6 @@ export function readTelemetry(input, dtype = 'float64') {
       values[row * width + column] = represented;
     }
   }
-  // The raw CSV and split strings are not retained during numerical work.
   return { rows, values, maxInputRounding };
 }
 
@@ -196,7 +209,7 @@ export function referenceStatistics(values, rows) {
   return { means, anchors, residualMeans, deviations, correlation };
 }
 
-function calculate(ndarx, values, rows, { units, origins, moments }, reference, trace, iteration) {
+function calculate(ndarx, values, rows, { units, origins, moments }, reference, trace, iteration, scope) {
   const stagesMs = {};
   const timed = (name, operation) => {
     const started = performance.now();
@@ -207,34 +220,39 @@ function calculate(ndarx, values, rows, { units, origins, moments }, reference, 
   };
   const single = values instanceof Float32Array;
   const dtype = single ? 'float32' : 'float64';
+  const ops = scope ?? ndarx;
   const typed = (array) => {
-    assert.equal(array.dtype, dtype, 'unexpected intermediate precision');
+    // Each scope accepts only handles of its own precision. Check the
+    // concrete dtype on the direct path and every exported buffer on both.
+    if (!scope) assert.equal(array.dtype, dtype, 'unexpected intermediate precision');
     return array;
   };
   const exportValues = array => {
-    const result = ndarx.toTypedArray(typed(array));
+    const result = scope ? scope.read(array) : ndarx.toTypedArray(typed(array));
     assert.ok(result instanceof arrayType(dtype));
     return result;
   };
-  const from = single ? ndarx.fromFloat32Array : ndarx.fromFloat64Array;
+  const from = scope?.from ?? (single ? ndarx.fromFloat32Array : ndarx.fromFloat64Array);
   const samples = timed('inputCopy', () => typed(from(values, [rows, width])));
-  // Keep the original orientation for broadcasting and the final product.
-  const lines = single ? timed('statisticsCopy', () => typed(samples.T.copy())) : samples;
+  // Retain the contiguous fast axis for Float32 statistics in both tiers.
+  const lines = single ? timed('statisticsCopy', () =>
+    scope ? scope.copy(scope.transpose(samples)) : typed(samples.T.copy())) : samples;
   const axis = single ? 1 : 0;
-  const columnMeans = timed('mean', () => typed(ndarx.mean(lines, { axis })));
-  const columnScales = timed('std', () => typed(ndarx.std(lines, { axis })));
+  const columnMeans = timed('mean', () => scope ? scope.meanAlong(lines, axis) : typed(ndarx.mean(lines, { axis })));
+  const columnScales = timed('std', () => scope ? scope.stdAlong(lines, axis) : typed(ndarx.std(lines, { axis })));
   const deviations = exportValues(columnScales);
   assert.ok(deviations.every(scale => Number.isFinite(scale) && scale > 0), 'invalid population scale');
   const standardized = timed('standardize', () => {
-    const centered = typed(ndarx.subtract(samples, columnMeans));
+    const centered = typed(ops.subtract(samples, columnMeans));
     trace?.capture('standardize.subtract', iteration);
-    return typed(ndarx.divide(centered, columnScales));
+    return typed(ops.divide(centered, columnScales));
   });
-  // Dense transpose matmul is supported, but the no-copy CSV variant had much
-  // higher ordinary peak RSS. Keep the accepted application control until a
-  // memory-safe improvement is demonstrated; this is not a kernel limitation.
-  const transposed = timed('transposeCopy', () => typed(standardized.T.copy()));
-  const actual = timed('correlationMatmul', () => ndarx.divide(typed(ndarx.matmul(transposed, standardized)), rows));
+  // Wasm releases the view and its owner together at iteration exit.
+  // Keep the native copy, which had lower peak RSS than a native view.
+  if (scope) stagesMs.transposeCopy = 0;
+  const transposed = scope ? timed('transposeView', () => scope.transpose(standardized))
+    : timed('transposeCopy', () => typed(standardized.T.copy()));
+  const actual = timed('correlationMatmul', () => ops.divide(typed(ops.matmul(transposed, standardized)), rows));
   const means = exportValues(columnMeans);
   const correlation = exportValues(actual);
   assert.equal(means.length, width);
@@ -363,9 +381,11 @@ export async function analyzeCsv(input, iterations = 3, expectedTier, { dtype = 
   trace?.capture('beforeIterations');
   const runs = [];
   let result;
+  const withScope = ndarx.tier === 'wasm' && (dtype === 'float32' ? ndarx.withFloat32Scope : ndarx.withFloat64Scope);
   for (let iteration = 0; iteration < iterations; iteration += 1) {
     const numericStarted = performance.now();
-    result = calculate(ndarx, values, rows, transform, reference, trace, iteration + 1);
+    const run = scope => calculate(ndarx, values, rows, transform, reference, trace, iteration + 1, scope);
+    result = withScope ? withScope(run) : run();
     const numericMs = performance.now() - numericStarted;
     runs.push({
       numericMs,

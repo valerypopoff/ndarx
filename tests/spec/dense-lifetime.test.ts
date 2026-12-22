@@ -57,6 +57,17 @@ describe('large dense matrix lifetime', () => {
     // Force the ordinary backend owner before running reference operations.
     unwrapSupportedArray(control);
     const options = { axis: -2, keepdims: true, ddof: 1 };
+    const compareMeans = (x: typeof a, y: typeof a) => {
+      for (const keepdims of [false, true]) {
+        const opts = { axis: -2, keepdims };
+        const actual = np.mean(x, opts), expected = np.mean(y, opts);
+        expect(actual.shape).toEqual(expected.shape);
+        expect(np.toTypedArray(actual)).toEqual(np.toTypedArray(expected));
+      }
+    };
+    compareMeans(a, control);
+    const bias = vector(0.3, 2, -5, 7);
+    compareMeans(np.subtract(a, bias), np.subtract(control, bias));
     for (const op of [np.std, np.variance]) {
       expect(np.toTypedArray(op(a, options))).toEqual(np.toTypedArray(op(control, options)));
     }

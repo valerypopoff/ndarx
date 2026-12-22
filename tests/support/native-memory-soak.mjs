@@ -67,17 +67,26 @@ export function analyticComposition(np, rows, onPhase) {
 }
 
 export function validateSoak(samples) {
+  return validateBatches(samples, 'afterYield');
+}
+
+export function validateSynchronousSoak(samples, fixedRows) {
+  if (fixedRows !== undefined) assert.ok(fixedRows === 250_000 || fixedRows === 1_000_000, 'invalid fixed row count');
+  return validateBatches(samples, 'afterCompute', fixedRows);
+}
+
+function validateBatches(samples, phase, fixedRows) {
   assert.equal(samples.length, SOAK_ROWS.length, 'soak requires all 100 batches');
   for (let i = 0; i < samples.length; i++) {
     const sample = samples[i];
-    assert.equal(sample.phase, 'afterYield');
+    assert.equal(sample.phase, phase);
     assert.equal(sample.batch, i + 1);
-    assert.equal(sample.rows, SOAK_ROWS[i], 'soak row schedule changed');
+    assert.equal(sample.rows, fixedRows ?? SOAK_ROWS[i], 'soak row schedule changed');
     assert.equal(sample.checkedValues, 80);
     assert.ok(Number.isFinite(sample.maximumError) && sample.maximumError >= 0 && sample.maximumError < 1e-12);
     assert.ok(Number.isSafeInteger(sample.rss) && sample.rss > 0 && sample.rss < 1024 ** 3, 'soak exceeded 1 GiB RSS');
   }
-  assert.equal(samples[19].rows, 1_000_000);
+  assert.equal(samples[19].rows, fixedRows ?? 1_000_000);
   assert.equal(samples[99].rows, samples[19].rows, 'compare the same warmed shape');
   const growthBytes = samples[99].rss - samples[19].rss;
   assert.ok(growthBytes < 128 * 1024 ** 2, 'soak retains more than 128 MiB after warmup');

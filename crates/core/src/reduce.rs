@@ -2432,6 +2432,29 @@ fn reduce_axis_exact_integer(
     NdArray::try_from_contiguous_output(out_buffer, out_shape, result_dtype)
 }
 
+/// Column means for a private Wasm matrix already in C order. Borrow the
+/// input for the ordinary axis kernel instead of making a normalization copy.
+#[doc(hidden)]
+pub fn dense_matrix_mean(a: &NdArray, keepdims: bool) -> NdarxResult<NdArray> {
+    if a.ndim() != 2 || a.dtype() != DType::Float64 || !a.is_c_contiguous() {
+        return reduce(
+            ReduceOp::Mean,
+            a,
+            &ReduceOptions {
+                axis: Some(vec![0]),
+                keepdims,
+                dtype: None,
+            },
+        );
+    }
+    let means = reduce_axis(ReduceOp::Mean, a, 0, None)?;
+    if keepdims {
+        means.reshape(&[1, a.shape()[1] as isize])
+    } else {
+        Ok(means)
+    }
+}
+
 /// Reduce along a single axis, producing an (ndim-1)-dimensional result.
 fn reduce_axis(
     op: ReduceOp,
@@ -2858,6 +2881,44 @@ mod tests {
 
     fn arr_1d(data: &[f64]) -> NdArray {
         NdArray::from_f64_vec(data, &[data.len()], DType::Float64).unwrap()
+    }
+
+    #[test]
+    fn dense_matrix_mean_preserves_the_owning_reductions_bits_and_shape() {
+        let rows = crate::accumulation::BLOCK + 17;
+        let mut data = Vec::new();
+        for i in 0..rows {
+            data.extend_from_slice(&[
+                [1e16, 1., -1e16, 3.][i % 4],
+                1e16 + (i % 3) as f64 * 2.,
+                if i == 0 { -f64::from_bits(1) } else { 0. },
+                -0.,
+                if i == 1 { f64::INFINITY } else { 3. },
+                f64::NAN,
+                f64::MAX,
+            ]);
+        }
+        let matrix = NdArray::try_from_f64_contiguous_output(data, vec![rows, 7]).unwrap();
+        let offset = matrix.slice_axis(0, Some(1), None, 1).unwrap();
+        let column = arr_1d(&[1., 3., 5.]).reshape(&[3, 1]).unwrap();
+        for input in [&matrix, &offset, &column, &matrix.transpose()] {
+            for keepdims in [false, true] {
+                let expected = reduce(
+                    ReduceOp::Mean,
+                    input,
+                    &ReduceOptions {
+                        axis: Some(vec![0]),
+                        keepdims,
+                        dtype: None,
+                    },
+                )
+                .unwrap();
+                let actual = dense_matrix_mean(input, keepdims).unwrap();
+                assert_eq!(actual.shape(), expected.shape());
+                assert!(!actual.shares_storage(input));
+                assert_eq!(*actual.read_buffer(), *expected.read_buffer());
+            }
+        }
     }
 
     #[test]

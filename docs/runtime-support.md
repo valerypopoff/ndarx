@@ -71,11 +71,11 @@ The Wasm package is a fallback for Node.js 22, 24 and 26. The retained scalar ar
 
 This does not establish browser, Deno, Bun, edge-worker, or WASI support.
 
-The [installed Float64 checks](testing.md#installed-wasm-lifetime) passed
-on Windows x64 with Node 22 and 24 after the December ownership repair.
-Earlier [memory failures](developer-preview.md#memory-reliability-implementation-2026-10-11)
-remain relevant for eager paths. The local evidence covers specific dense
-matrix operations. Keep the preview limits above for distributed examples.
+The [installed Float64 checks](testing.md#installed-wasm-lifetime) cover
+Windows x64 on Node 22 and 24. The [scoped CSV worker](testing.md#node-26-csv-memory)
+also passed the million-row diagnostic in both precisions on Node 26
+on Windows and Linux x64. These local checks cover specific workflows.
+Keep the preview limits above for distributed examples.
 
 ## Changing the matrix
 

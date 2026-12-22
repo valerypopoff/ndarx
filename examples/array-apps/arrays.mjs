@@ -23,12 +23,13 @@ export function scaleExponent(peak) {
 
 // Count the payloads crossing the public array boundary, not internal
 // allocations. A fresh counter belongs to each setup or request.
-export function transfers() {
+export function transfers(float64Scope) {
   const counts = { importBytes: 0, exportBytes: 0, importMs: 0, exportMs: 0 };
   function load(values, shape) {
     const start = performance.now();
     let array;
-    if (values instanceof Uint8Array) array = np.fromUint8Array(values, shape, 'float32');
+    if (float64Scope) array = float64Scope.from(values, shape);
+    else if (values instanceof Uint8Array) array = np.fromUint8Array(values, shape, 'float32');
     else if (values instanceof Float32Array) array = np.fromFloat32Array(values, shape);
     else array = np.fromFloat64Array(values, shape);
     counts.importMs += performance.now() - start;
@@ -36,11 +37,13 @@ export function transfers() {
     return array;
   }
   function read(array, shape, exportPixels = false, validate = vector) {
-    if (array.dtype !== (exportPixels ? 'float32' : 'float64') || array.shape.join() !== shape.join()) {
+    // Scoped handles are opaque. Validate their exported type, length and values below.
+    if (!float64Scope && (array.dtype !== (exportPixels ? 'float32' : 'float64') || array.shape.join() !== shape.join())) {
       throw new Error('unexpected numerical output');
     }
     const start = performance.now();
-    const values = exportPixels ? np.toUint8ClampedArray(array) : np.toTypedArray(array);
+    const values = float64Scope ? float64Scope.read(array)
+      : exportPixels ? np.toUint8ClampedArray(array) : np.toTypedArray(array);
     counts.exportMs += performance.now() - start;
     counts.exportBytes += values.byteLength;
     const size = shape.reduce((a, b) => a * b, 1);

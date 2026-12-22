@@ -567,7 +567,7 @@
       "numpy": "NumPy array composition analogue",
       "family": "construction",
       "status": "intentional analogue",
-      "scope": "Run synchronous Float32 arithmetic, reductions, slicing and mask selection. Scoped argsort accepts a column key for stable row ranking. selectRows can reuse separate non-shared aligned and packed buffers sized for all rows. Export independent results with read or keep. Private Wasm arrays and masks are released on exit.",
+      "scope": "Run synchronous Float32 arithmetic, reductions, slicing and mask selection. transpose reverses the axes as a scoped view. Scoped argsort accepts a column key for stable row ranking. selectRows can reuse separate non-shared aligned and packed buffers sized for all rows. Export independent results with read or keep. Private Wasm arrays and masks are released on exit.",
       "support": {
         "arguments": ["compute"],
         "dtypes": ["float32"],
@@ -577,7 +577,10 @@
       },
       "deviations": ["Handles are temporary and local to a single synchronous callback."],
       "evidence": {
-        "tests": [{"file": "tests/spec/float32-scope.test.ts", "contains": ["Float32 scope"]}],
+        "tests": [
+          {"file": "tests/spec/float32-scope.test.ts", "contains": ["Float32 scope"]},
+          {"file": "tests/spec/scoped-transpose.test.ts", "contains": ["scoped transpose", "reverses axes"]}
+        ],
         "backends": ["native", "wasm"]
       }
     },
@@ -586,7 +589,7 @@
       "numpy": "NumPy array composition analogue",
       "family": "construction",
       "status": "intentional analogue",
-      "scope": "Run a synchronous Float64 computation. Scoped argsort accepts a column key for stable row ranking. readRows gathers whole rows into an owned flat buffer. Use read for owned JS output or keep for an independent array. readFiniteColumns takes one index or ordered list of alternatives per output. Every output must have a finite value for a row to survive. Supply separate buffers for all input rows and consume the returned prefixes, or omit buffers for owned results. Temporary numeric and boolean handles expire on exit.",
+      "scope": "Run a synchronous Float64 computation. transpose reverses the axes as a scoped view. For a real vector, fft returns all bins and rfft returns the one-sided spectrum. Both components are scoped. Scoped argsort accepts a column key for stable row ranking. readRows gathers whole rows into an owned flat buffer. Use read for owned JS output or keep for an independent array. readFiniteColumns takes one index or ordered list of alternatives per output. Every output must have a finite value for a row to survive. Supply separate buffers for all input rows and consume the returned prefixes, or omit buffers for owned results. Temporary numeric and boolean handles expire on exit.",
       "support": {
         "arguments": ["compute"],
         "dtypes": ["float64"],
@@ -596,7 +599,11 @@
       },
       "deviations": ["No asynchronous callbacks or cross-scope handles. Private Wasm arrays are released on exit."],
       "evidence": {
-        "tests": [{"file": "tests/spec/public-workflows.test.ts", "contains": ["expires scoped handles"]}],
+        "tests": [
+          {"file": "tests/spec/public-workflows.test.ts", "contains": ["expires scoped handles"]},
+          {"file": "tests/spec/signal-lifetime.test.ts", "contains": ["releases private signal arrays", "full FFT components"]},
+          {"file": "tests/spec/scoped-transpose.test.ts", "contains": ["scoped transpose", "releases the Wasm view"]}
+        ],
         "backends": ["native", "wasm"]
       }
     },

@@ -11,7 +11,9 @@
  */
 
 import { join } from 'path';
+import { availableParallelism } from 'node:os';
 import { generatedBuildIdentity } from './build-identity.js';
+import { largeSnapshotBytes, withDenseHeadroom, withSnapshotCleanup } from './dense-snapshot.js';
 import type { INdArray } from './ndarray.js';
 import type { NativeFallbackReason } from './diagnostics.js';
 import { normalizeNdarxError } from './errors.js';
@@ -1373,6 +1375,17 @@ const copyVector = (data: Float64Array): Float64Array => {
   copy.set(data);
   return copy;
 };
+// On Linux x64 Node 24 V8 can defer sweeping several large host snapshots
+// across batches. Keep allocation policy private to this Wasm adapter.
+const manageDenseSnapshots = process.platform === 'linux' && process.arch === 'x64'
+  && process.versions.node.startsWith('24.');
+const singleCpu = bindingTier === 'wasm' && manageDenseSnapshots && availableParallelism() === 1;
+const denseSource = _wrappedBinding.denseSource as (data: Float64Array, shape: number[]) => object;
+const denseHeadroom = _wrappedBinding.denseHeadroom as ((reserve: boolean) => void) | undefined;
+const denseSnapshot = _wrappedBinding.denseSnapshot as (source: object) => Float64Array;
+const denseSnapshotInto = _wrappedBinding.denseSnapshotInto as
+  | ((source: object, output: Float64Array) => void)
+  | undefined;
 export const wasmDense = bindingTier === 'wasm'
   && ['denseFloat64', 'denseSource', 'denseSnapshot', 'denseRead'].every(name => typeof _wrappedBinding[name] === 'function')
   ? Object.freeze({
@@ -1388,8 +1401,21 @@ export const wasmDense = bindingTier === 'wasm'
         } : _wrappedBinding.scalarVector as (data: Float64Array, ops: string, scalars: Float64Array) => Float64Array,
       }) : undefined,
       source: typedArrayFactory<Float64Array, object>(Float64Array,
-        _wrappedBinding.denseSource as (data: Float64Array, shape: number[]) => object),
-      snapshot: _wrappedBinding.denseSnapshot as (source: object) => Float64Array,
+        manageDenseSnapshots ? withDenseHeadroom(denseSource, denseHeadroom, singleCpu) : denseSource),
+      snapshot: manageDenseSnapshots
+        ? withSnapshotCleanup(denseSnapshot, largeSnapshotBytes, 192 * 1024 ** 2,
+          denseSnapshotInto, singleCpu)
+        : denseSnapshot,
+      snapshotRow(row: object, rows: number, width: number): Float64Array {
+        // Page-backed row copies reduced peak RSS between consecutive dense
+        // transforms. Caller-visible exports keep their usual backing.
+        if (manageDenseSnapshots && wasmCopyInto && rows * width * 8 >= largeSnapshotBytes) {
+          const values = boundedVector(width);
+          invokeStableBackendMethod(row, 'toF64TypedArrayInto', [values]);
+          return values;
+        }
+        return invokeStableBackendMethod(row, 'toF64TypedArray') as Float64Array;
+      },
       read: _wrappedBinding.denseRead as (source: object, op: string, ddof: number, keepdims: boolean) => INdArray,
       run: _wrappedBinding.denseFloat64 as (
         data: Float64Array, width: number, center: Float64Array, scale: Float64Array,
