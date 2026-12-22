@@ -1,12 +1,12 @@
 {
-  "generated": "2026-12-21T17:36:06.503Z",
+  "generated": "2026-12-22T13:43:04.815Z",
   "totalTracked": 468,
   "implemented": 439,
   "partial": 6,
   "unsupported": 23,
   "unsupportedOnly": 3,
   "intentionallyOmitted": 20,
-  "totalTests": 2263,
+  "totalTests": 2331,
   "benchmarkEnv": "win32 x64, Node v18.20.8, Python bin python, ndarx 0.0.1 native release build, Vitest bench v2.1.9, profile=local, trimmed-mean across up to 5 Latin-square rounds (5 timed samples per metric per round; micro/1K-style metrics use per-sample median across 5 timed sub-runs), local profile downshifts heavy metrics (>=1,000,000 elements cap reps<=2, max samples=2, adaptive resampling off for heavy metrics), per-harness subprocess isolation for all harnesses (--max-old-space-size=4096), stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1, GC cadence off in isolated mode, min timed window 50ms, adaptive per-metric resampling to RSD <= 6.0% up to 9 samples within 400ms extra budget), adaptive stop on (min rounds 3, p90 RSD <= 6.0%, streak 2).",
   "benchmarkApiSurface": "experimental",
   "benchmarkTally": {

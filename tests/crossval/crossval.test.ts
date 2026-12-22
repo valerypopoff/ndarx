@@ -799,7 +799,7 @@ const FEATURE_SWEEP_OP_TO_NUMPY: Record<string, string> = {
 function assertCase(c: Case) {
   // Keep the supported-root layout interpreter and f32 tolerances in one place.
   if (c.op === 'float32Kernel' || c.op === 'materialize' || c.op === 'lstsq' || c.op === 'solve'
-    || c.op === 'fft' || c.op === 'irfft' || c.op === 'rfft' || c.op === 'ifft' || c.op === 'qr' || c.op === 'svd' || c.op === 'corrcoef' || c.op === 'cov' || c.op === 'cholesky' || c.op === 'median' || c.op === 'percentile'
+    || c.op === 'fft' || c.op === 'irfft' || c.op === 'rfft' || c.op === 'ifft' || c.op === 'qr' || c.op === 'svd' || c.op === 'corrcoef' || c.op === 'cov' || c.op === 'cholesky' || c.op === 'median' || c.op === 'percentile' || c.op === 'nanmedian' || c.op === 'nanpercentile'
       || (c.op === 'booleanMask' && c.args.layout !== undefined)) {
     expect(validateAlphaFixture(c, observeAlphaFixture(supportedApi, c))).toEqual([]);
     return;

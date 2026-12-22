@@ -15,8 +15,14 @@ test('recipe links and API names match the runnable TypeScript sources', async (
   const files = (await readdir(dir)).filter(name => name.endsWith('.ts'));
   assert.deepEqual(files.sort(), Object.keys(recipes).map(name => name + '.ts').sort());
   const readme = await readFile(join(repositoryRoot, 'README.md'), 'utf8');
-  for (const [name, { api }] of Object.entries(recipes)) {
-    assert.ok(readme.includes(`(https://github.com/valerypopoff/ndarx/blob/codex/beta1-rehearsal/examples/recipes/${name}.ts)`), name);
+  const reference = await readFile(join(repositoryRoot, 'docs/api-reference.md'), 'utf8');
+  for (const [name, { api, builds, kitUrl }] of Object.entries(recipes)) {
+    const pinned = 'https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/';
+    const expected = ['camera', 'embeddings'].includes(name) ? null : pinned + `examples/recipes/${name}.ts`;
+    assert.equal(kitUrl, expected);
+    assert.ok(readme.includes(expected ? `(${expected})` : '`npm run recipes -- ' + name + '`'), name);
+    const row = reference.split('\n').find(line => line.includes(`(../examples/recipes/${name}.ts)`));
+    assert.ok(row.includes(builds) && row.includes(expected ?? '| None |'), name);
     const source = await readFile(join(dir, name + '.ts'), 'utf8');
     for (const method of api) assert.match(source, new RegExp(`\\b${method}\\s*\\(`), name);
   }
@@ -30,14 +36,32 @@ test('a checkout without build products can find recipes and explain setup', asy
   for (const [query, expected] of [
     ['missing values', ['repair', 'align', 'clean']],
     ['Float32 labels', ['align']],
+    ['depth camera', ['camera']],
+    ['embedding worker', ['embeddings']],
+    ['cosine similarity', ['embeddings']],
+    ['selectFloat32Rows', ['camera']],
+    ['relative centering', ['project']],
+    ['sparse spike', ['project']],
+    ['clock forecast', ['fit']],
     ['backup readings', ['clean']],
     ['np.argsort', ['rank']],
     ['sensor energy', ['project']],
+    ['Float32 projection', ['project']],
+    ['np.nanpercentile', ['repair']],
+    ['calibration', ['repair']],
+    ['shifted sensors', ['fit']],
     ['FFT', ['filter']],
+    ['remove DC', ['filter']],
+    ['notch', ['filter']],
+    ['np.interp', ['filter']],
     ['np.linalg.lstsq', ['fit']],
     ['least squares', ['fit']],
     ['intercept', ['fit']],
     ['conditionNumber', ['fit']],
+    ['conditioning', ['fit']],
+    ['ndarx.filterFiniteFloat64()', ['clean']],
+    ['raw finite packet', ['clean']],
+    ['top-k', ['rank']],
     ['slice', ['clean']],
     ['posinfCount', ['repair']],
   ]) {
@@ -45,7 +69,13 @@ test('a checkout without build products can find recipes and explain setup', asy
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual([...result.stdout.matchAll(/npm run recipes -- (\w+)/g)].map(m => m[1]), expected, query);
   }
-  assert.equal(run('--list').status, 0);
+  const list = run('--list');
+  assert.equal(list.status, 0);
+  assert.equal(list.stdout.match(/Checkout and frozen kit/g)?.length, 3);
+  assert.equal(list.stdout.match(/Checkout only/g)?.length, 6);
+  assert.match(run('--find', 'conditioning').stdout, /Checkout and frozen kit[\s\S]*6909566\w+\/examples\/recipes\/fit\.ts/);
+  assert.match(run('--find', 'filterFiniteFloat64').stdout, /Checkout only[\s\S]*\/examples\/recipes\/clean\.ts/);
+  assert.match(run('--find', 'camera').stdout, /No frozen example/);
   assert.match(run('rank').stderr, /npm ci.*npm run build:debug/);
   assert.equal(run('--find', 'nonexistent').status, 1);
   assert.equal(run('../rank').status, 1);

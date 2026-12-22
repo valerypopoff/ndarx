@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import recipes from '../examples/recipes/run.cjs';
+import { applicationExpectations } from './beta-policy.mjs';
 import { copyConsumerExamples, resolveNpmCli, run, runConsumerSuites } from './packed-consumer.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -46,6 +47,8 @@ test('standalone recipe survives relocation and a clean install', async t => {
 
   // Compile all recipes as external ESM consumers with the app's own compiler.
   const sources = Object.keys(recipes).map(name => name + '.ts');
+  const expected = applicationExpectations();
+  assert.equal(sources.length, expected.recipes);
   for (const file of sources) await cp(join(root, 'examples/recipes', file), join(copy, file));
   const env = { ...process.env, NODE_PATH: '', NDARX_FORCE_WASM: '', NDARX_EXPECT_TIER: tier };
   run(process.execPath, ['node_modules/typescript/bin/tsc', '--strict', '--target', 'ES2022',
@@ -56,6 +59,12 @@ test('standalone recipe survives relocation and a clean install', async t => {
   }
   t.diagnostic(tier + ' installed recipes: ' + sources.length);
   copyConsumerExamples(root, copy);
-  runConsumerSuites(copy, env, (log, output) => t.diagnostic(log + ' ' + output.match(/^# pass .+$/m)?.[0]));
+  const counts = [];
+  runConsumerSuites(copy, env, (log, output) => {
+    const passed = Number(output.match(/^# pass (\d+)$/m)?.[1]);
+    counts.push(passed);
+    t.diagnostic(log + ' # pass ' + passed);
+  });
+  assert.deepEqual(counts, expected.counts);
   run(process.execPath, ['tests/support/check-observed-regression.mjs', copy], { cwd: root, env });
 });

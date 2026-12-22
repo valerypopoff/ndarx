@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as np from 'ndarx';
 import { withFloat64Scope } from 'ndarx';
 import { prepareForecast } from './prepare.mjs';
-import { fitForecast, predictForecast, trainAndScoreBatch, trainAndScore } from './forecast.mjs';
+import { fitForecast, predictForecast, trainAndScoreBatch, trainAndScore, trainValidatedBatch } from './forecast.mjs';
 
 const close = (x, expected) => assert.ok(Math.abs(x - expected) < 1e-10, `${x} vs ${expected}`);
 
@@ -197,6 +197,16 @@ test('full rank can conceal sensitivity when held-out sensors move independently
     assert.equal(guardOnly.mae, plain.mae);
     assert.equal('conditionWarning' in plain.model, false);
     assert.equal(batch.model.conditionWarning?.code, bits === 28 ? 'ILL_CONDITIONED' : undefined);
+    const limits = { ...opts, maxHoldoutMAE: 1e-8 };
+    if (bits === 28) {
+      assert.throws(() => trainValidatedBatch(...args, limits), e => e.cause?.code === 'ILL_CONDITIONED');
+    } else {
+      const badLabels = data.slice();
+      badLabels[6 * rows + 5] += 10;
+      assert.throws(() => trainValidatedBatch(badLabels, ...args.slice(1), limits), /holdout error/);
+      assert.throws(() => trainValidatedBatch(...args, opts), /maxHoldoutMAE/);
+      assert.deepEqual(trainValidatedBatch(...args, limits).predictions, batch.predictions);
+    }
     assert.deepEqual(batch.model.conditionWarning, ordinary.model.conditionWarning);
     assert.deepEqual(np.toTypedArray(batch.model.coefficients), np.toTypedArray(plain.model.coefficients));
     const d = batch.model.diagnostics;
@@ -225,4 +235,67 @@ test('full rank can conceal sensitivity when held-out sensors move independently
     assert.ok(inRange < 1e-7);
     t.diagnostic(JSON.stringify({ bits, grouped, condition: d.conditionNumber, inRange, shifted }));
   }
+});
+
+test('relative forecasts preserve adjacent timestamps in either role after filtering and reuse', () => {
+  const base = 1_700_000_000, tick = 2 ** -22;
+  for (const reverse of [0, 1]) for (const clock of ['feature', 'target', 'both']) {
+    const x = i => clock === 'target' ? i : base + tick * i;
+    const y = i => clock === 'feature' ? i : base + tick * i;
+    const table = new Float64Array(67 * 4);
+    table.set([0, -1e30, 0, 1e30]);
+    for (let i = 0; i < 66; i++) {
+      const t = i < 64 ? (i + reverse) % 2 : i - 62;
+      table.set([i, x(t), 1, y(t)], (i + 1) * 4);
+    }
+    const original = table.slice();
+    const options = { requireQuality: true, centering: 'relative', diagnostics: true,
+      maxConditionNumber: 2, maxHoldoutMAE: .3 * (clock === 'feature' ? 1 : tick) };
+    const { model, predictions, mae } = trainValidatedBatch(table, 4, 65, [0], options);
+    assert.equal(model.diagnostics.conditionNumber, 1);
+    assert.equal(model.targetReference, y(reverse));
+    assert.deepEqual(np.toTypedArray(model.reference), Float64Array.of(x(reverse)));
+    const check = values => {
+      assert.equal(values.length, 2);
+      for (let i = 0; i < 2; i++) {
+        assert(Math.abs(values[i] - y(i + 2)) < 1e-12 * (clock === 'feature' ? 1 : tick));
+      }
+    };
+    check(predictions);
+    assert.equal(mae, (Math.abs(predictions[0] - y(2)) + Math.abs(predictions[1] - y(3))) / 2);
+    const plain = trainAndScore(table.subarray(4), 4, 64, [0], { centering: 'relative' });
+    check(np.toTypedArray(plain.predictions));
+    const unfiltered = trainAndScoreBatch(table.subarray(4), 4, 64, [0], { centering: 'relative' });
+    check(unfiltered.predictions);
+    assert.deepEqual(table, original);
+    table[table.length - 1] = y(5);
+    assert.throws(() => trainValidatedBatch(table, 4, 65, [0], options), /holdout/);
+    table.fill(0);
+    check(np.toTypedArray(predictForecast(model, np.array([[x(2)], [x(3)]]))));
+    check(predictions);
+  }
+});
+
+test('relative batches keep shifted forecasts guarded and score finite large residuals', () => {
+  const table = Float64Array.of(0, 1, 1, 0, 1, 2, 1, 0, 2, 3, 1, 1e308, 3, 4, 1, -1e308);
+  const options = { requireQuality: true, centering: 'relative', maxConditionNumber: 2, maxHoldoutMAE: 1e308 };
+  assert.equal(trainValidatedBatch(table, 4, 2, [0], options).mae, 1e308);
+  assert.throws(() => trainValidatedBatch(table, 4, 2, [0, 0], options), /rank/);
+  assert.throws(() => trainAndScoreBatch(table, 4, 2, [0], { centering: 'invalid' }), /centering/);
+});
+
+test('a failed last flag cannot leak into relative feature references or reordered predictions', () => {
+  const base = 1_700_000_000, tick = 2 ** -22;
+  const table = Float64Array.of(
+    0, -1e10, 0, -1e10, 1, -1e10,
+    1, base, 1, 10, 1, 5,
+    2, base + tick, 1, 10, 1, 6,
+    3, base, 1, 11, 1, 7,
+    4, base + tick, 1, 11, 1, 8,
+    5, base + 2 * tick, 1, 12, 1, 11);
+  const { model, predictions } = trainAndScoreBatch(table, 6, 5, [1, 0],
+    { requireQuality: true, centering: 'relative' });
+  assert.deepEqual(model.reference.tolist(), [10, base]);
+  close(predictions[0], 11);
+  close(predictForecast(model, np.array([[12, base + 3 * tick]])).item([0]), 12);
 });

@@ -1,6 +1,6 @@
 {
   "numpy_version": "2.2.6",
-  "total_cases": 1377,
+  "total_cases": 1385,
   "cases": [
     {
       "id": "constant_pi",
@@ -16415,6 +16415,347 @@
         ]
       },
       "group": "percentile"
+    },
+    {
+      "id": "nanmedian_all",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          -2.0,
+          8.0,
+          3.0,
+          "NaN",
+          5.0,
+          0.0,
+          9.0,
+          "NaN",
+          8.0,
+          -1.0,
+          -2.0
+        ],
+        "a_shape": [
+          3,
+          4
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": 3.0
+      },
+      "group": "nanmedian"
+    },
+    {
+      "id": "nanmedian_rows",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          -2.0,
+          8.0,
+          3.0,
+          "NaN",
+          5.0,
+          0.0,
+          9.0,
+          "NaN",
+          8.0,
+          -1.0,
+          -2.0
+        ],
+        "a_shape": [
+          3,
+          4
+        ],
+        "axis": -1,
+        "keepdims": true
+      },
+      "expected": {
+        "shape": [
+          3,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          3.0,
+          5.0,
+          -1.0
+        ]
+      },
+      "group": "nanmedian"
+    },
+    {
+      "id": "nanmedian_columns",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          -2.0,
+          8.0,
+          3.0,
+          "NaN",
+          5.0,
+          0.0,
+          9.0,
+          "NaN",
+          8.0,
+          -1.0,
+          -2.0
+        ],
+        "a_shape": [
+          3,
+          4
+        ],
+        "axis": 0,
+        "keepdims": false
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN",
+          5.0,
+          0.0,
+          3.0
+        ]
+      },
+      "group": "nanmedian"
+    },
+    {
+      "id": "nanmedian_cube",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          -2.0,
+          8.0,
+          3.0,
+          "NaN",
+          5.0,
+          0.0,
+          9.0,
+          "NaN",
+          8.0,
+          -1.0,
+          -2.0
+        ],
+        "a_shape": [
+          2,
+          3,
+          2
+        ],
+        "axis": 1,
+        "keepdims": false
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          8.0,
+          3.0,
+          -0.5,
+          8.0
+        ]
+      },
+      "group": "nanmedian"
+    },
+    {
+      "id": "nanpercentile_all",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          -2.0,
+          8.0,
+          3.0,
+          "NaN",
+          5.0,
+          0.0,
+          9.0,
+          "NaN",
+          8.0,
+          -1.0,
+          -2.0
+        ],
+        "a_shape": [
+          3,
+          4
+        ],
+        "q": 97.5
+      },
+      "expected": {
+        "scalar": true,
+        "value": 8.8
+      },
+      "group": "nanpercentile"
+    },
+    {
+      "id": "nanpercentile_rows",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          -2.0,
+          8.0,
+          3.0,
+          "NaN",
+          5.0,
+          0.0,
+          9.0,
+          "NaN",
+          8.0,
+          -1.0,
+          -2.0
+        ],
+        "a_shape": [
+          3,
+          4
+        ],
+        "axis": -1,
+        "keepdims": true,
+        "q": [
+          100,
+          50,
+          0,
+          50
+        ]
+      },
+      "expected": {
+        "shape": [
+          4,
+          3,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          8.0,
+          9.0,
+          8.0,
+          3.0,
+          5.0,
+          -1.0,
+          -2.0,
+          0.0,
+          -2.0,
+          3.0,
+          5.0,
+          -1.0
+        ]
+      },
+      "group": "nanpercentile"
+    },
+    {
+      "id": "nanpercentile_columns",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          -2.0,
+          8.0,
+          3.0,
+          "NaN",
+          5.0,
+          0.0,
+          9.0,
+          "NaN",
+          8.0,
+          -1.0,
+          -2.0
+        ],
+        "a_shape": [
+          3,
+          4
+        ],
+        "axis": 0,
+        "keepdims": false,
+        "q": [
+          50
+        ]
+      },
+      "expected": {
+        "shape": [
+          1,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN",
+          5.0,
+          0.0,
+          3.0
+        ]
+      },
+      "group": "nanpercentile"
+    },
+    {
+      "id": "nanpercentile_cube",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          -2.0,
+          8.0,
+          3.0,
+          "NaN",
+          5.0,
+          0.0,
+          9.0,
+          "NaN",
+          8.0,
+          -1.0,
+          -2.0
+        ],
+        "a_shape": [
+          2,
+          3,
+          2
+        ],
+        "axis": 1,
+        "keepdims": false,
+        "q": [
+          0,
+          10,
+          30,
+          95,
+          100
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          8.0,
+          -2.0,
+          -1.0,
+          -2.0,
+          8.0,
+          -1.0,
+          -0.9,
+          0.0,
+          8.0,
+          1.0,
+          -0.7,
+          4.0,
+          8.0,
+          4.8,
+          -0.050000000000000044,
+          8.9,
+          8.0,
+          5.0,
+          0.0,
+          9.0
+        ]
+      },
+      "group": "nanpercentile"
     },
     {
       "id": "corrcoef_columns",

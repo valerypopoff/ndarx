@@ -11,10 +11,32 @@ const reports = PLATFORM_PACKAGES.flatMap(({target}) => SUPPORTED_NODE_MAJORS.ma
   schema: 1, version: beta, source, manifest, target, node: 'v'+major+'.0.0', npm: '11.12.1',
   registryWrites: 0, extraOnRestore: null, steps,
   applications: ['native','wasm'].map(tier => ({
-    tier, recipes: 7, examples: ['esm','commonjs','typescript'], counts: [33,68,67,5],
+    tier, recipes: 9, examples: ['esm','commonjs','typescript'], counts: [33,68,73,5],
     observed: 'Observed worker regression, 40 held-out predictions, RMSE (ms) 2.421273321837531',
   })),
 })));
+
+test('the frozen beta still requires exactly its original seven recipes', () => {
+  const old = structuredClone(reports);
+  const revision = '690956664f38c9fe81a90d8aee1d7a212d612041';
+  for (const report of old) {
+    report.source = revision;
+    for (const app of report.applications) {
+      app.recipes = 7;
+      app.counts = [33, 68, 67, 5];
+    }
+  }
+  checkReports(old, revision, manifest);
+  for (const [set, rev, otherCount] of [[old, revision, 73], [reports, source, 67]]) {
+    for (const tier of [0, 1]) {
+      const altered = structuredClone(set);
+      altered[0].applications[tier].counts[2] = otherCount;
+      assert.throws(() => checkReports(altered, rev, manifest));
+    }
+  }
+  old[0].applications[0].recipes++;
+  assert.throws(() => checkReports(old, revision, manifest));
+});
 
 test('require every target exactly once per supported runtime', () => {
   assert.equal(reports.length, 21);
@@ -33,7 +55,8 @@ test('reject mixed bundles, skipped checks, writes and inaccurate results', () =
     r => r.extraOnRestore = 'ndarx-linux-x64-gnu',
     r => r.steps = r.steps.slice(1), r => r.applications.pop(), r => r.applications[0].tier = 'wasm',
     r => r.applications[0].recipes--, r => r.applications[1].examples.pop(),
-    r => r.applications[0].counts[1]--, r => r.applications[1].observed += 'x',
+    r => r.applications[0].counts[1]--, r => r.applications[1].counts[2]--,
+    r => r.applications[0].counts.pop(), r => r.applications[1].observed += 'x',
     r => r.applications[1].observed = r.applications[1].observed.replace('2.42','1.42'),
   ]) {
     const altered = structuredClone(reports);

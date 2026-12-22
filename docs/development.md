@@ -10,7 +10,8 @@ then [build](#building) the backends your change affects. Use the
 | Find the code responsible for a behavior | [Architecture and ownership](architecture.md#ownership-map) |
 | Change the supported API | [Product contract](../PRODUCT.md), [API reference](api-reference.md) and [compatibility policy](compatibility.md) |
 | Verify memory, safety or recovery | [Testing](testing.md), [storage invariants](storage-invariants.md) and [worker checks](worker-validation.md) |
-| Run performance comparisons | [Benchmarking](benchmarking.md) and [worker timing](worker-validation.md#summary-worker-latency) |
+| Compare complete jobs with other Node libraries | [Application results](workflow-comparison.md) and [reproduction commands](workflow-comparison.md#reproduction) |
+| Measure individual operations or workers | [Benchmarking](benchmarking.md) and [worker timing](worker-validation.md#summary-worker-latency) |
 | Check a package or a historical candidate | [Package checks](#package-checks) and [release progress](#release-progress) |
 
 ## Supported development toolchain
@@ -77,10 +78,49 @@ before collecting revision-bound evidence. Keep timing runs isolated.
 
 ## Check the TypeScript recipes
 
+The development checkout has nine self-contained recipes. Search with
+`npm run recipes -- --find depth camera` or `--find selectFloat32Rows`
+for [camera](../examples/recipes/camera.ts). It checks owned results and
+reads only the returned XYZ prefix on a reusable frame. Search for
+`relative centering` or `Float32 projection` for [project](../examples/recipes/project.ts).
+Its typed `makeProjector(features, weights)` snapshots the weight matrix,
+widens incoming Float32 rows into private Float64 scratch and returns
+independent Float64 energies. Scratch above 1 MiB shrinks on the eighth
+consecutive valid packet using at most a quarter of its capacity. This
+keeps storage reusable through short gaps and sustained large frames.
+Idle streams retain their workspace until resumed or discarded.
+The helper is example code. Copy it into the application.
+
+Search for `shifted holdout` to run [fit](../examples/recipes/fit.ts).
+For flagged sensor batches see [trainValidatedBatch](../examples/array-apps/README.md#forecast-safeguards).
+It requires caller-selected condition and holdout MAE limits. Prepare
+independent sensor changes after the split. A warning blocks use of the
+new candidate even if its holdout error is small. The ordinary batch
+function retains its reporting-only behavior.
+
+The seven-recipe record below belongs to the frozen beta. Its archived
+checks retain the original count. New local rehearsals require nine.
+
+On Windows x64 all seven compiled recipes ran against the unchanged
+[beta archives](../plan.md#p1-beta-preparation) on native and relaxed
+SIMD Wasm with Node 22.22.3, 24.15.0 and 26.15.1. A single local timing
+pass per tier and major used the [comparison fixtures](workflow-comparison.md#reproduction)
+with the compiled recipe functions. Including conversion back to Float32
+for comparison, 512 projection jobs after 32 warmups gave medians of
+21–33 µs, p95 of 37–72 µs and peak RSS of 47–54 MiB. Calibration with
+128 jobs after 32 warmups gave 157–254 µs, 224–469 µs and 50–59 MiB.
+These are spot checks. Tail times varied and the calibration recipe also
+validates saturation and exports separate arrays. Keep the four-process
+baseline for performance decisions.
+
+Separate Windows Node 22 standalone tests passed after relocation and
+offline reinstall on each tier, including all seven recipes, 173 application
+checks and 40 held-out predictions per tier.
+
 Before installing dependencies, try `npm run recipes -- --find fft`.
 Discovery reads the local catalog without loading ndarx or TypeScript.
 After building, use `npm run recipes` to compile and run the
-[task index](../README.md#choose-a-typescript-recipe) examples. For a
+[task index](api-reference.md#find-a-working-example) examples. For a
 single example use `npm run recipes -- align`. The [recipe project](../examples/recipes/tsconfig.json)
 uses strict Node16 resolution against the built package declarations.
 It deliberately omits the repository source aliases. Output goes to
@@ -90,12 +130,102 @@ in CI set `NDARX_EXPECT_TIER` to catch unexpected fallback.
 Keep each file self-contained, with deterministic input, an assertion
 on the result and an import from `ndarx`. Add its name to
 [`run.cjs`](../examples/recipes/run.cjs) with the task, APIs and search
-terms a caller might know. Update the README task index, then run
+terms a caller might know. Set `kit` to the original example's task or
+`null` if none exists. Supply `checkoutOnly` with the missing feature when
+the current file requires newer declarations. Update the README task index, then run
 `npm run docs:api` and `npm run docs:api:test` to refresh and check the
 [reference links](api-reference.md#find-a-working-example).
 Run both [native and forced Wasm](getting-started.md#exercise-the-nodejs-wasm-fallback)
 before changing the guidance. Use the workflow benchmarks for performance
 claims. Recipe fixtures are intentionally small.
+
+### Check inspection and data exchange
+
+Run `npm run test:ci -- tests/spec/developer-experience.test.ts tests/spec/npy.test.ts`
+and repeat with `npm run test:ci:wasm:all --` followed by the same files.
+The [inspection tests](../tests/spec/developer-experience.test.ts) include a
+100-million-element broadcast view. Logging must sample at most eight values
+or identify pending work without evaluating it. Keep the JSON size checks
+ahead of data access. Preserve logical traversal for strided inputs and
+reject nonfinite JSON values before the serializer silently writes null.
+
+The [NPY tests](../tests/spec/npy.test.ts) include NumPy 2.2.6 bytes and a
+column projection. The [porting example](getting-started.md#exchange-numpy-files)
+runs in both directions. For the local Windows Node 22 check, Python
+generated 216 files from the Cartesian product of three dtypes (`f4`, `f8`,
+`i4`), two byte orders, C and Fortran allocation, format versions 1–3 and
+shapes `()`, `(7,)`, `(2,0)`, `(3,5)`, `(2,3,4)` and `(2,2,2,3)`. Inputs
+included signed zero, NaN and infinities. Both runtimes loaded and saved
+all 216. NumPy verified shape, native-endian dtype and C-order bytes after
+conversion to the output byte order, with `allow_pickle=False`.
+
+An additional Windows Node 22 and 24 spot check used NumPy 2.2.6
+`default_rng(7181)` Float32 normal draws. For each row count in
+`[0,1,2,7,25,96]` and inner width `k` in `[0,1,2,3,13,64,97,384]`,
+draw a matrix `A` then a vector `q`. Compare `A @ q`, `q @ A.T` and
+`q @ q` against NumPy. All 144 products per configuration met
+`abs(error) <= 2e-6 * (max(1, sqrt(k)) + abs(reference))`. The maximum
+absolute differences were 0.000153 on native and 0.000275 on Wasm.
+These observations describe that sample. They do not guarantee identical
+rounding or an error bound for arbitrary data.
+
+### Batch embedding queries
+
+Use `npm run recipes -- embeddings` for the [standalone service example](../examples/recipes/embeddings.ts).
+Transfer the dedicated corpus once. The worker owns a normalized snapshot.
+Clone the small request so the caller can reuse it. Bound requests before
+posting. The recipe tests tied matches, overload, invalid inputs and recovery.
+It does not implement service-level timeouts, worker replacement or an index.
+
+To measure the search itself, run `node benchmarks/embedding-search.mjs batch`
+in the built checkout. The [one-shot comparison](../benchmarks/embedding-search.mjs)
+also accepts `js`, `column`, `vector`, `worker`, `scoped` and `scoped-worker`.
+Repeat with `NDARX_FORCE_WASM=1`. Each fresh process searches 8,192 unit
+vectors with 384 Float32 features for eight pre-normalized queries per request.
+It checks all eight IDs, warms up 12 requests and measures 64. Worker time
+includes messaging. Startup, data generation and normalization are outside
+the timer. Peak RSS covers the whole process. JS streams eight Number
+accumulators per row. The array paths use Float32 and the batch creates
+256 KiB of scores. The corpus has clear winners, so test small margins
+against an independent higher-precision reference before deployment.
+
+Windows x64, Node 22.22.3 and 24.15.0. Each entry is the median of three
+fresh processes, reversing order between passes. Times are median / p95
+milliseconds per eight queries. RSS and callback columns show Node 22 / 24.
+
+| Path | Node 22 ms | Node 24 ms | Peak MiB | Queued callback p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| JS loop | 8.00 / 9.05 | 8.19 / 15.84 | 66 / 59 | 9.09 / 15.90 |
+| Native vectors | 2.46 / 4.81 | 2.59 / 6.51 | 104 / 96 | 4.84 / 6.72 |
+| Native batch | 0.49 / 0.58 | 0.58 / 0.73 | 123 / 116 | 0.59 / 0.74 |
+| Native worker | 0.66 / 0.84 | 0.77 / 1.01 | 133 / 112 | 0.05 / 0.06 |
+| Wasm vectors | 11.81 / 16.39 | 12.47 / 19.63 | 106 / 99 | 16.45 / 19.71 |
+| Wasm batch | 2.33 / 3.24 | 2.50 / 3.73 | 116 / 108 | 3.39 / 3.76 |
+| Wasm worker | 2.47 / 3.88 | 2.38 / 3.50 | 106 / 107 | 0.08 / 0.06 |
+
+For synchronous Wasm batches `withFloat32Scope` reduced peak RSS to
+101 / 95 MiB and medians to 2.02 / 2.08 ms. In the worker the same
+change saved under 2 MiB while Node 24 p95 rose to 6.19 ms. Keep the
+simple worker path. Vector inputs simplify one query. The older column
+shape took 2.34 / 2.28 ms for eight native calls and 11.69 / 13.61 ms
+on Wasm. For throughput, batch. Treat p95 as directional on this host.
+The queued `setImmediate` measures event-loop delay during a request.
+It cannot predict network latency or replace a service load test.
+
+### Check recipe compatibility offline
+
+From the built repository root, point the checker at an already verified,
+extracted root package. For a local consumer, for example, run
+`node scripts/check-recipe-builds.mjs ../my-app/node_modules/ndarx`.
+The checker requires the frozen commit `6909566` in local Git history.
+It reads the seven original files from Git without fetching or switching
+branches. It checks their pinned links and uses strict TypeScript against
+the kit declarations, then checks current files against both builds.
+The expected results are nine current examples on the checkout, seven
+originals on the kit, and three current files on the kit. Any change to
+the set of incompatible files fails the check. It does not install or
+execute the supplied package. For runtime checks run each matching set
+with its own package and verify the selected tier with `showRuntime()`.
 
 The [cross-platform recipe run](https://github.com/valerypopoff/ndarx/actions/runs/50834804545)
 checked the seven recipes from `b644379` on Ubuntu 24.04 x64 (Node 22.23.5
@@ -149,7 +279,7 @@ Update the explicit file list when adding an application. The preview test
 compares it with every application module on disk. The historical 6f8c108
 replay keeps its original three suites and exact counts.
 
-The starter also compiles all seven recipes in the relocated ESM project.
+The starter also compiles the checkout's recipes in the relocated ESM project.
 On npm 11.19.1 a newly generated lock could omit unavailable platform
 packages and then fail `npm ci` even with optional installs disabled.
 The starter records missing optional entries under ndarx and preserves
@@ -157,6 +287,15 @@ the installed archive paths and integrity hashes. Test with a new folder
 and a populated cache. See [standalone installation](getting-started.md#run-outside-the-checkout).
 
 ## Required local checks
+
+After building both backends, run `npm run beta:preflight` from the checkout
+with npm dependencies cached, including TypeScript, Node types and fft.js.
+It runs offline and checks policy, inventory, API reference, docs and archive
+layout before relocating a standalone app on native and Wasm. Repeat after
+README edits. Both installs must run nine recipes and pass 33/68/73/5
+tests. Only the exact frozen kit revision uses seven recipes and 33/68/67/5
+in [report validation](../scripts/beta-policy.mjs). This local check cannot
+qualify a release across platforms or authorize publication.
 
 During development, run focused tests with `npm run test:ci -- <file>`
 or `npm run test:ci -- --force-wasm <file>`. For a full review build
@@ -542,7 +681,7 @@ backends and the
 
 ### Float64 workflows
 
-Import these supported alpha operations from `ndarx`. The legacy
+Import these supported beta operations from `ndarx`. The legacy
 `ndarx/experimental` exports remain aliases. Importing the root alone
 does not install the experimental prototype extensions.
 
@@ -553,6 +692,7 @@ does not install the experimental prototype extensions.
 | Add two contiguous vectors | `addIntoFloat64Array(a, b, output)` | Fills and returns a full-buffer vector |
 | Join two column blocks | `interleaveFloat64Into(left, right, rows, output)` | Fills and returns a disjoint view |
 | Extract finite readings from a raw packet | `filterFiniteFloat64(input)` | Independent exact-length Float64Array |
+| Process a stream of independent readings | `filterFiniteFloat64(input, destination)` | Borrowed finite prefix valid until reuse |
 | Filter a real frame | `filterFloat64Frame(samples, gain, oneSided?, destination?)` | Fresh by default, supplied view on reuse |
 | Summarize projected channels | `projectionMeanSquareFloat64(data, features, weights)` | Fresh vector of mean squared scores |
 
@@ -586,6 +726,13 @@ import, full mask or persistent scratch buffer is needed. Only initialized
 values reach the caller. Keep the final count check and transfer tests
 when changing allocation. Fully finite inputs are copied, including
 subviews. Empty and all-invalid packets return independent empty arrays.
+For immediate consumption, supply a separate non-shared Float64Array with
+capacity for the full packet. The single-pass path writes only finite
+values and returns a fixed-length view at the destination's byte offset.
+Even empty results borrow that storage. Its unused suffix stays untouched.
+Reject invalid views and any common backing buffer before the first write.
+The [reuse measurements](benchmarking.md#reusable-cleaning-buffers)
+compare both lifetimes on each backend.
 Use a row mask or `readFiniteColumns` for aligned features and labels.
 See the [raw cleaning comparison](benchmarking.md#raw-packet-cleaning).
 
@@ -612,6 +759,35 @@ The loader checks 64-feature support separately so older addons can
 still accelerate the first two shapes. Wasm uses the JS implementation. Both paths retain the same summation order.
 See the [fused summary comparison](workflow-comparison.md#fused-sensor-summary)
 for rounding, scratch limits and the four-to-two fast path.
+
+### Relative projection centering
+
+For tightly clustered timestamps or counters use
+`projectionMeanSquareFloat64(data, features, weights, { centering: 'relative' })`.
+The ordinary three-argument call keeps the rounding of the composed
+operations. A midpoint between adjacent Float64 values can round to one
+endpoint and double the measured energy. When a column stays within half
+the magnitude of its first finite, nonzero value, the precision option
+keeps the low part of the mean from the shifted sum. If any such part
+is nonzero, the selector uses a shared JS loop on both tiers. It subtracts
+the high and low parts in sequence, reuses the 128-element reduction
+scratch for scores and compensated sums, and retries overflowing sums.
+Extra storage is one Float64 per feature. This path does not require a
+copy of the input matrix or support from a native addon.
+
+Relative mode also retries nonfinite energy totals when all centers fit
+in one Float64. Only the affected output is recomputed. Before squaring,
+divide each score by a power of two at least as large as the row count.
+Restore the scale after averaging. Two opposite spikes of magnitude
+2⁵¹³ and 4,094 zeros
+give a finite mean square of 2¹⁰¹⁵. Default mode preserves the composed
+result of infinity. This retry cannot repair a score that already
+overflowed during the dot product. See the [overflow measurements](benchmarking.md#projection-square-overflow).
+
+For a new stream, storing timestamps relative to a nearby epoch before
+conversion to Float64 can preserve more precision. No centering method
+can recover differences already lost on import. See the
+[precision checks](benchmarking.md#projection-and-forecast-checks).
 
 ### Reusing a Float64 destination
 
@@ -785,14 +961,21 @@ backing buffer from the input. It is written only on success. See the
 one per full-spectrum bin. Use a symmetric full response for real
 reconstruction. The full path returns only the real component.
 
-For fresh one-sided Wasm results, the helper applies the read-only gain
-in place to each private spectrum component. Exact contiguous Float64
-multiplication can skip the left snapshot when the gain has independent
-storage. The inverse borrows aligned bins and copies on demand for endpoint
-correction or scaling. See the [locking rules](storage-invariants.md) and
-[filter measurements](benchmarking.md#wasm-filter-copies). The final copy
-into a transferable JS array keeps the result independent of Wasm memory.
-The helper owns all intermediate arrays and releases their Wasm
+On either backend the fused kernel handles contiguous one-sided gains
+and ordinary-scale frames up to 65,536 samples. Wasm imports a private
+frame and copies the inverse directly into the final JS destination.
+Fresh results own exact-length transferable storage. For fresh Wasm
+frames the peak scan reads 32-sample views over the original span using
+intrinsic buffer and offset accessors. This adds temporary view objects
+but no sample copies. Check [sustained peaks](benchmarking.md#fresh-wasm-filter-results)
+before flattening this loop or changing block size. The effect depends
+on runtime memory management. Caller-supplied outputs keep the flat scan.
+
+For extreme scaling, longer frames, strided responses or older bindings,
+one-sided Wasm filtering still applies the gain in place to private
+spectrum components. See the [locking rules](storage-invariants.md) and
+[filter measurements](benchmarking.md#wasm-filter-copies).
+The composed helper owns all intermediate arrays and releases their Wasm
 handles in `finally` after copying the output, including the unused
 inverse imaginary vector. Never add the caller's gain, a borrowed
 array or a public result to the cleanup list. Ordinary public FFT
@@ -1005,7 +1188,13 @@ in that column. For sample spread or another axis use shaped `nanstd`.
 
 `js/raw-columns.ts` validates views and snapshots shared inputs. RMS
 uses the shaped kernel's pairwise order in JS, rescaling exceptional
-channels independently. Rust `channel_spread` in `crates/core/src/stats.rs`
+channels independently. When the sum of squares is zero, inspect the
+original samples for silence. Tiny readings can square to zero. Skip
+confirmed zeros only in the peak search. The scaled reduction still
+uses the entire frame to preserve pairwise rounding and the divisor.
+See [mixed vibration latency](benchmarking.md#mixed-vibration-latency).
+
+Rust `channel_spread` in `crates/core/src/stats.rs`
 uses shifted Float64 moments and falls back to the scaled line reduction
 when necessary. Eight-channel batches from 128 rows use row-major passes.
 The native path borrows ordinary input. Wasm copies spread input across
@@ -1153,26 +1342,98 @@ partial blocks when changing the shared pairwise kernel.
 
 ### Scoped Float32 computation
 
-Use one synchronous `withFloat32Scope` callback per frame or batch. The
-[depth camera](../examples/array-apps/depth.mjs) uses one selection for
-a zero-filled image and a compact point cloud.
+Use one synchronous `withFloat32Scope` callback per frame or batch when
+combining operations. For selection alone, use `selectFloat32Rows`
+directly as in the [depth camera](../examples/array-apps/depth.mjs).
+It shares the scoped method's arguments and kernel and avoids creating
+a scope and its methods per frame. Both paths validate the intrinsic
+view length, type, offset and storage after reading caller options.
+For a nonempty rectangular view, checking its element count against
+the byte cap also bounds both dimensions. Shared input, empty views
+and invalid shapes go through the general importer.
 
 - `selectRows(data, ranges, columns, alignedColumn)` reads interleaved
   Float32 rows synchronously. Supply one inclusive finite [min, max]
   pair per column or `null` for finiteness alone. Bounds round to Float32.
-  All columns must pass. The fresh `aligned` plane keeps the requested
-  value or zero for rejected rows. The fresh `selected` array packs
+  All columns must pass. By default both results own fresh storage.
+  The `aligned` plane keeps the requested
+  value or zero for rejected rows. The `selected` array packs
   survivors in input order using the specified zero-based columns,
   including repeats. Shared input is copied once. Ordinary input stays
-  local to the call. Both tiers use the same [two-pass JS implementation](benchmarking.md#fused-float32-row-selection).
+  local to the call. Both tiers use the same JS implementation.
   The four-channel fast path requires two leading finite-only channels,
   three output columns and an aligned range excluding zero. Other layouts
   mark rejects internally with NaN to preserve valid signed zeros.
+  For XYZ output `[0, 1, 2]` aligned on column 2, up to 65,536 rows,
+  the fast path records accepted row numbers in one private Uint16
+  buffer. It grows to at most 128 KiB per module and never holds frame
+  data. Only the current accepted prefix is read. Larger frames retain
+  the aligned-plane scan. See the [depth comparison](benchmarking.md#compact-xyz-gather).
+
+For synchronous consumers, pass a fifth argument to `selectFloat32Rows` or `scope.selectRows` to
+write both outputs in one pass. Allocate these buffers once per frame
+size. The [depth example](../examples/array-apps/depth.mjs) accepts
+the same object as its fourth argument.
+
+```ts
+const destination = {
+  aligned: new Float32Array(pixels),
+  selected: new Float32Array(pixels * 3),
+};
+const filter = (points: Float32Array) =>
+  selectFloat32Rows(points, [null, null, [2 ** -149, 8], [0.8, 1]],
+    [0, 1, 2], 2, destination);
+```
+
+Use attached, non-shared Float32Arrays on separate buffers from each
+other and the input. Lengths must equal the row count and row count
+times the number of requested columns. The returned `aligned` is the
+supplied plane. Read only the returned `selected` view, which covers the
+accepted prefix. Unused capacity may still contain prior values.
+Consume both before the next call. Omit the destination to retain
+independent frames or transfer exact-sized buffers.
+
+Reusable XYZ selection applies to four columns with finite-only X and
+Y, alignment on column 2 and output columns `[0, 1, 2]`. It writes
+accepted triples into the supplied view and sets rejected
+depth values to zero without a row index buffer. The usual loop checks
+eight pixels per iteration and handles any remainder in order.
+
+For at least 1,024 rows and strictly positive lower bounds on depth and
+confidence, the selector samples the first 64 rows. Frequent changes
+between accepted and rejected rows trigger a bitwise loop. Float32
+bit patterns are ordered for these positive intervals. The loop masks
+rejected depths to zero and directs rejected triples to the first
+accepted slot, which it restores before returning. It never touches
+the unused suffix. See the [measurements](benchmarking.md#irregular-xyz-selection).
+
+On Linux x64 Node 22 and 24 and Windows x64 Node 24 with SIMD Wasm,
+two consecutive eligible calls
+using the same depth buffer can trigger a dense path. Both must have
+at least 4,096 rows, fewer than 16 changes and at least 56 accepted
+pixels in the prefix. A weak map remembers just the last density flag
+per backing buffer. This avoids switching kernels on isolated dense
+frames. Sampling and history only affect dispatch. Every pixel is
+checked against the current bounds, even if density changes mid-frame.
+The optional `selectDenseXYZ` binding in `crates/wasm/src/lib.rs`
+checks all four fields of a pixel together and
+uses 4,096-row tiles. One vector store writes XYZ plus confidence to a
+private tile. The next triple overwrites the confidence lane. Copy only
+the accepted XYZ prefix and the full depth plane back to the caller.
+Temporary arrays total 128 KiB plus one Float32 regardless of frame size.
+Other configurations retain the numeric loop for dense frames. Windows
+Node 22 regressed on short runs under contention. Check the
+[Windows](benchmarking.md#dense-xyz-under-cpu-load) and
+[Linux](benchmarking.md#linux-dense-xyz) comparisons
+before changing thresholds. The [short-run comparison](benchmarking.md#direct-float32-selection)
+isolates the effect of removing per-frame scope creation and simplifying
+validation and dispatch. Keep the input and both destinations on
+separate backing buffers and test a change in density after the prefix.
 
 - `from` copies a Float32Array. `borrow` accepts an existing Float32
   array and leaves its lifetime with the caller. `read` returns a fresh
   Float32Array and `keep` returns an independent ndarx array.
-- `slice`, `reshape`, `copy`, arithmetic, dense rank-2 matmul, mean,
+- `slice`, `reshape`, `copy`, arithmetic, dense matrix and vector matmul, mean,
   standard deviation and their axis reductions follow ordinary Float32
   rules. Comparisons, finiteness checks, byte flags equal to one and
   logical operations produce local masks. Use `booleanMask` for gathers
@@ -1342,6 +1603,106 @@ and sample deviations. `choleskyFloat64(data, columns, source)` accepts
 `'samples'` for sample covariance followed by factorization, or
 `'matrix'` for direct factorization. Outputs are owned row-major Float64Arrays.
 
+#### Linear resampling
+
+Run `npm run recipes -- filter` to resample an irregular accelerometer
+packet, reject gaps and remove a DC offset. The recipe's local
+`removeOffset` takes a nonempty finite frame and a separate same-length
+private output. It uses a nearby reference for clustered readings,
+power-of-two scaling at extreme magnitudes and compensated summation.
+It checks the output range before writing. Consume the result before
+reusing the buffer. This removes the mean of each frame, including any
+physical DC component. For a specific tone, the separate FFT example
+rejects 250 Hz at a 1 kHz sample rate while retaining 125 Hz and DC.
+Its single-bin notch assumes the tone lies exactly on a frequency bin.
+See [constant offset removal](benchmarking.md#constant-offset-removal).
+
+Use `interp` from `ndarx`.
+Three Float64Array vectors give a
+fresh Float64 vector without backend imports. Shared storage is
+snapshotted. Three Float64 ndarrays return a Float64 ndarray with
+the query shape. Pass incoming packets directly and use array inputs
+for already resident data. See the [resampling measurements](benchmarking.md#linear-resampling).
+
+```ts
+import { interp, prepareInterp } from 'ndarx';
+
+const clock = Float64Array.of(0, 2, 4, 6);
+const times = Float64Array.of(0, 3, 6);
+const vibration = Float64Array.of(0, 6, 3);
+const aligned = interp(clock, times, vibration); // [0, 4, 5, 3]
+
+// When several channels share both clocks, prepare once per grid.
+const align = prepareInterp(clock, times);
+const horizontal = align(vibration);
+const vertical = align(Float64Array.of(2, 5, 8)); // [2, 4, 6, 8]
+```
+
+`prepareInterp` takes raw Float64Array packets. It copies the visible
+coordinates and records one interval index per query. Retained data costs
+10 bytes per query (12 above 32,767 sample times) plus 8 per sample time.
+For ordinary clocks, the two snapshots and indices occupy separate spans
+of [one private allocation](benchmarking.md#ordered-grid-storage). Shared
+clocks and grids exceeding the combined allocation limit keep separate
+storage. Each individual array still has to fit the allocation limit.
+Each call reads one channel and returns a fresh Float64Array by default.
+Changing the original clocks leaves
+the prepared grid unchanged. Prepare again when timestamps change.
+Drop the function to release its grid. Prefer plain `interp` for a single
+channel. Both routes share the rules below.
+
+Reuse the same function across frames when the clocks are fixed. After
+eight evaluations it gradually replaces private query coordinates with
+fractions measured from the nearer endpoint, finishing by call 40.
+This [speeds up repeated alignment](benchmarking.md#cached-interpolation-fractions)
+without a second weight array. The grid keeps the original tick if reconstruction
+would lose precision. Cancellation, tiny results and nonfinite arithmetic
+still use the ordinary segment checks and exact fallback where needed.
+
+During setup, ordered ticks reuse interval bounds. For jumps, a clock-wide
+spacing estimate can skip a search only after both actual bounds confirm
+the interval. On Node 24, once the cache is complete, grids with a repeating mix of
+knots and interior points can copy exact samples directly in groups of
+eight. A broken pattern, NaN tick or unreconstructable coordinate keeps
+the general loop. Other Node versions retain the general loop throughout.
+Both paths read each channel anew. See the
+[setup and packet measurements](benchmarking.md#interpolation-grid-setup-and-reuse).
+
+For [streaming filters](benchmarking.md#packet-filtering), allocate two
+Float64Arrays of query length outside the loop. Call `align(readings, frame)`
+for a fixed grid or `interp(clock, times, readings, frame)` for changing
+timestamps, then `filterFloat64Frame(frame, gain, true, out)`. Consume
+`out` before the next call. Each function returns its destination by
+identity. The interpolation destination must be attached, non-shared and
+on a different buffer from every input to that call. Invalid grids,
+channels and destinations fail before writing. The ndarray overload
+always returns a fresh array.
+
+Sample times must be finite, strictly increasing and nonempty with
+one reading per time. Sort and resolve duplicates before calling.
+Queries can be unordered. Values outside the grid use constant endpoints.
+An exact knot returns its reading even beside a missing value. NaN
+queries and intervals touching NaN give NaN. Infinite readings propagate
+their sign unless the endpoints have opposite infinities, which give NaN.
+
+The shared JS kernel reuses the current interval and checks the next
+before binary search. It interpolates from the nearer endpoint.
+When a span overflows, the fraction underflows, or cancellation threatens
+precision, the fallback uses exact integer multiples of the smallest
+binary64 subnormal and rounds the quotient to nearest, ties to even.
+This slower path is for exceptional samples. This is linear interpolation
+without an anti-aliasing filter. The frozen beta predates this API.
+
+`js/interpolation.ts` shares the numerical kernel with the broader
+experimental overload. On both backends the array path leases one
+workspace of at most 131,072 doubles (1 MiB) per module instance.
+The query copy becomes the result in place, then the backend takes
+an independent copy. Larger calls use separate snapshots. The lease
+is unavailable to nested calls and restored on error. For fresh vectors
+the supported facade delays the reverse owner lookup until a general
+operation or property access needs it. Check empty shapes, views,
+retained outputs and both import and resident benchmarks when changing it.
+
 #### Fourier implementation
 
 Both bindings call `real_spectrum` for `rfft`. It shares finite checks,
@@ -1382,6 +1743,53 @@ and calibration, and three through six cover healthy and shifted evaluation
 windows. Preserve those offsets when adding scenarios.
 
 ### Median and percentiles
+
+`nanmedian` and `nanpercentile` take the same options as the ordinary
+functions. They skip only NaN within each slice. All-missing slices
+yield NaN. Opposite infinities interpolate to NaN. A one-item list
+keeps its leading dimension, including in the experimental axis API.
+The Rust selector compacts a private vector or gathers valid values
+into one reusable slice buffer. Rebuild both bindings and TypeScript
+together. The private binding names changed so old binaries cannot
+silently ignore the new policy. For repeated imports use
+`s.nanmedianAlong(a, axis)` or `s.nanpercentileAlong(a, q, axis)` inside
+`withFloat64Scope`. See [calibration](benchmarking.md#missing-channel-calibration).
+
+On Wasm, the Float64 scope keeps fresh nonempty matrix imports and
+their median vectors behind opaque handles. Direct reads copy into
+independent storage. The first general operation on a handle creates
+the usual array wrapper and transfers cleanup to the scope's ownership
+list. On exit, release all remaining raw owners, including on exceptions.
+Borrowed values, deferred sensor sources, empty dimensions and other
+input ranks follow the ordinary path. Never stage a borrowed owner.
+Both paths use the same Rust selection and interpolation. For Wasm
+NaN-skipping reductions with multiple slices, initialize one scratch
+slice once. Write each sample at the current cursor, advance only for
+non-NaNs and pass just the populated prefix to selection. A fully
+missing slice must never reuse the previous slice's values. Native
+and single-slice reductions keep the existing push loop. For fresh matrix
+reductions without `keepdims`, a scalar level produces a vector and a list
+produces a matrix, even for one level. Reads still return independent storage.
+An unscoped scalar reduction frees its private Wasm result after reading
+the number. Never free an array result that escapes to the caller.
+
+The scope creates its handle maps on demand. On exit, mark it closed
+before dropping all four map references. Keep the staged map locally
+just long enough to release its remaining Wasm owners. A captured method
+must reject calls even if the callback or a result getter threw.
+Keep the reduction method
+table in its own factory inside `scopeHandles`. It runs once per scope
+and captures that scope's handles. Moving the literal back into the
+outer function increased typical process peaks in the
+[default allocator comparison](benchmarking.md#default-allocator-on-pinned-node-22).
+Check the
+[Linux controls](benchmarking.md#sustained-wasm-median)
+when changing scope construction, metadata or scalar lifetimes.
+Use the captured Node buffer brand check in `js/allocation-guards.ts`
+for cross-realm typed arrays. Shared matrix imports still take a private
+snapshot and raw median vectors still reject shared storage. See the
+[pinned Node 22 worker](benchmarking.md#pinned-node-22-worker) for the
+opt-in glibc launch setting and reproduction commands.
 
 `median(a)` and `percentile(a, 99)` return numbers. A list such as
 `percentile(a, [50, 99])` adds a leading level dimension, preserving
@@ -1670,6 +2078,79 @@ to study the private normalization kernel.
 The [three-variant experiment](worker-validation.md#persistent-worker-normalization-comparison)
 requires the original worker source. Use the installed checks above for current code.
 
+## Beta publication recovery
+
+Run from the repository root with the retained [P1 files](../plan.md#p1-beta-preparation).
+Keep the exact local P1 summary bytes. The report directory contains the
+21 extracted JSON results. Use a fresh output path for each run.
+
+```sh
+node --test scripts/beta-policy.test.mjs scripts/beta-recovery.test.mjs scripts/application-evidence.test.mjs
+node scripts/rehearse-beta-recovery.mjs target/beta-bundle/release-packages target/p1-reports target/p1-rehearsal-summary.json target/recovery-check.json
+```
+
+The [policy](../scripts/beta-recovery.mjs) checks the pinned P1 receipt,
+runtime reports, build revision, manifest and all eight tarballs.
+The [runner](../scripts/rehearse-beta-recovery.mjs) uses a disposable
+filesystem registry and a separate Node writer process. No npm client,
+network, credentials or GitHub approval is needed. The result file is
+created exclusively. Preserve it alongside the input evidence.
+
+Each run includes one clean sequence and three interrupted sequences.
+For each of the eight packages the writer exits before storing bytes,
+after storing the version but before tagging, or after tagging without
+returning success. The harness rereads the registry and intent journal.
+It can prove the simulated stop point. In a real incident a missing
+version or tag requires investigation. The clean sequence also withdraws
+the root tag first, checks that recovery stops and retains every version.
+
+Only the writer exits. The reviewer, registry metadata and provenance
+are simulated. This tests ordering and recovery decisions. It cannot
+establish real account access, signing, network propagation, crash
+durability of an operator workstation or a protected approval.
+Follow the [first publication rules](beta.md#first-publication-and-interruption-rules)
+before any future launch. Keep the live channel blocked.
+
+## Beta project feedback
+
+Outside feedback is optional. Use the [solo evaluation](../plan.md#p2-developer-feedback)
+while recruitment is deferred. Preserve the original application, memory
+and blind reports and distinguish them from any future human observations.
+
+If a developer volunteers, use the [participant guide](../scripts/beta-feedback/README.md).
+The maintainer handles outreach. Share the ZIP privately and send the
+outer SHA-256 separately. The checker prints local results only.
+Keep the earlier Windows preview kit separate.
+
+Build from the extracted [P1 run](https://github.com/valerypopoff/ndarx/actions/runs/50868785577)
+artifact `beta-archives`. Place its nine files under `release-packages/`.
+Use a new output filename if the ZIP already exists.
+
+```sh
+node --test scripts/beta-feedback/feedback.test.mjs
+python scripts/beta-feedback/pack.py release-packages ndarx-beta.zip
+```
+
+The packer pins the P1 manifest and verifies all eight archive hashes.
+Only those files, the manifest, checker and two participant documents
+belong in the ZIP. The initial ZIP SHA-256 is
+`b5bb9e0b206f5f10ffabf07b0ff8427ce4366c3be98a9b4975f1d43b23cc5d1a`.
+For a changed kit distribute the new digest. For changed npm archives
+repeat [qualification](#beta-rehearsal) before updating the pins.
+
+Test a fresh extraction with both tiers, including lockfile reinstall.
+On Windows x64 Node 22 both passed offline with cached dependencies.
+The checker rejected an altered archive and a modified lock integrity.
+The local check covers package identity and a smoke calculation. Only
+the developer can assess the actual task and confirm which code ran.
+
+Keep returned forms private. Review the manifest, revision, tier and
+the developer's independent reference. Record setup failures even if
+the checker never ran. Summarize anonymized findings in the
+[plan](../plan.md#p2-developer-feedback) with impact, reproduction,
+decision and retest status. Prioritize wrong answers, crashes and failed
+supported installations. Request a synthetic reproduction when needed.
+
 ## Beta rehearsal
 
 Use the [first beta criteria](beta.md) for `0.1.0-beta.1`. This is a
@@ -1695,11 +2176,13 @@ rejection of beta records in `tests/spec/candidate-record.test.ts`.
    synthetic `0.1.0-beta.0` fixture. Each npm invocation has a cold cache.
 3. Require default and omitted-optional clean installs, all eight
    lockfile entries with the expected integrity, lockfile restore,
-   README examples, seven recipes, the installed suites and held-out
+   README examples, nine recipes, the installed suites and held-out
    regression on each backend. Verify upgrade, withdrawal of `next`,
    rollback, damaged downloads, missing native packages, repair and
    removal. Check the loaded native binary path and a numerical result
-   after every recovery. The only allowed extra package is the other
+   after every recovery. Only the original `6909566` rehearsal expects
+   seven recipes and the earlier application counts.
+   The only allowed extra package is the other
    [Linux libc variant](runtime-support.md#native-targets-and-floors)
    on an npm 10 restore with a missing libc selector. Omitted-optional
    installs must have no platform packages.
@@ -1719,8 +2202,9 @@ rejection of beta records in `tests/spec/candidate-record.test.ts`.
 
 ## Release progress
 
-**Unpublished beta candidate.** See the [beta rehearsal](#beta-rehearsal)
-for current qualification. The [archived alpha campaign](../plan.md#archived-alpha-campaign)
+**npm publication is on hold.** Follow the [product queue](../plan.md#execution-queue).
+The [beta rehearsal](#beta-rehearsal) covers the unpublished archives.
+The [archived alpha campaign](../plan.md#archived-alpha-campaign)
 records unresolved operator questions. Past approvals apply only to
 the original attempts.
 

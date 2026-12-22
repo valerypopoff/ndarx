@@ -1,7 +1,7 @@
 /**
  * Experimental compatibility surface.
  *
- * APIs in this module can change or disappear without the supported alpha
+ * APIs in this module can change or disappear without the supported beta
  * deprecation process. Importing this entry point intentionally installs the
  * broad prototype compatibility layer, including private non-DLPack analogues.
  */
@@ -77,6 +77,9 @@ export {
   irfft,
   rfft,
   percentile,
+  nanmedian,
+  interp,
+  nanpercentile,
   requireArray as require,
   show_runtime,
   take,
@@ -90,7 +93,7 @@ export {
 export * from './api.js';
 export * from './ufunc.js';
 export * from './p2.js';
-export { transpose } from './api.js';
+export { transpose, zerosLike, onesLike, fullLike } from './api.js';
 export { takeAlongAxis, linalg, any, all, countNonzero, isclose, allclose, isnan, nanstd, nanvar, isfinite, logicalAnd, logicalOr, logicalNot } from './p2.js';
 export * from './arena.js';
 export * from './chunked.js';

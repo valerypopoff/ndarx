@@ -2,7 +2,7 @@ import * as np from 'ndarx';
 
 // One row per pixel, in raster order. Depth is in metres and confidence
 // ranges from zero to one. Zero depth is the missing-pixel sentinel.
-export function depthFrame(points, minConfidence = 0.8, maxDepth = 8) {
+export function depthFrame(points, minConfidence = 0.8, maxDepth = 8, destination) {
   if (!(points instanceof Float32Array) || points.length % 4 !== 0) {
     throw new TypeError('expected interleaved Float32 x, y, depth, confidence');
   }
@@ -10,11 +10,9 @@ export function depthFrame(points, minConfidence = 0.8, maxDepth = 8) {
       && Math.fround(maxDepth) > 0 && Number.isFinite(maxDepth) && Number.isFinite(Math.fround(maxDepth)))) {
     throw new RangeError('invalid confidence threshold or depth limit');
   }
-  return np.withFloat32Scope(s => {
-    const { aligned, selected } = s.selectRows(points,
-      [null, null, [2 ** -149, maxDepth], [minConfidence, 1]], [0, 1, 2], 2);
-    return { depth: aligned, xyz: selected };
-  });
+  const ranges = [null, null, [2 ** -149, maxDepth], [minConfidence, 1]];
+  const { aligned, selected } = np.selectFloat32Rows(points, ranges, [0, 1, 2], 2, destination);
+  return { depth: aligned, xyz: selected };
 }
 
 export function depthMask(np, x, y, z, confidence, minConfidence, maxDepth) {

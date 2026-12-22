@@ -16,7 +16,8 @@ There is no public alpha requirement and no prior supported npm version.
   restores](runtime-support.md#native-targets-and-floors).
 - Float64 is the default. Use Float32 only for recorded roles, including
   typed exchange, selection, same-dtype arithmetic, statistics and dense
-  rank-2 multiplication. Use Float64 for solvers, signal processing and
+  matrix and vector multiplication in the checkout. The frozen kit
+  requires rank-2 Float32 pairs. Use Float64 for solvers, signal processing and
   mixed-scale calculations. Boolean masks, Int32 indices and byte image
   conversions have the [listed scopes](tier1-compatibility.json). The
   final v0.1 dtype ambitions do not extend the beta contract.
@@ -43,11 +44,14 @@ There is no public alpha requirement and no prior supported npm version.
    archive starts a new qualification. A report from another commit,
    digest or runtime cannot fill a missing result.
 3. Require clean exact and locked installs with normal selection and
-   omitted optionals, README examples, all seven recipes, all four
+   omitted optionals, README examples, all nine checkout recipes, all four
    application suites, held-out regression, upgrade, withdrawal, rollback,
    integrity failure, fallback, recovery and uninstall. Verify each
    installed tier and the exact runtime revision. The synthetic prior
    version exists only in a loopback fixture. Preserve any failed run.
+   Require 33 CSV, 68 batch, 73 array and 5 finance tests on each tier.
+   Only reports for frozen revision `6909566` use its original seven
+   recipes and 67 array tests. The other three counts stay the same.
 4. Two independent fresh sessions receive only their public task packets.
    Require a valid install from these archives, held-out numerical checks,
    unchanged inputs, failure recovery and agreement on a fresh replay.
@@ -60,6 +64,10 @@ There is no public alpha requirement and no prior supported npm version.
 
 ## Authority and monitoring
 
+**Publication remains disabled.** The [offline rehearsal](development.md#beta-publication-recovery)
+uses the exact P1 files. Its simulated approvals and registry records carry
+no release authority. Leave the alpha tag, handoff and publisher unchanged.
+
 Use a protected, version-specific approval with an independent review of
 the exact manifest and current registry state. Keep ordinary CI read-only.
 The historical alpha operator and candidate records cannot authorize beta.
@@ -67,6 +75,37 @@ Before any write, qualify the beta-specific first-package authority, provenance
 and interruption recovery. Confirm verified ownership, 2FA and recovery access.
 Use [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for
 subsequent releases. Never substitute a long-lived write token.
+
+### First publication and interruption rules
+
+1. Confirm the earlier temporary npm session is revoked. Check the account
+   and all eight names against fresh registry reads. A new launch requires
+   eight available names. Treat access errors, timeouts, name collisions
+   and ambiguous responses as stops. Preserve the reviewed registry snapshot.
+2. Before enabling a live path, require a protected review bound to the
+   owner, source, eight digests, P1 evidence, version, tag, run and attempt.
+   Require a fresh single-use challenge with a maximum 20-minute lifetime.
+   Verify the active run, approval and current state again after confirmation
+   and before each write. Record intent durably, excluding credentials.
+3. Follow the platform order in the retained manifest, then the root.
+   After each action, independently read back the owner, version, exact
+   tags, integrity and downloaded bytes. Require valid registry signatures
+   and verified provenance for the approved source, workflow and artifact.
+   Record confirmation only after verification. Recheck all seven before
+   the root and all eight after it. Never overwrite a version.
+4. On interruption, end the session, verify logout or revoke it, preserve
+   receipts and stop writes. Reconcile all names against the last confirmed
+   prefix and the one pending intent. A matching committed upload needs
+   only a receipt. Any mismatch, gap, unverified provenance, premature
+   root or withdrawn package blocks recovery.
+5. A missing version after a timeout may still appear. Require independent
+   confirmation of non-commit before a fresh upload decision. A missing
+   tag may be an intentional withdrawal. Require evidence of interrupted
+   tagging and a separate approval to restore only `next`. Never infer
+   permission to retry from an absent version or tag. Any further write
+   requires a new protected review against the reconciled state.
+
+### After publication
 
 For a separately approved launch, verify all seven matching platform
 versions and integrities before exposing the root. Keep `latest` untouched.

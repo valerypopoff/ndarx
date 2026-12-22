@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import recipes from '../examples/recipes/run.cjs';
+import { applicationExpectations } from './beta-policy.mjs';
 import { alphaWorkflowSmokeSource } from './alpha-workflow-smoke.mjs';
 import { copyConsumerExamples, run, runConsumerSuites } from './packed-consumer.mjs';
 
@@ -23,7 +24,8 @@ export function installedApplication(cwd, env, tier, revision) {
   assert.equal(exec(['readings.cjs']).replaceAll('\r\n','\n').trim(), '20\n' + tier);
   exec(['-e', alphaWorkflowSmokeSource({ expectedTier: tier, expectedBuildIdentity: revision })]);
   const names = Object.keys(recipes);
-  assert.equal(names.length, 7);
+  const expected = applicationExpectations(revision);
+  assert.equal(names.length, expected.recipes);
   for (const name of names) copyFileSync(join(root, 'examples/recipes',name+'.ts'), join(cwd, name+'.ts'));
   exec([compiler, '--strict', '--target','ES2022','--module','NodeNext','--outDir','dist',
     'readings.ts', ...names.map(n => n+'.ts')]);
@@ -37,7 +39,7 @@ export function installedApplication(cwd, env, tier, revision) {
   runConsumerSuites(cwd, {...env, NDARX_EXPECT_TIER:tier}, (log, output) => {
     counts.push(Number(output.match(/^# pass (\d+)/m)?.[1]));
   });
-  assert.deepEqual(counts, [33,68,67,5]);
+  assert.deepEqual(counts, expected.counts);
   const observed = exec([join(root, 'tests/support/check-observed-regression.mjs'),cwd]);
   assert.match(observed, /40 held-out predictions/);
   return { tier, examples: ['esm','commonjs','typescript'], recipes: names.length, counts, observed: observed.trim() };

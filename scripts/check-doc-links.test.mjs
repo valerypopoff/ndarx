@@ -60,8 +60,9 @@ test('documentation scanning excludes historical local benchmark snapshots only'
 
 test('the packaged README must link to real repository files and anchors', { timeout: 45000 }, async t => {
   const base = 'https://github.com/valerypopoff/ndarx/blob/codex/beta1-rehearsal/';
+  const kit = 'https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/';
   const run = await fixture(t, {
-    'README.md': `[guide](${base}docs/guide.md#missing)\n[recipe](${base}examples/gone.ts)\n`,
+    'README.md': `[guide](${base}docs/guide.md#missing)\n[recipe](${kit}examples/gone.ts)\n`,
     'docs/guide.md': '# Usage\n',
   });
   await assert.rejects(run(), error => {

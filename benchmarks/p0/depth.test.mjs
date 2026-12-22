@@ -21,6 +21,35 @@ test('depth pixels stay aligned and XYZ rows stay in raster order', () => {
   assert.equal(depth[1], 8);
 });
 
+test('consecutive dense camera calls honor new limits and the final partial tile', () => {
+  const rows = 8195, tiny = 2 ** -149;
+  const data = new Float32Array(4 * rows + 2).fill(NaN).subarray(1, -1);
+  const plane = new Float32Array(rows + 2);
+  const cloud = new Float32Array(3 * rows + 2);
+  const dst = { aligned: plane.subarray(1, -1), selected: cloud.subarray(1, -1) };
+  for (let i = 0; i < rows; i++) data.set([-0, -i, tiny, 1], i * 4);
+  data.set([1, 2, 8, 0.8], 4095 * 4);
+  data.set([1, 2, 4, 0.9], 4096 * 4);
+  data.set([Infinity, 0, 2, 1], 8191 * 4);
+  data.set([1, 0, NaN, 1], 8192 * 4);
+  data.set([1, -0, 3, 1], 8194 * 4);
+  const saved = data.slice();
+  for (const [min, max] of [[0.8, 8], [0.9, 4], [1, 3], [0.8, 8]]) {
+    plane.fill(17);
+    cloud.fill(19);
+    const expected = selectDepth(np, np.fromFloat32Array(saved, [rows, 4]), min, max);
+    const result = depthFrame(data, min, max, dst);
+    assert.deepEqual(result, expected);
+    assert.equal(result.depth, dst.aligned);
+    assert.equal(result.xyz.buffer, cloud.buffer);
+    assert.equal(plane[0], 17);
+    assert.equal(plane[rows + 1], 17);
+    assert.equal(cloud[0], 19);
+    assert(cloud.subarray(1 + result.xyz.length).every(x => x === 19));
+    assert.deepEqual(data, saved);
+  }
+});
+
 test('reject invalid frames and recover with empty and threshold-boundary inputs', () => {
   assert.throws(() => depthFrame(new Float64Array(4)), TypeError);
   assert.throws(() => depthFrame(new Float32Array(3)), TypeError);
@@ -31,6 +60,59 @@ test('reject invalid frames and recover with empty and threshold-boundary inputs
   }
   assert.deepEqual(depthFrame(input, 0.7, 0.1).xyz, input.slice(0, 3));
   assert.deepEqual(depthFrame(new Float32Array()), { depth: new Float32Array(), xyz: new Float32Array() });
+});
+
+test('keeps raster order across index limits, changing density and prior outputs', () => {
+  const held = [];
+  for (const rows of [65535, 65536, 65537, 19200, 65, 1]) {
+    const input = new Float32Array(rows * 4);
+    for (const stride of [1, 31, rows, 0]) {
+      const expected = new Float32Array(rows);
+      const points = [];
+      for (let i = 0; i < rows; i++) {
+        const keep = stride !== 0 && (rows - i - 1) % stride === 0;
+        input.set([i, -i, 2, keep ? 1 : 0], i * 4);
+        if (keep) {
+          expected[i] = 2;
+          points.push(i, -i, 2);
+        }
+      }
+      const result = depthFrame(input);
+      assert.deepEqual(result.depth, expected);
+      assert.deepEqual(result.xyz, new Float32Array(points));
+      for (const values of [result.depth, result.xyz]) {
+        assert.equal(values.byteLength, values.buffer.byteLength);
+        assert.notEqual(values.buffer, input.buffer);
+      }
+      if (stride === rows) held.push([result.xyz, rows - 1]);
+    }
+    input.fill(NaN);
+  }
+  for (const [xyz, last] of held) assert.deepEqual(xyz, Float32Array.of(last, -last, 2));
+});
+
+test('reuses offset buffers for shared inputs with irregular depth and confidence', () => {
+  const rows = 19207;
+  const points = new Float32Array(new SharedArrayBuffer((4 * rows + 2) * 4), 4, 4 * rows);
+  const aligned = new Float32Array(rows + 2).fill(-7);
+  const selected = new Float32Array(rows * 3 + 2).fill(-9);
+  const dst = { aligned: aligned.subarray(1, -1), selected: selected.subarray(1, -1) };
+  let seed = 1;
+  for (let i = 0; i < points.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    points[i] = seed / 2 ** 32 * (i % 4 === 2 ? 10 : 1);
+  }
+  for (const min of [0, 0.79, 1]) {
+    const expected = selectDepth(np, np.fromFloat32Array(points.slice(), [rows, 4]), min, 8);
+    const actual = depthFrame(points, min, 8, dst);
+    assert.deepEqual(actual, expected);
+    assert.equal(actual.depth, dst.aligned);
+    assert.equal(actual.xyz.buffer, selected.buffer);
+    assert.equal(aligned[0], -7);
+    assert.equal(aligned.at(-1), -7);
+    assert.equal(selected[0], -9);
+    assert.equal(selected.at(-1), -9);
+  }
 });
 
 test('agrees with ordinary masks across partial blocks, resizes and extreme thresholds', () => {
@@ -49,6 +131,8 @@ test('agrees with ordinary masks across partial blocks, resizes and extreme thre
       const before = input.slice();
       const ref = selectDepth(np, np.fromFloat32Array(before, [rows, 4]), min, max);
       assert.deepEqual(depthFrame(input, min, max), ref);
+      const dst = { aligned: new Float32Array(rows).fill(NaN), selected: new Float32Array(rows * 3) };
+      assert.deepEqual(depthFrame(input, min, max, dst), ref);
       assert.deepEqual(input, before);
     }
   }

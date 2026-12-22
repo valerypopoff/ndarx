@@ -729,7 +729,12 @@ def gen_order_stats(op):
         ("cube", a.reshape(2, 3, 2), 1, False, [0, 10, 30, 95, 100]),
     ]:
         opts = {} if axis is None else {"axis": axis, "keepdims": keep}
-        if op == "percentile":
+        if op.startswith("nan"):
+            data = data.copy()
+            data.flat[::4] = np.nan
+            if name == "columns":
+                q = [50]
+        if op.endswith("percentile"):
             opts["q"] = q
         value = getattr(np, op)(data, **opts)
         cases.append({"id": op + "_" + name, "op": op, "args": {
@@ -2094,6 +2099,8 @@ def main():
         ("solve", gen_solve),
         ("median", lambda: gen_order_stats("median")),
         ("percentile", lambda: gen_order_stats("percentile")),
+        ("nanmedian", lambda: gen_order_stats("nanmedian")),
+        ("nanpercentile", lambda: gen_order_stats("nanpercentile")),
         ("corrcoef", gen_corrcoef),
         ("qr", gen_qr),
         ("svd", gen_svd),

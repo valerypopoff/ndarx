@@ -5,6 +5,7 @@
  * primitives and keep behavior deterministic across native and wasm tiers.
  */
 
+import { interpolateArrays, interpolatePacket, interpolateValues } from './interpolation.js';
 import { promoteTypes } from './experimental-dtype-policy.js';
 import type { DTypeLike } from './dtypes.js';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -41,6 +42,8 @@ import {
 } from './allocation-guards.js';
 import {
   NdArray,
+  fromFloat64Array,
+  isTrustedNdArray,
   diag as nativeDiag,
   concatenate as nativeConcatenate,
   kernelRavelMultiIndex as nativeKernelRavelMultiIndex,
@@ -1104,27 +1107,28 @@ export function correlate(a: NdArrayLike, v: NdArrayLike, mode: 'full' | 'same' 
   return convolve(a, reversed, mode);
 }
 
-export function interp(x: NdArrayLike, xp: NdArrayLike, fp: NdArrayLike): NdArrayLike {
-  const xData = flatData(x);
-  const xpData = flatData(xp);
-  const fpData = flatData(fp);
-  if (xpData.length !== fpData.length) throw new Error('xp and fp must have the same length');
-  const n = xpData.length;
-  const out = xData.map((xi) => {
-    if (xi <= xpData[0]) return fpData[0];
-    if (xi >= xpData[n - 1]) return fpData[n - 1];
-    // Binary search
-    let lo = 0;
-    let hi = n - 1;
-    while (lo < hi - 1) {
-      const mid = (lo + hi) >> 1;
-      if (xpData[mid] <= xi) lo = mid;
-      else hi = mid;
-    }
-    const t = (xi - xpData[lo]) / (xpData[hi] - xpData[lo]);
-    return fpData[lo] + t * (fpData[hi] - fpData[lo]);
-  });
-  return makeArray(out, Array.from(x.shape), 'float64');
+function interpolationData(a: NdArrayLike & { toF64TypedArray?(): Float64Array }) {
+  return a.toF64TypedArray?.() ?? a.toF64Array();
+}
+
+/** Piecewise linear interpolation with constant endpoints. Sample positions must strictly increase. */
+export function interp(x: Float64Array, xp: Float64Array, fp: Float64Array): Float64Array;
+export function interp(x: NdArrayLike, xp: NdArrayLike, fp: NdArrayLike): NdArrayLike;
+export function interp(
+  x: Float64Array | NdArrayLike, xp: Float64Array | NdArrayLike, fp: Float64Array | NdArrayLike,
+): Float64Array | NdArrayLike {
+  if (ArrayBuffer.isView(x) && ArrayBuffer.isView(xp) && ArrayBuffer.isView(fp)) {
+    return interpolatePacket(x, xp, fp);
+  }
+  if (ArrayBuffer.isView(x) || ArrayBuffer.isView(xp) || ArrayBuffer.isView(fp)) {
+    throw new TypeError('interp requires three Float64Arrays or three ndarrays');
+  }
+  if (isTrustedNdArray(x) && isTrustedNdArray(xp) && isTrustedNdArray(fp)) {
+    return interpolateArrays(x, xp, fp) as NdArrayLike;
+  }
+  if (xp.ndim !== 1 || fp.ndim !== 1) throw new Error('xp and fp must be vectors');
+  const out = interpolateValues(interpolationData(x), interpolationData(xp), interpolationData(fp));
+  return fromFloat64Array(out, x.shape) as NdArrayLike;
 }
 
 // ---------------------------------------------------------------------------

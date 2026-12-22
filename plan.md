@@ -1,6 +1,6 @@
 # ndarx product plan
 
-Reconciled 2026-12-21. This is the **only current execution queue**.
+Reconciled 2026-12-22. This is the **only current execution queue**.
 [PRODUCT](PRODUCT.md) defines the release contract. The
 [implementation guides](docs/implementation/README.md) give commands and test
 cases, the [competitive plan](docs/competitive-improvement-plan.md) explains
@@ -14,35 +14,288 @@ Make ndarx the first choice for dense CPU array work in Node.js services.
 A developer should be able to install it without Python, port a numerical
 workflow using the typed public API, trust the answers, keep memory bounded
 and recover from a bad request. Show when the whole job is easier or faster
-than the alternatives. The [December assessment](docs/node-readiness-2026-12-14.md)
-compares current evidence with the four original goals.
+than the alternatives. Use the [current workflow comparison](docs/workflow-comparison.md)
+for product decisions and the [earlier assessment](docs/node-readiness-2026-12-14.md)
+for the original goals and candidate history.
 
-**Preparing 0.1.0-beta.1. No npm publication.** Free public GitHub
-test workflows on separate branches and local registry simulations are
-permitted. No release dispatch, real registry writes, signing or tag
-changes. Earlier approval applies only to the original attempt.
-
-The [source comparison](docs/node-readiness-2026-12-14.md#which-build-are-we-evaluating)
-separates the qualified candidate from the development optimizations.
-Development checks do not transfer candidate qualification. Keep
-Float64 as default, Float32 explicit and repeated large workloads native.
+**npm publication stays on hold.** The verified `0.1.0-beta.1` bundle
+is a reference for local evaluation. No release dispatch, registry writes,
+signing or tag changes. Keep Float64 as the default, Float32 explicit and
+repeated large workloads native. Development changes do not inherit beta
+qualification.
 
 ## Execution queue
 
-**Decision on 21 December 2026.** The [first beta](docs/beta.md)
-replaces the public-alpha prerequisite. Require one verified bundle,
-a separate launch decision and real monitoring only after publication.
+### Developer expectations, 22 December
 
-| Priority | Work | Exit evidence |
-| --- | --- | --- |
-| P0 | Consolidate the development API, publication recovery, signed handoff and operator repair | Clean, reproducible revision with offline release tests, application checks and current generated inventories |
-| P0 | Fix finite mean and sample-grid overflow and underflow | Independent scalar, axis, projection and grid checks on native and Wasm. Preserve ordinary rounding and monitor speed and memory. |
-| P0 | Qualify Node 26 alongside 22 and 24 | Exact engine ranges, executable workflow checks and installed application results on each of the seven native targets with Wasm fallback |
-| P1 | Agree the first public version, support boundaries and publishing policy | Decide the beta criteria, tested dtype roles, upgrade and rollback rules, protected authority and post-launch monitoring. Keep private rehearsals distinct from real registry history. |
-| P1 | Prepare npm onboarding | Start the README with a working installed-package example. Align GitHub, docs, types and the release source. |
-| P1 | Qualify the exact release bundle | Verify default and root-only resolution, upgrade, failure, recovery and uninstall on every advertised target. Repeat application and blind checks on the same artifacts. |
-| P2 | Independent developer feedback | Record real integration friction and fixes separately from AI exercises. |
-| P3 | Demand-led features | Require a concrete blocked workflow before expanding the API or tuning a kernel. |
+**Ten improvements implemented locally. Publication remains on hold.**
+See the [reassessment](docs/developer-expectations.md#checkout-follow-up).
+
+- Added bounded logging, logical list export, finite JSON responses and
+  recovery hints for common shape and dtype mistakes.
+- Added typed construction, Float32 Buffer exchange, Float32 vector products,
+  `eye`, the three matching-shape constructors and numeric NPY interchange.
+- Added build and precision guidance, [batched search](examples/recipes/embeddings.ts)
+  and a [worker comparison](docs/development.md#batch-embedding-queries).
+- Windows x64 Node 22 and 24 passed the 13 developer tasks and the offline
+  installed application checks on native and Wasm. The checkout now requires
+  nine recipes and 179 application tests per backend. The verified `6909566`
+  kit still requires its original seven recipes and 173 tests.
+
+The next release decision needs a reviewed clean source revision, one set
+of archives and [qualification](docs/beta.md#acceptance-before-launch) on
+all 21 target and Node pairs. The current working build has no source
+identity. Keep the earlier evidence separate.
+
+### Local readiness follow-up, 22 December
+
+**Five improvements implemented locally. Keep npm on hold.** See the
+[workflow assessment](docs/workflow-comparison.md#current-workflow-assessment).
+
+1. The installed runner, standalone test and report validator share
+   [revision-specific counts](scripts/beta-policy.mjs). That checkout
+   required eight recipes and 179 tests on each backend. Frozen reports
+   for `6909566` still require seven and 173.
+2. The packaged README uses checkout commands for unshipped examples.
+   The seven kit links remain pinned. Verify the archive after README edits.
+3. The refreshed inventory records 2,320 static tests in 124 files.
+   Historical timings are unchanged. [Local preflight](docs/development.md#required-local-checks)
+   passed on Windows x64 Node 22.22.3 and 24.15.0 on both tiers.
+4. The [projector](examples/recipes/project.ts) now shrinks oversized
+   scratch after eight small packets. Check recovery, sustained large
+   frames and bursts with the [stream probes](docs/benchmarking.md#projector-streams).
+5. The [precision guide](docs/getting-started.md#choosing-precision-for-sensor-data)
+   links runnable clock forecasting and sparse spike checks. The same
+   three current recipes still compile against the frozen declarations.
+
+Before a release decision, review the uncommitted source and untracked
+files, capture a clean reproducible revision and rerun the required
+[qualification](docs/beta.md) on one matching set of packages. This is
+separate from the small fixes. The current build reports no source identity.
+
+For each runtime change rerun the [affected jobs](docs/workflow-comparison.md#application-results-after-the-fixes)
+on Node 22 and 24, native and Wasm. Compare median, p95 and peak RSS
+independently, plus input isolation, output lifetime and recovery. Confirm
+promising changes on local Linux before generalizing. Apple Silicon is
+deferred. **Keep all work local and npm publication on hold.**
+
+Retain the [frozen beta baseline](docs/perf-artifacts/workflows-beta-windows.csv).
+Defer further interpolation and depth tuning, broad API expansion and GPU
+work. The [native forecast scope pilot](docs/workflow-comparison.md#native-forecast-scope-pilot)
+cost 22–46 MiB of peak memory and [forcing fresh fused filter results](docs/workflow-comparison.md#reusable-real-fft-filter)
+also raised peak RSS. Preserve the current routes.
+
+## Local implementation record
+
+### Recipe compatibility and discovery
+
+The [task index](docs/api-reference.md#find-a-working-example) and
+`--find` label each build and link the frozen originals by revision.
+Search `conditioning` for fit and `filterFiniteFloat64` for clean.
+[Strict checks](docs/development.md#check-recipe-compatibility-offline)
+and Windows runs on Node 22 and 24, native and Wasm, verified all eight
+checkout recipes, seven frozen originals and the three current files
+that also work on the kit (align, fit and rank). The verified kit is unchanged.
+
+### Projection overflow recovery implemented locally
+
+[Relative mode](docs/development.md#relative-projection-centering) rescales
+scores before squaring when a projected total is nonfinite. Both tiers
+recover 2¹⁰¹⁵ exactly on the sparse spike fixture. Default rounding stays
+compatible with the composed operations. See [tests and timings](docs/benchmarking.md#projection-square-overflow).
+
+### Reusable cleaning buffers implemented locally
+
+The checkout supports [filterFiniteFloat64(input, destination)](js/filter-finite.ts)
+for independent readings on both tiers. The one-argument form still
+returns transferable, owned storage. The [clean recipe](examples/recipes/clean.ts)
+demonstrates prefix reuse and aligned row selection. See [fixed and mixed
+measurements](docs/benchmarking.md#reusable-cleaning-buffers). Keep the
+one-argument form with the frozen kit.
+
+### Limited alert dispatch implemented locally
+
+[rankAlerts](examples/array-apps/README.md#alert-ranking) and the
+[TypeScript recipe](examples/recipes/rank.ts) accept an optional limit.
+For small partial results through 32 rows they keep only the winning
+indices. Larger requests use full ranking. [Windows comparisons](docs/workflow-comparison.md#limited-alert-dispatch)
+on Node 22 and 24 showed lower median, p95 and peak RSS in all 16
+top-32 comparisons. This remains an application helper.
+
+### Relative forecast centering implemented locally
+
+The [forecast example](examples/array-apps/README.md#forecast-safeguards)
+accepts `centering: 'relative'` for predictors and targets with large
+offsets. The first retained training row supplies the references. The
+model preserves them after scope exit and restores the target last.
+Both row orders recover the next two ticks within 1e-12 tick on native
+and Wasm, with independent holdout and rank rejection still enabled.
+See the [local comparison](docs/workflow-comparison.md#relative-forecast-follow-up).
+
+### Reusable interpolation grids implemented locally
+
+[Checked interval estimates and repeating grid patterns](docs/benchmarking.md#interpolation-grid-setup-and-reuse)
+reduced mixed setup p95 by 67–72% on Windows Node 22 and 24. Node 24
+native alignment plus compensated centering now takes 26.5 µs median
+versus 27.6 µs for fixed JS. Keep the periodic loop separate on Node 24
+to avoid Node 22 process peaks. A follow-up [single allocation for grid
+storage](docs/benchmarking.md#ordered-grid-storage) lowered ordered setup
+p95 across all 12 cases by 4–18%, with unchanged retained bytes. Node 24
+packet medians held steady and packet p95 rose by at most 0.7 µs.
+Camera and FFT dispatch remain unchanged.
+Apple Silicon validation remains deferred and npm publication stays on hold.
+
+### First four priorities implemented locally, 22 December
+
+1. [Relative centering](docs/development.md#relative-projection-centering)
+   is opt-in on the fused projection. All 20 clock cases recover the
+   exact expected energy. Default calls keep composed rounding.
+2. The [camera recipe](examples/recipes/camera.ts) covers independent
+   results and valid prefixes in reusable storage. Both depth camera and
+   selectFloat32Rows searches find it.
+3. The [typed projector](examples/recipes/project.ts) accepts variable
+   packet sizes, copies weights once and reuses widened storage. The
+   offset case gives (1, 4) and retained results remain independent.
+4. The [forecast batch example](examples/array-apps/README.md#forecast-safeguards)
+   checks warnings and shifted holdout error before returning a model.
+   The original warning-only route remains available.
+
+See [timing and memory checks](docs/benchmarking.md#projection-and-forecast-checks).
+These changes have no beta qualification. Keep publication on hold.
+
+### Completed local work
+
+
+**Linear interpolation supported locally.** The [filter recipe](examples/recipes/filter.ts)
+now resamples irregular timestamps with [interp](docs/development.md#linear-resampling).
+On Windows Node 22 native the repeated experimental conversion peak
+fell from 72.1 to 56.1 MiB, close to the original 56.0 MiB. The
+[Windows and Linux matrix](docs/benchmarking.md#linear-resampling)
+covers Node 22, 24 and 26 with both backends. Use raw Float64 packets
+for streams. Resident and freshly imported arrays have different costs.
+The supported root gained one operation. The frozen beta is unchanged.
+
+**Reusable interpolation implemented locally.** The
+[filter recipe](examples/recipes/filter.ts) uses `prepareInterp` for two axes.
+[Windows Node 22 and 24 results](docs/benchmarking.md#prepared-interpolation-grids)
+show 3.4–5.8× higher throughput for 8–64 channels sharing shuffled ticks
+including grid setup. Peak RSS rose by up to 2.7 MiB. Prefer `interp`
+for single channels and ordered ticks. The beta archives are unchanged.
+
+**Packet filtering optimized locally.** The [filter recipe](examples/recipes/filter.ts)
+reuses caller-owned alignment and filter buffers. In [4,096-call comparisons](docs/benchmarking.md#packet-filtering)
+on Windows and Linux Node 22 and 24, prepared reuse reduced Wasm peak RSS
+by 31–63 MiB and p95 by 13–28% against the previous fresh alignment path.
+Native improved too. Short Linux Node 22 native p95 varied. Fresh outputs
+remain available and showed no consistent speed gain.
+
+**Depth selection optimized locally.** The [compact XYZ gather](docs/benchmarking.md#compact-xyz-gather)
+records accepted row numbers for up to 65,536 pixels. With fresh buffers
+all mixed 19,200-pixel medians beat JS on Windows and Linux Node 22 and
+24. Dense frames and sustained standard frames on Linux Node 24 remain
+weaker cases. [Caller-owned storage](docs/benchmarking.md#sustained-frames-and-caller-owned-buffers)
+improved speed, p95 and peak over the previous fresh path in every
+sustained standard and mixed case. The [updated reusable selector](docs/benchmarking.md#reusable-xyz-buffers)
+beat the reusable JS loop on standard, mixed and sparse medians in all
+eight configurations. [Adaptive selection](docs/benchmarking.md#irregular-xyz-selection)
+also beats JS on irregular inputs by 37–41% at the median. Dense frames
+remain 8–14% slower. A setup control traced most of the earlier Windows
+Node 24 Wasm peak difference to fixture construction. Keep production
+memory claims separate from benchmark setup.
+
+**Mixed RMS latency checked locally.** [Windows and Linux results](docs/benchmarking.md#mixed-vibration-latency)
+show lower mixed median and p95 on Node 22 and 24 across both backends
+after optimizing silent channels. Short-run p95 varied. Keep the scaled
+JavaScript control and delayed-signal tests for future comparisons.
+
+**Offset removal implemented locally.** The [filter recipe](examples/recipes/filter.ts)
+separates compensated mean subtraction from a 250 Hz notch. On Windows
+Node 22 and 24, [72 processes](docs/benchmarking.md#constant-offset-removal)
+showed 39–48% lower median and 45–52% lower p95 for alignment and
+offset removal versus FFT, with 1.2–2.3 MiB lower peak RSS. The simple
+sum was faster but loses small residuals and can overflow. No public API change.
+
+**Fresh Wasm filtering optimized locally.** The [sustained comparison](docs/benchmarking.md#fresh-wasm-filter-results)
+shows 30–33% lower median, about 42% lower p95 and 6–8 MiB lower
+peak RSS for 4,096-sample notches on Windows Node 22 and 24. Mixed
+sizes also improved. Sampled ArrayBuffer usage rose for 512 samples.
+Fresh results remain independently transferable.
+
+**Dense camera latency investigated locally.** On Windows x64 Node 24,
+[controlled tests](docs/benchmarking.md#dense-xyz-under-cpu-load)
+support using Wasm SIMD for consecutive dense frames with reusable
+buffers. Under contention, warmed dense p95 fell from 81 to 56 µs.
+One-off dense frames stay on the existing loop to protect mixed streams.
+Short runs initially trailed the fixed JS loop at p95. Node 22 retains the
+previous path after a repeat showed worse short-run latency with SIMD.
+
+**Linux x64 camera dispatch enabled locally.** [Ubuntu under WSL](docs/benchmarking.md#linux-dense-xyz)
+showed faster consecutive dense frames with both SIMD Wasm builds on
+Node 22 and 24. Under contention, sustained median time fell 30–33%
+and p95 fell 24–43%. Retained ArrayBuffer memory matched the
+baseline. Mixed timings varied, and short Node 24 dense p95 still
+trailed fixed JS. Keep scalar Wasm, Windows Node 22 and other unverified
+configurations on their existing paths. The frozen beta is unchanged.
+
+**Short dense runs rechecked locally.** [Direct Float32 selection](docs/benchmarking.md#direct-float32-selection)
+now avoids scope creation for single-operation frames. Across four
+processes per variant, Node 24 Wasm beat fixed JS on median and p95 in
+both short and sustained dense runs on Windows and Linux x64, solo
+and under contention. Individual processes varied. Retained buffers
+matched exactly. Peak RSS varied with platform and duration. Keep the
+scoped method for composed workflows and retain the existing SIMD gates.
+
+**NaN-aware percentiles validated locally on Windows and Linux.** The
+[calibration recipe](examples/recipes/repair.ts) uses one scoped reduction
+across sensors. [Node 22, 24 and 26 results](docs/benchmarking.md#missing-channel-calibration)
+show lower median, p95 and peak RSS for the two-level workflow on both
+backends. NumPy fixtures cover both operations. The frozen beta predates
+these additions.
+
+**Sustained Wasm median.** [Linux controls](docs/benchmarking.md#sustained-wasm-median)
+show 11–13% less V8 allocation than the preceding optimization and lower
+median and p95 on Node 22, 24 and 26. Peak RSS was below the original
+build with normal scheduling. Wasm linear memory stayed flat through
+16,384 jobs.
+
+**Pinned Linux Node 22.** With default allocator settings,
+[scope cleanup](docs/benchmarking.md#cpu-4-scope-cleanup) brought short
+CPU 4 peak RSS below the pre-compaction baseline (72.10 → 71.37 MiB),
+with faster median and p95 and exact results. Compared with compaction
+alone, sustained peaks fell on CPUs 4 and 6. Across 60 short pairs,
+peak RSS fell in 33 and aggregate p95 rose 1.79 µs. Recheck both durations
+when changing scope ownership.
+The [two-arena worker](docs/benchmarking.md#pinned-node-22-worker) remains
+an independent opt-in control.
+
+**Remaining validation.** Apple Silicon is deferred while tests stay
+local. Repeat both workloads when a Mac is available. Keep npm publication
+on hold.
+
+**First four improvements implemented locally.** The [workflow comparison](docs/workflow-comparison.md)
+motivated the following changes. These four changes did not alter the
+frozen beta archives.
+
+1. [Projection](examples/recipes/project.ts) widens Float32 packets into
+   reusable Float64 scratch and returns owned energies. The offset case
+   gives `[1, 4]`. Ordinary Float32 calls keep their original semantics.
+2. [Calibration](examples/recipes/repair.ts) preserves partially observed
+   rows, marks unavailable thresholds and checks holdout alarms.
+3. [Onboarding](README.md#status) starts with the verified local kit or
+   checkout. The future npm command follows the runnable example.
+4. [Forecasting](examples/recipes/fit.ts) blocks two full-rank, poorly
+   conditioned designs before prediction and tests both row orders
+   against independent sensor changes.
+
+See the [recipe checks](docs/development.md#check-the-typescript-recipes)
+for the Windows results. No independent adoption measurements are available.
+
+## Beta rehearsal record
+
+The [first beta](docs/beta.md) replaced the public-alpha prerequisite.
+P0–P2 below describe the unpublished rehearsal. Signing, registry writes
+and launch remain on hold. Any future publication requires a separate
+decision on the exact bundle.
 
 ### P0 implementation and acceptance
 
@@ -56,7 +309,7 @@ TypeScript builds. The archived #32 approval grants no authority here.
   24 and 26. The refreshed inventory counts 2,263 test declarations in 121
   files. API drift checks cover all 122 runtime exports. Packaging now checks
   [README destinations](docs/development.md#packaged-readme-links) without
-  shipping example sources. Verify live links when the release source is public.
+  shipping example sources. All 12 linked files matched the public beta branch.
 - **Numerics.** [Regression tests](tests/spec/finite-means.test.ts) cover
   saturated inputs, missing data, views, parallel reductions, projection
   energy, opposite endpoints and subnormal ties. On Windows Node 26.15.1,
@@ -74,16 +327,74 @@ TypeScript builds. The archived #32 approval grants no authority here.
 
 ### P1 beta preparation
 
-- [Policy](docs/beta.md) selects `0.1.0-beta.1` on `next`. Keep `latest`,
-  the historical operator and any public release authority out of rehearsal.
-- [Installed quickstart](README.md#install-and-run) covers ESM, CommonJS,
-  strict TypeScript and backend selection. The candidate is unpublished.
-- [Rehearsal](docs/development.md#beta-rehearsal) requires one SHA and
-  eight archives across 21 runtime pairs. Use the [workflow results](https://github.com/valerypopoff/ndarx/actions?query=branch%3Acodex%2Fbeta1-rehearsal)
-  and two independent blind results bound to that same manifest. Failed
-  or missing rows stay open. A fresh build invalidates prior results.
-- After P1, resolve any launch blockers and obtain separate authorization.
-  P2 is independent developer feedback. P3 requires a concrete use case.
+**Complete for the unpublished rehearsal.** [Policy](docs/beta.md)
+selects `0.1.0-beta.1` on `next`. The [installed quickstart](README.md#install-and-run)
+and [rehearsal](docs/development.md#beta-rehearsal) cover ESM, CommonJS
+and strict TypeScript. No tag or npm release was created.
+
+- [Verified run](https://github.com/valerypopoff/ndarx/actions/runs/50868785577)
+  used [one source](https://github.com/valerypopoff/ndarx/commit/690956664f38c9fe81a90d8aee1d7a212d612041)
+  and eight archives. Manifest SHA-256 was
+  `a8136cd8571632e4763facc15e61e02e60bba29a775c43dea072597ae9fce5b5`.
+  All 21 target and Node pairs passed. Each ran seven recipes, 173
+  installed tests and 40 held-out predictions on native and Wasm.
+  Upgrade and rollback used a synthetic predecessor. All pairs recovered
+  from a corrupt download and a missing native dependency.
+- The [first run](https://github.com/valerypopoff/ndarx/actions/runs/50866481690)
+  caught npm 10 restoring an extra Linux libc package in four jobs. The
+  verified run checks the actual binary path, fallback and all eight lock
+  entries. [Budget for the unused file](docs/runtime-support.md#native-targets-and-floors).
+- On Windows x64, two fresh blind AI sessions on Node 22 installed the
+  native pair and the root alone. They passed 459 and 175 numerical
+  comparisons respectively, each rejected four invalid inputs and both
+  passed replay. Six installed memory checks on Node 22, 24 and 26
+  passed on these archives. These local results apply only to this digest.
+
+Keep publication on hold. Rebuilt archives require fresh evidence.
+
+### P2 developer feedback
+
+**Solo evaluation complete for the P1 bundle. Recruitment is deferred.**
+Follow the [solo maintainer policy](PRODUCT.md#evidence-for-a-solo-maintainer).
+All 21 installation reports, six memory reports and both blind AI
+integrations were rechecked against the [same beta](#p1-beta-preparation).
+These checks cover installation, numerical agreement and recovery.
+We have no independent human reports or evidence of production adoption.
+Keep the [feedback kit](docs/development.md#beta-project-feedback) available
+for future volunteers. No outreach is scheduled or required.
+
+### Beta publication safeguards
+
+**Offline rehearsal passed. Public distribution remains on hold.**
+The [recovery drill](docs/development.md#beta-publication-recovery) used the
+P1 archives on Windows x64 with Node 22.22.3, 24.15.0 and 26.15.1.
+Each run passed a clean sequence, 24 writer interruptions and root-first
+tag withdrawal. Local reports are `target/beta-offline-22.json`,
+`target/beta-offline-24.json` and `target/beta-offline-26.json`.
+The pilot bundle, an altered runtime report and a wrong P1 receipt
+were rejected. No registry writes or public release approvals occurred.
+
+**Read-only preflight on 21 December 2026 at 18:54 UTC.** All eight
+registry names returned 404. This establishes public absence only.
+Recheck before launch. Browser account access and publishing 2FA were
+confirmed. The local CLI returned `ENEEDAUTH`. Any CLI session from
+the [16 December attempts](docs/alpha-candidate-evidence.md#a6-on-run-49798421414)
+has passed [npm's two-hour expiry](https://github.blog/changelog/2025-12-09-npm-classic-tokens-revoked-session-based-auth-and-cli-token-management-now-available/).
+There is no receipt for explicit revocation.
+
+**Protected beta signing remains blocked.** The live `npm-publication`
+environment allows only the `v0.1.0-alpha.1` tag. One reviewer is
+configured, administrator bypass is disabled and self-review is allowed.
+The [beta snapshot](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/.github/workflows/publish-candidate.yml)
+and main both reject beta tags. The beta tag and public GitHub
+attestations for all eight archive digests returned 404. See the local
+receipt `target/beta-readiness-live.json`.
+
+**Open before launch.** Qualify the protected beta approval and signing
+path in isolation, enforce independent review and verify provenance.
+Confirm authenticated CLI identity before any approved npm write.
+The [operator rules](docs/beta.md#first-publication-and-interruption-rules)
+require a separate launch decision. No previous approval carries forward.
 
 ### Performance evidence
 
@@ -154,11 +465,9 @@ with `npm run create:app -- ../my-app rank`. It retains the local archives
 needed to reinstall away from the checkout.
 Keep distribution local.
 
-The [current comparison](docs/workflow-comparison.md) covers seven
-workflows and 52 cases per runtime on Windows Node 22 and 24.
-On Node 24 the Wasm forecast took 228 µs versus 564 µs for Pyodide.
-Native led notch filtering at 42 µs. Both tiers handled all three
-extreme vibration frames, though scaled JS still led on speed.
+The [earlier seven-workflow sweep](docs/perf-artifacts/workflows-windows.csv)
+predates the automatic composition and channel optimizations below. The
+[beta replay](docs/workflow-comparison.md) supersedes those timings.
 
 **Automatic composition now covers the 4×2 sensor summary.** Scoped
 medians fell from 74–84 to 32–41 µs on Windows across both backends
@@ -176,7 +485,8 @@ and [performance comparison](docs/benchmarking.md#alert-ranking).
 
 **Raw channel reductions are available.** [Windows comparisons](docs/benchmarking.md#raw-channel-reductions)
 show roughly 2× faster vibration levels and 3.8–4.6× faster mixed sensor
-spread versus scoped inputs. Node 24 RMS still trails scaled JS after longer warmup.
+spread versus scoped inputs. The earlier Node 24 RMS gap prompted the
+[mixed workload follow-up](docs/benchmarking.md#mixed-vibration-latency).
 
 **Wasm filter readback profiled.** [Filter measurements](docs/benchmarking.md#wasm-filter-copies)
 cover the copies removed during weighting and inverse reconstruction.
@@ -250,6 +560,9 @@ See [timings](docs/benchmarking.md#least-squares-diagnostics) for the
 cost of requesting a report.
 
 ## What changes the order
+
+These older findings explain the application cycle. Keep their regression
+checks. The [execution queue](#execution-queue) sets current priorities.
 
 | Evidence from the [December review](docs/developer-preview.md#code-and-plan-review-2026-12-12) | Consequence |
 | --- | --- |
@@ -727,13 +1040,10 @@ Never combine runs from different candidates into a pass.
 
 ## Scope and release decisions
 
-The local **Windows engineering preview** uses retained archives with matched
-examples. The [worker limits](docs/runtime-support.md#node-targeted-wasm)
-require native for repeated large jobs. Promising
-those jobs on Wasm makes [P3b acceptance](docs/implementation/03-workers-and-lifetime.md#p3b2-test-only-the-justified-prototype)
-a prerequisite. A narrower preview leaves the general Wasm issue open.
-The Windows preview remains local. Keep the protected release machinery
-inactive. A later public version requires a separate decision.
+The Windows preview and P6 below belong to the archived alpha plan.
+Use the [beta criteria](docs/beta.md) for the current unpublished bundle.
+The [worker limits](docs/runtime-support.md#node-targeted-wasm)
+still require native for repeated large jobs.
 
 [P6](docs/implementation/04-preview-and-release.md#p61-prepare-one-cost-reviewed-wider-platform-campaign)
 retains full scope and cost review, clean A3, hosted A4 with root plus seven

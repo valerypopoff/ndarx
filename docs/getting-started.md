@@ -2,6 +2,11 @@
 
 ## Install the beta
 
+If you already have the verified local kit, follow the extracted
+`ndarx-beta/README.md` in a disposable project copy. Run the verification
+before installing and the backend check afterward. A mean of 20 confirms
+the example. Without a kit, [work from source](#work-from-source).
+
 **0.1.0-beta.1 is under test and has not been published.** The npm commands
 in this section describe the intended public install. Use the
 [checkout](#prerequisites) or [local archives](#run-outside-the-checkout) today.
@@ -33,9 +38,25 @@ unreviewed package or silently switch to a moving tag.
 
 ## Work from source
 
-From the repository root, try `npm run recipes -- --find argsort` or
-`npm run recipes -- --list` with Node and npm alone. Open the linked
-[examples](api-reference.md#find-a-working-example) or build below to run them.
+From the repository root, try `npm run recipes -- --find conditioning`,
+`npm run recipes -- --find filterFiniteFloat64` or
+`npm run recipes -- --list` with Node and npm alone. Each result identifies
+compatible builds and links the original kit example when available.
+Run `npm run recipes -- fit` after building to try the conditioning check.
+
+### Match the recipe to your build
+
+The development checkout and the frozen kit share a version string.
+From your app directory, inspect the installed package with
+`node -p "require('ndarx').showRuntime().package.buildIdentity"`.
+A revision starting with `6909566` identifies the frozen build. A null
+identity can occur on a modified checkout. Use that checkout's own files.
+
+The [recipe index](api-reference.md#find-a-working-example) links both sets.
+With the kit you can use today's `align`, `fit` and `rank` files directly.
+For `repair`, `project`, `clean` and `filter`, copy the **frozen example**
+into your TypeScript project. The kit has no camera or embedding recipe. The commands
+under `npm run recipes` run in the source repository.
 
 ## Prerequisites
 
@@ -117,6 +138,11 @@ After building, pick a recipe from the
 `npm run recipes -- repair` checks a two-channel sensor stream. Expect
 two saturated frames and RMS values near 2.5 and 11.31 g.
 
+In the development checkout, `npm run recipes -- camera` prints two
+visible points then one. `npm run recipes -- project` shows a reusable
+Float32 processor and relative Float64 centering. `npm run recipes -- fit`
+tests conditioning and an independent holdout before predicting.
+
 Choose based on where the data lives and what you need to keep.
 
 | Starting point | Use | Ownership |
@@ -131,6 +157,57 @@ for example `[a0, b0, a1, b1]` with width 2 or shape `[2, 2]`.
 Use Float32 when its precision is sufficient. The least-squares and
 frame-filter recipes require Float64. Once values have been rounded to
 Float32, widening cannot recover lost precision.
+
+## Inspect and return results
+
+The following examples use the **development checkout**. Import the
+supported root with `import * as np from 'ndarx'`.
+
+```ts
+const x = np.array(Float32Array.of(1, 2, 3, 4, 5, 6), [2, 3]);
+console.log(x);                      // NdArray<float32> shape=[2, 3] [1, 2, 3, 4, 5, 6]
+console.log(x.T.tolist());           // [[1, 4], [2, 5], [3, 6]]
+console.log(np.argmax(x, { axis: 1 }).tolist()); // [2, 2]
+const scores = np.matmul(x, np.array(Float32Array.of(1, -1, 2)));
+console.log(scores.toJSON());        // { dtype: 'float32', shape: [2], data: [5, 11] }
+```
+
+Node previews at most eight values and may label deferred computations.
+`tolist()` reads up to three axes in logical order, including strided
+columns and Boolean masks. The JS result is independent. JSON keeps the
+shape even for empty arrays. `JSON.stringify(x)` accepts up to 4,096
+values. Use `x.toJSON()` explicitly for up to 1,048,576 values. Both
+reject NaN and infinities. Use `nanToNum` only if replacing them makes
+sense. JSON stringification also turns negative zero into zero. Use
+[NPY](#exchange-numpy-files) to keep special floating values or larger arrays.
+
+`array(view, shape?)` snapshots a typed view. Float32, Float64 and Int32
+preserve their type. A Uint8Array or Buffer supplies byte values widened
+to Float64. For **encoded** floating data use native-endian Buffer exchange.
+
+```ts
+const bytes = np.toBuffer(x.T); // independent Float32 values in logical C order
+const firstPair = np.frombuffer(bytes, { dtype: 'float32', offset: 0, count: 2 });
+console.log(firstPair.tolist()); // [1, 4]
+```
+
+Offset counts bytes. Count selects elements. Both directions copy. A
+request to add shapes `[2,3]` and `[4]` fails because the last dimensions
+differ. Use three column offsets or two row offsets shaped `[2,1]`.
+For mixed floating inputs, widen contiguous Float32 with `.astype('float64')`.
+For a strided input copy it first. Widening cannot restore lost digits.
+
+### Search embeddings off the event loop
+
+Run `npm run recipes -- embeddings` or create an isolated project with
+`npm run create:app -- ../my-search embeddings`. The [worker example](../examples/recipes/embeddings.ts)
+normalizes a resident matrix and accepts up to eight queries per request.
+Each query becomes a row. `np.argmax(np.matmul(queries, corpus.T), { axis: 1 })`
+selects the first best match per row. Keep IDs in JS. Reject busy requests
+before copying another batch. A zero vector fails and the next valid batch
+still returns `up`. For large corpora allow four bytes per query per row
+for the Float32 scores, plus inputs and runtime overhead. Compare close
+matches with a Float64 reference when small margins matter.
 
 ## Prepare a table
 
@@ -282,6 +359,23 @@ const readings = filterFiniteFloat64(Float64Array.of(20, NaN, -0, Infinity, 23))
 // Float64Array [20, -0, 23]
 ```
 
+For streams on the development checkout, allocate once for the largest
+packet. The [cleaning recipe](../examples/recipes/clean.ts) uses this
+two-argument form, which is unavailable in the frozen beta kit.
+
+```js
+const scratch = new Float64Array(4096);
+const packet = Float64Array.of(20, NaN, -0, Infinity, 23);
+const valid = filterFiniteFloat64(packet, scratch);
+console.log(valid); // Float64Array [20, -0, 23]
+```
+
+Use only the returned prefix. The rest of the destination can contain
+older readings. Consume the view before reusing the buffer. For a queue
+or worker transfer, omit the destination to get independent storage.
+Both views must be non-shared and use separate backing buffers. The
+destination must fit every input element even if some values are missing.
+
 When features and labels must stay aligned, select whole rows together.
 
 Use a backup when a primary reading is missing. Drop rows with no
@@ -359,6 +453,11 @@ for timing and memory use.
 
 ## Fit once and predict batches
 
+The [fit recipe](../examples/recipes/fit.ts) also tests a pair of sensors
+that move together during training. A full-rank fit can still fail when
+they move independently. Check the condition number against a limit chosen
+for your application before prediction. Evaluate rejected fits offline.
+
 For a single predictor in a raw Float64Array, run `npm run recipes -- fit`.
 The [recipe](../examples/recipes/fit.ts) adds a column of ones for the
 intercept, rejects dependent columns and flags a poorly conditioned fit.
@@ -392,13 +491,46 @@ function predict({ weights, columns }, test) {
 
 ## Summarize sensor energy
 
+For Float32 packets with a large baseline, run `npm run recipes -- project`.
+The [example](../examples/recipes/project.ts) reuses 128 KiB of private
+storage for 4,096 × 4 readings. It centers in Float64 and returns two
+independent energies. Keep the result in Float64 for large dynamic ranges.
+
 For four sensor channels and two outputs, the
 [scoped summary](development.md#scoped-float64-computation) automatically
 combines projection, squaring and averaging. For final values from raw
 buffers, use `np.projectionMeanSquareFloat64(data, 4, weights)`
 with eight row-major Float64 weights to avoid importing a matrix.
 
+### Choosing precision for sensor data
+
+| Input or goal | What to do | Checkout recipe |
+|---|---|---|
+| Ordinary readings with representable means and squares | Keep default centering for speed and agreement with the composed calculation. | `npm run recipes -- project` |
+| Float32 readings near a large offset | Widen before computing means. Widening cannot recover bits lost during capture. | `makeProjector` in [project](../examples/recipes/project.ts) |
+| Absolute Float64 clocks or sparse spikes whose squares overflow | Pass `{ centering: 'relative' }` to `projectionMeanSquareFloat64`. The recipe checks a half-tick mean and finite energy of 2^1015. | `npm run recipes -- project` |
+| Forecasting one clock from another | Subtract training origins and scale to ticks. Reuse both origins on later batches. Check conditioning and shifted holdout error in ticks before restoring the target origin. | `npm run recipes -- fit` |
+
 ## Reduce interleaved sensor samples
+
+For per-channel alarm thresholds run `npm run recipes -- repair`.
+The [development recipe](../examples/recipes/repair.ts) uses the original
+readings before replacement. It rejects saturation and returns a NaN
+threshold for each offline channel. Check that flag before interpreting
+an alarm count of zero.
+
+```js
+import { array, nanmedian, nanpercentile } from 'ndarx';
+
+const samples = array([[1, NaN, NaN], [NaN, 4, NaN], [3, 8, NaN]]);
+console.log(nanmedian(samples, { axis: 0 }).tolist()); // [2, 6, NaN]
+const limits = nanpercentile(samples, [50, 99], { axis: 0 });
+console.log(limits.shape); // [2, 3], one row per percentile
+```
+
+For repeated frames use `s.nanpercentileAlong(table, [50, 99], 0)`
+inside `withFloat64Scope`. These APIs require the updated checkout.
+The frozen evaluation kit predates them.
 
 Pass the number of channels per row. Each output keeps the input precision.
 
@@ -415,7 +547,10 @@ skips them and reports the total number skipped.
 ## Rank alerts without losing row alignment
 
 Run `npm run recipes -- rank` for the [TypeScript example](../examples/recipes/rank.ts).
-For a flat JavaScript result, pass the severity column directly to
+Use its local `rankAlerts(samples, 2)` helper for the two highest severity
+pairs. It selects up to 32 winners without sorting the entire queue.
+See the [four-field example](../examples/array-apps/README.md#alert-ranking)
+for timestamps and readings. For a full ranking, pass the severity column to
 scoped `argsort`. The scope chooses how to read it on each backend.
 
 ```js
@@ -439,7 +574,7 @@ const rows = np.array([[8, 101], [9, 102], [8, 103], [NaN, 104]]);
 const order = np.argsort(rows.getItem(':,0'), { descending: true });
 const ranked = np.take(rows, order, 0);
 np.toTypedArray(order); // Int32Array [1, 0, 2, 3]
-ranked.getItem(':,1').copy().tolist(); // [102, 101, 103, 104]
+ranked.getItem(':,1').tolist(); // [102, 101, 103, 104]
 ```
 
 Apply the same vector to timestamps or other aligned data. When each row
@@ -470,6 +605,10 @@ Float32 rounding and scopes.
 
 | NumPy | ndarx |
 | --- | --- |
+| `np.eye(3, 2, k=-1)` | `np.eye(3, 2, -1)`. Pass `'float32'` fourth for Float32. |
+| `np.zeros(3)`, `np.ones(3)`, `np.full(3, 2)` | Same length or shape forms, up to rank 3. |
+| `np.zeros_like(x)`, `np.ones_like(x)`, `np.full_like(x, 2)` | `np.zerosLike(x)`, `np.onesLike(x)`, `np.fullLike(x, 2)` preserve shape and dtype for floating, Int32 or bool through rank 3. |
+| `x @ q` | `np.matmul(x, q)` accepts a same-precision float vector. Two vectors produce a scalar array. Read it with `.item([])`. |
 | `np.diff(x, n=2, axis=0)` | `np.diff(x, { n: 2, axis: 0 })` computes second differences down rows |
 | `np.cumsum(x, axis=0)` | `np.cumsum(x, { axis: 0 })` accumulates each column. Omit the axis to flatten. See [time-series operations](development.md#time-series-operations). |
 | `np.isclose(a, b, equal_nan=True)` | `np.isclose(a, b, { equalNan: true })` returns a mask |
@@ -502,25 +641,29 @@ reusable buffers, scoped calculations and when to retain an output.
 
 ### Exchange NumPy files
 
-Copy the optional [NumPy file adapter](../examples/numpy-files.mjs)
-into an application with ndarx and `numpy-ts` 1.8.0. Only the example
-needs the codec. Use trusted little-endian, C-order Float32 or Float64
-files, for example `np.save("input.npy", np.ascontiguousarray(x, dtype="<f8"), allow_pickle=False)`.
+In Python, save a numeric matrix with
+`np.save("input.npy", np.arange(6, dtype=">f4").reshape(2, 3), allow_pickle=False)`.
+The checkout reads the bytes directly. A rectangular identity selects
+the last two columns.
 
 ```js
 import { readFileSync, writeFileSync } from 'node:fs';
-import * as codec from 'numpy-ts';
-import { numpyFiles } from './numpy-files.mjs';
+import { loadNpy, saveNpy, matmul, eye } from 'ndarx';
 
-const files = numpyFiles(codec);
-const matrix = files.read(readFileSync('input.npy'));
-writeFileSync('output.npy', files.write(matrix), { flag: 'wx' });
+const matrix = loadNpy(readFileSync('input.npy'));
+if (matrix.dtype !== 'float32') throw Error('Expected Float32');
+const projected = matmul(matrix, eye(3, 2, -1, 'float32'));
+writeFileSync('output.npy', saveNpy(projected), { flag: 'wx' });
 ```
 
-Read the result with `np.load("output.npy", allow_pickle=False)`.
-The example processes whole files in memory, with a 64 KiB header
-limit and up to 1 GiB of payload. Allow space for the file, owned array
-and serialization buffers. The experimental JSON format is separate.
+In Python, `np.load("output.npy", allow_pickle=False).tolist()` gives
+`[[1.0, 2.0], [4.0, 5.0]]`. The reader accepts one Float32, Float64
+or Int32 array in C or Fortran order, either endianness, numeric ASCII
+headers up to 10,000 bytes and NPY versions 1.0, 2.0 or 3.0. The writer
+returns a C-order NPY 1.0 Buffer. Neither handles pickle, object arrays
+or NPZ. Allow space for the entire file, any reordering and the array.
+The frozen kit can use the [older adapter](../examples/numpy-files.mjs)
+with `numpy-ts` 1.8.0 and little-endian C-order Float32 or Float64 files.
 
 ## Local Windows engineering preview
 
@@ -626,9 +769,8 @@ The checked-in `examples/preprocess.mjs`, `examples/preprocess-worker.mjs`,
 `examples/interop.mjs`, and `examples/matrix.mjs` import the package name
 directly. Before running all four with Node, copy them into the empty consumer
 along with `examples/preprocess-contract.mjs` and `examples/condition-columns.mjs`.
-The worker imports both by relative path. The
-matrix example shows the supported layout boundary explicitly by copying a
-transposed view before converting it with `tolist`.
+The worker imports both by relative path. The checkout matrix example
+reads the transposed view directly with `tolist`.
 
 For a larger standalone application, see the
 [telemetry consumer](../examples/preview-consumer/README.md). It exercises CSV
@@ -741,7 +883,11 @@ Use [`testing.md`](testing.md) for safety and fuzz checks, [`compatibility.md`](
 ## Current limitations
 
 - Public factories and array-producing operations return an exact supported proxy recognized by the non-constructible `NdArray` instance token. The native/Wasm receiver and its broad prototype remain private; `NdArrayLite` is quarantined to internal/legacy deep imports.
-- The beta dtype inventory is role-based. Float32/Float64 support the recorded arithmetic, reductions and statistics; Float32 matmul is limited to same-dtype dense rank-2 pairs. Comparisons and masking support both precisions. Joining requires matching Float32 or Float64 inputs. Dot remains Float64-only. Other Boolean/integer capabilities remain individually recorded; the broader `v0.1` dtype target is not a root-wide promise.
+- Check dtypes per operation. Both floating precisions support comparisons,
+  masking and the listed arithmetic and statistics. Float32 `matmul`
+  accepts dense matrices and contiguous vectors of the same dtype.
+  Joining requires matching Float32 or Float64 inputs. Dot remains
+  Float64-only. See the reference for Boolean and integer roles.
 - One logical array or newly allocated result is temporarily limited to 1 GiB. Shape-derived public allocations and JavaScript-number staging reject overflow and larger requests before reserving storage, but one operation may hold several bounded arrays at once.
 - The broad generated compatibility matrix is an inventory, not a percentage of NumPy implemented.
 - Package publication and production use remain blocked by the gates in [`ROADMAP.md`](../ROADMAP.md).

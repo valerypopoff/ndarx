@@ -1,5 +1,7 @@
 /** Cross-backend allocation and metadata limits shared by the JS facade. */
 
+import { types } from 'node:util';
+
 export const MAX_ARRAY_BYTES = 1024 * 1024 * 1024;
 export const MAX_ARRAY_RANK = 64;
 export const JS_NUMBER_STAGING_BYTES_PER_ELEMENT = 8;
@@ -21,9 +23,9 @@ const TYPED_ARRAY_NAME_GETTER = Object.getOwnPropertyDescriptor(
   TYPED_ARRAY_PROTOTYPE,
   Symbol.toStringTag,
 )?.get;
-const SHARED_ARRAY_BUFFER_BYTE_LENGTH_GETTER = typeof SharedArrayBuffer === 'undefined'
-  ? undefined
-  : Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, 'byteLength')?.get;
+// Capture the cross-realm brand check once. Calling a SharedArrayBuffer
+// getter on every ordinary import creates an exception on the hot path.
+const sharedBufferBrand = types.isSharedArrayBuffer;
 
 export function intrinsicTypedArrayLength(value: ArrayBufferView): number {
   if (!TYPED_ARRAY_LENGTH_GETTER) throw new Error('TypedArray length getter is unavailable');
@@ -55,13 +57,7 @@ export function intrinsicTypedArrayName(value: ArrayBufferView): string {
 }
 
 export function isSharedArrayBuffer(value: ArrayBufferLike): value is SharedArrayBuffer {
-  if (!SHARED_ARRAY_BUFFER_BYTE_LENGTH_GETTER) return false;
-  try {
-    SHARED_ARRAY_BUFFER_BYTE_LENGTH_GETTER.call(value);
-    return true;
-  } catch {
-    return false;
-  }
+  return sharedBufferBrand(value);
 }
 
 export function validateMetadataVectorLength(

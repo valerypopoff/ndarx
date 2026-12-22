@@ -1,5 +1,5 @@
 /**
- * Supported ndarx alpha facade.
+ * Supported ndarx beta facade.
  *
  * This entry point is intentionally narrow. NumPy-like long-tail helpers,
  * private analogues, placeholder protocols, and compatibility experiments are
@@ -55,6 +55,7 @@ export {
   addIntoFloat64Array,
   copyToFloat64Array,
   filterFloat64Frame,
+  selectFloat32Rows,
   withFloat32Scope,
   type Float32Scope,
   type ScopedFloat32,
@@ -81,10 +82,13 @@ export {
   rfft,
   ifft,
   irfft,
+  interp,
+  prepareInterp,
   type FourierSpectrum,
   cov,
   divide,
   dot,
+  eye,
   equal,
   exp,
   log2,
@@ -104,6 +108,7 @@ export {
   fromUint8Array,
   frombuffer,
   full,
+  fullLike,
   greater,
   greaterEqual,
   any, all, countNonzero,
@@ -126,6 +131,8 @@ export {
   multiply,
   nanmax,
   nanmean,
+  nanmedian,
+  nanpercentile,
   nanmin,
   nansum,
   nanstd,
@@ -134,6 +141,7 @@ export {
   norm,
   notEqual,
   ones,
+  onesLike,
   percentile,
   power,
   prod,
@@ -156,6 +164,9 @@ export {
   vstack,
   wasmTierFlavor,
   zeros,
+  zerosLike,
 } from './stable-api.js';
+
+export { loadNpy, saveNpy } from './npy.js';
 
 export { rmsColumns, nanstdColumns } from './raw-columns.js';

@@ -1,11 +1,11 @@
 /**
  * DType constants and supported-dtype helpers for ndarx.
  *
- * Matches NumPy 2.x dtype system with NEP 50 promotion rules.
+ * Each operation documents its accepted input types and result precision.
  */
 
 /**
- * Dtype labels accepted by the supported alpha facade.
+ * Dtype labels accepted by the supported beta facade.
  *
  * Support remains operation-specific: membership in this union means the
  * label has at least one contracted role, not that every operation accepts
@@ -38,14 +38,14 @@ export type ExperimentalDType =
  */
 export type DTypeLike = SupportedDType | ExperimentalDType;
 
-/** Dtypes with direct alpha construction evidence. */
+/** Dtypes with direct construction evidence. */
 export type SupportedConstructionDType = 'bool' | 'int32' | 'float32' | 'float64';
 
-/** Dtypes with direct alpha range-construction evidence. */
+/** Dtypes with direct range-construction evidence. */
 export type SupportedRangeDType = 'int32' | 'uint32' | 'float64';
 
 /** Dtypes covered by the narrow NumPy-style `frombuffer` contract. */
-export type SupportedFromBufferDType = 'uint8' | 'float64';
+export type SupportedFromBufferDType = 'uint8' | 'float32' | 'float64';
 
 /** Dtype metadata. */
 export interface DTypeInfo {
@@ -87,7 +87,7 @@ const SUPPORTED_DTYPE_NAMES = [
   'float64',
 ] as const satisfies readonly SupportedDType[];
 
-/** Metadata for dtype labels that have at least one supported alpha role. */
+/** Metadata for dtype labels that have at least one supported role. */
 export const supportedDtypes: Readonly<Record<SupportedDType, SupportedDTypeInfo>> =
   Object.freeze(Object.fromEntries(
     SUPPORTED_DTYPE_NAMES.map((name) => [name, Object.freeze({ ...dtypes[name] })]),
@@ -98,7 +98,7 @@ export function isDType(s: string): s is DTypeLike {
   return Object.hasOwn(dtypes, s);
 }
 
-/** Check whether a string is part of the supported alpha dtype inventory. */
+/** Check whether a string is part of the supported dtype inventory. */
 export function isSupportedDType(s: string): s is SupportedDType {
   return Object.hasOwn(supportedDtypes, s);
 }

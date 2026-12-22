@@ -6,20 +6,48 @@ const values = Float64Array.prototype.values;
 const finite = Number.isFinite;
 const set = Float64Array.prototype.set;
 const tileSize = 96;
+const byteOffset = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float64Array.prototype), 'byteOffset')!.get!;
 
-/** Compact finite readings into an independently owned, exact-length vector. */
+function compactInto(input: Float64Array, n: number, out: Float64Array): Float64Array {
+  if (!types.isFloat64Array(out)) throw new TypeError('expected a Float64Array destination');
+  const buffer = intrinsicTypedArrayBuffer(out);
+  if (types.isSharedArrayBuffer(buffer) || buffer === intrinsicTypedArrayBuffer(input)) {
+    throw new TypeError('destination must have separate non-shared storage');
+  }
+  const capacity = intrinsicTypedArrayLength(out);
+  if (!capacity) values.call(out); // Reject invalid views even for an empty packet.
+  if (capacity < n) throw new RangeError('destination must hold the entire input');
+  const offset = byteOffset.call(out);
+  let kept = 0;
+  let i = 0;
+  for (; i + 3 < n; i += 4) {
+    const a = input[i], b = input[i + 1], c = input[i + 2], d = input[i + 3];
+    if (finite(a)) out[kept++] = a;
+    if (finite(b)) out[kept++] = b;
+    if (finite(c)) out[kept++] = c;
+    if (finite(d)) out[kept++] = d;
+  }
+  for (; i < n; i++) {
+    const value = input[i];
+    if (finite(value)) out[kept++] = value;
+  }
+  // Bypass user-defined subarray/species and preserve the unused suffix.
+  return new Float64Array(buffer, offset, kept);
+}
+
+/** Return an owned, transferable vector, or a borrowed prefix of a separate
+ * destination with room for every input. Reuse overwrites earlier prefixes. */
+export function filterFiniteFloat64(input: Float64Array, destination?: Float64Array): Float64Array;
 export function filterFiniteFloat64(input: Float64Array): Float64Array {
-  if (arguments.length !== 1 || !types.isFloat64Array(input)
+  if (arguments.length > 2 || !types.isFloat64Array(input)
       || types.isSharedArrayBuffer(intrinsicTypedArrayBuffer(input))) {
-    throw new TypeError('expected one non-shared Float64Array');
+    throw new TypeError('expected a non-shared Float64Array and optional destination');
   }
   const n = intrinsicTypedArrayLength(input);
-  if (!n) {
-    // Detached and out-of-bounds views also report zero length.
-    values.call(input);
-    return new Float64Array(0);
-  }
+  if (!n) values.call(input); // Detached and out-of-bounds views also report zero length.
   if (n > MAX_ARRAY_BYTES / 8) throw new RangeError('input exceeds array size limit');
+  if (arguments.length === 2 && arguments[1] !== undefined) return compactInto(input, n, arguments[1]);
+  if (!n) return new Float64Array(0);
 
   // No callbacks or concurrent writes between sizing and copying.
   let kept = 0, i = 0;

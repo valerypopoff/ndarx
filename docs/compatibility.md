@@ -1,6 +1,12 @@
 # Compatibility contract
 
-Development inventory updated 2026-12-20. Release qualification remains open.
+Development inventory updated 2026-12-22. Release qualification remains open.
+
+For checkout-only additions see [array inspection and interchange](getting-started.md#inspect-and-return-results)
+and [numeric NPY files](getting-started.md#exchange-numpy-files). Typed
+construction, matching-shape constructors, strided lists, Float32 vectors
+and Buffer exchange have direct backend tests. Only the mapped fixture cases
+inside each record carry a NumPy parity claim.
 
 ndarx has three contract views with different purposes:
 
@@ -12,13 +18,13 @@ The Tier-1 contract takes precedence whenever the two views appear to disagree.
 
 ## Current Tier-1 milestone
 
-The current manifest contains <!-- ndarx-claim: tier1-operation-count -->120<!-- /ndarx-claim --> operation records.
+The current manifest contains <!-- ndarx-claim: tier1-operation-count -->132<!-- /ndarx-claim --> operation records.
 
 | Status | Count | What the count establishes |
 |---|---:|---|
-| `parity-tested` | <!-- ndarx-claim: parity-tested-count -->65<!-- /ndarx-claim --> | The record's narrow scope is backed by checked-in NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim --> fixtures and both native and forced-Wasm test paths. |
-| `supported subset` | <!-- ndarx-claim: supported-subset-count -->35<!-- /ndarx-claim --> | Direct ndarx behavior tests exist, but mapped NumPy fixture evidence or full option coverage is incomplete. |
-| `intentional analogue` | <!-- ndarx-claim: intentional-analogue-count -->20<!-- /ndarx-claim --> | A JavaScript/Node-specific API serves a similar purpose with deliberately different semantics. |
+| `parity-tested` | <!-- ndarx-claim: parity-tested-count -->67<!-- /ndarx-claim --> | The record's narrow scope is backed by checked-in NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim --> fixtures and both native and forced-Wasm test paths. |
+| `supported subset` | <!-- ndarx-claim: supported-subset-count -->40<!-- /ndarx-claim --> | Direct ndarx behavior tests exist, but mapped NumPy fixture evidence or full option coverage is incomplete. |
+| `intentional analogue` | <!-- ndarx-claim: intentional-analogue-count -->25<!-- /ndarx-claim --> | A JavaScript/Node-specific API serves a similar purpose with deliberately different semantics. |
 | `exists` | 0 | No root operation relies on export presence alone. |
 | `stub` | 0 | No Tier-1 operation is currently represented only by a placeholder. |
 | `unsupported` | 0 | Out-of-scope broad APIs are documented below rather than counted as Tier-1 operations. |
@@ -31,9 +37,9 @@ spread on constant data. The [numerical guide](implementation/07-numerical-corre
 requires both layout-specific NumPy comparisons and separate application
 accuracy checks. The final `v0.1` dtype and option matrix is still open.
 
-The supported `ndarx` root is now a separate enforcement boundary. Its <!-- ndarx-claim: runtime-export-count -->122<!-- /ndarx-claim -->
+The supported `ndarx` root is now a separate enforcement boundary. Its <!-- ndarx-claim: runtime-export-count -->133<!-- /ndarx-claim -->
 runtime exports and <!-- ndarx-claim: type-export-count -->35<!-- /ndarx-claim --> type-only exports are snapshot-checked across CommonJS,
-ESM, and generated declarations. The same contract records all <!-- ndarx-claim: supported-array-member-count -->23<!-- /ndarx-claim --> supported
+ESM, and generated declarations. The same contract records all <!-- ndarx-claim: supported-array-member-count -->24<!-- /ndarx-claim --> supported
 array properties and methods with their kind, scope, and compatibility link.
 Every operation maps to a compatibility record; the remaining values and
 members are explicit metadata, observations, types, errors, or diagnostics.
@@ -186,7 +192,7 @@ Every `parity-tested` record additionally maps to:
 
 The manifest's `randomizedReference` additionally maps every current
 `parity-tested` API exactly once into one of eight bounded randomized families.
-It owns the PCG64 seeds, <!-- ndarx-claim: randomized-case-count -->450<!-- /ndarx-claim -->-case total, per-API budgets, allowed scenarios,
+It owns the PCG64 seeds, <!-- ndarx-claim: randomized-case-count -->462<!-- /ndarx-claim -->-case total, per-API budgets, allowed scenarios,
 rank-three and operand/record limits, generator, checked-in corpus, and stable-root test. The
 randomized cases reuse the same closed fixture group/operation vocabulary as
 the direct evidence. Each pair must occur on one of that API's selected direct

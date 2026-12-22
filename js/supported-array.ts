@@ -1,6 +1,6 @@
 import type { SupportedDType } from './dtypes.js';
 
-export type SupportedList = number | number[] | number[][] | number[][][];
+export type SupportedList<T = number> = T | T[] | T[][] | T[][][];
 
 type SupportedCastTarget<DType extends SupportedDType> =
   [DType] extends ['bool'] ? 'int32'
@@ -22,6 +22,10 @@ interface SupportedNdArrayBase<DType extends SupportedDType> {
   readonly isFContiguous: boolean;
 
   item(indices: number[]): number;
+  /** Logical C order, including strided views. Up to three axes. */
+  tolist(): SupportedList<DType extends 'bool' ? boolean : number>;
+  /** Independent, flat C-order data. Rejects NaN and infinity. */
+  toJSON(): { dtype: DType; shape: number[]; data: (DType extends 'bool' ? boolean : number)[] };
   toF64Array(): number[] | Float64Array;
   astype<Target extends SupportedCastTarget<DType>>(dtype: Target): SupportedNdArray<Target>;
 
@@ -31,7 +35,6 @@ interface SupportedNdArrayBase<DType extends SupportedDType> {
 
 interface SupportedFloatCapabilities<DType extends 'float32' | 'float64'> {
   readonly T: SupportedNdArray<DType>;
-  tolist(): SupportedList;
   reshape(shape: number[]): SupportedNdArray<DType>;
   /** Independent rank-one copy in logical C order, including strided views. */
   flatten(): SupportedNdArray<DType>;

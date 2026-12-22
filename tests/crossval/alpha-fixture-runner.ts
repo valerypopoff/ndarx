@@ -475,11 +475,13 @@ function runReduction(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const keepdims = args.keepdims as boolean | undefined;
 
   switch (op) {
+    case 'nanmedian':
+    case 'nanpercentile':
     case 'median':
     case 'percentile': {
       const options = axis === undefined ? undefined : { axis, keepdims };
-      const value = op === 'median' ? api.median(source, options)
-        : api.percentile(source, args.q as number | number[], options);
+      const value = op === 'median' || op === 'nanmedian' ? api[op](source, options)
+        : api[op](source, args.q as number | number[], options);
       return typeof value === 'number' ? { scalar: value } : { result: value };
     }
     case 'sumAll': return { scalar: api.sum(source) };
@@ -748,6 +750,8 @@ function runAlphaFixture(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
       return { result: api.clip(source, (min ?? null) as number | null, (max ?? null) as number | null) };
     }
     case 'reductions':
+    case 'nanmedian':
+    case 'nanpercentile':
     case 'median':
     case 'percentile':
     case 'reduction_keepdims_3d':

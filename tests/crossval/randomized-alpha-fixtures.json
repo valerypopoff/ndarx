@@ -4,7 +4,7 @@
   "generator": "tests/crossval/generate_crossval.py",
   "rng": "PCG64",
   "seed_set": "alpha-random-v1",
-  "total_cases": 450,
+  "total_cases": 462,
   "cases": [
     {
       "id": "rnd-v1-array-empty-05",
@@ -14787,6 +14787,665 @@
           8.5,
           8.0,
           5.25
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanmedian-all-00",
+      "api": "nanmedian",
+      "family": "reductions",
+      "scenario": "all",
+      "seed_id": "alpha-random-v1:reductions:15",
+      "draw": 0,
+      "group": "nanmedian",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          -5.25,
+          -7.25,
+          "NaN",
+          3.75,
+          -0.75,
+          "NaN",
+          4.0,
+          7.0,
+          "NaN"
+        ],
+        "a_shape": [
+          2,
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": 1.5
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanmedian-all-01",
+      "api": "nanmedian",
+      "family": "reductions",
+      "scenario": "all",
+      "seed_id": "alpha-random-v1:reductions:15",
+      "draw": 1,
+      "group": "nanmedian",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          -4.75,
+          7.75,
+          "NaN",
+          -2.0,
+          6.5,
+          "NaN",
+          -5.75,
+          -2.5,
+          "NaN",
+          5.25,
+          -2.5,
+          "NaN",
+          -3.5,
+          -4.5
+        ],
+        "a_shape": [
+          3,
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": -2.5
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanmedian-axis-02",
+      "api": "nanmedian",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:15",
+      "draw": 2,
+      "group": "nanmedian",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          7.75,
+          -2.5,
+          "NaN",
+          1.75,
+          5.25,
+          "NaN",
+          -6.0,
+          -2.5,
+          "NaN",
+          4.0,
+          3.0,
+          "NaN",
+          7.75,
+          -7.5,
+          "NaN",
+          7.0,
+          4.5,
+          "NaN",
+          8.0
+        ],
+        "a_shape": [
+          4,
+          5
+        ],
+        "axis": 0,
+        "keepdims": false
+      },
+      "expected": {
+        "shape": [
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          4.625,
+          7.0,
+          -2.5,
+          2.625,
+          1.75
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanmedian-axis-03",
+      "api": "nanmedian",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:15",
+      "draw": 3,
+      "group": "nanmedian",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          0.75,
+          -0.5,
+          "NaN",
+          4.25,
+          -7.5,
+          "NaN",
+          5.25,
+          1.5,
+          "NaN"
+        ],
+        "a_shape": [
+          2,
+          5
+        ],
+        "axis": 1,
+        "keepdims": false
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          0.75,
+          1.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanmedian-axis-04",
+      "api": "nanmedian",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:15",
+      "draw": 4,
+      "group": "nanmedian",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          3.0,
+          2.25,
+          "NaN",
+          -8.0,
+          -1.5,
+          "NaN",
+          4.75,
+          -6.0,
+          "NaN",
+          0.5,
+          -6.25,
+          "NaN",
+          6.0,
+          -2.75
+        ],
+        "a_shape": [
+          3,
+          5
+        ],
+        "axis": 0,
+        "keepdims": true
+      },
+      "expected": {
+        "shape": [
+          1,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          -0.5,
+          -1.625,
+          3.5,
+          0.0,
+          -5.375
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanmedian-axis-05",
+      "api": "nanmedian",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:15",
+      "draw": 5,
+      "group": "nanmedian",
+      "op": "nanmedian",
+      "args": {
+        "a": [
+          "NaN",
+          5.5,
+          -4.0,
+          "NaN",
+          -5.0,
+          -1.0,
+          "NaN",
+          4.75,
+          3.5,
+          "NaN",
+          -5.5,
+          2.25,
+          "NaN",
+          -4.75,
+          -3.75,
+          "NaN",
+          -3.5,
+          -4.75,
+          "NaN",
+          -1.25
+        ],
+        "a_shape": [
+          4,
+          5
+        ],
+        "axis": 1,
+        "keepdims": true
+      },
+      "expected": {
+        "shape": [
+          4,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          -4.0,
+          3.5,
+          -4.25,
+          -3.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanpercentile-all-00",
+      "api": "nanpercentile",
+      "family": "reductions",
+      "scenario": "all",
+      "seed_id": "alpha-random-v1:reductions:16",
+      "draw": 0,
+      "group": "nanpercentile",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          -6.0,
+          -2.25,
+          "NaN",
+          -7.75,
+          1.5,
+          "NaN",
+          -6.75,
+          -5.5,
+          "NaN"
+        ],
+        "a_shape": [
+          2,
+          5
+        ],
+        "q": 27.5
+      },
+      "expected": {
+        "scalar": true,
+        "value": -6.46875
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanpercentile-all-01",
+      "api": "nanpercentile",
+      "family": "reductions",
+      "scenario": "all",
+      "seed_id": "alpha-random-v1:reductions:16",
+      "draw": 1,
+      "group": "nanpercentile",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          1.25,
+          -7.5,
+          "NaN",
+          -5.0,
+          -8.0,
+          "NaN",
+          -4.5,
+          -6.75,
+          "NaN",
+          7.75,
+          7.0,
+          "NaN",
+          4.25,
+          0.25
+        ],
+        "a_shape": [
+          3,
+          5
+        ],
+        "q": [
+          99,
+          0,
+          25,
+          50,
+          100
+        ]
+      },
+      "expected": {
+        "shape": [
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          7.6825,
+          -8.0,
+          -6.3125,
+          -2.125,
+          7.75
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanpercentile-axis-02",
+      "api": "nanpercentile",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:16",
+      "draw": 2,
+      "group": "nanpercentile",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          0.0,
+          3.0,
+          "NaN",
+          1.75,
+          -3.5,
+          "NaN",
+          1.25,
+          -1.75,
+          "NaN",
+          0.25,
+          0.25,
+          "NaN",
+          -6.25,
+          -8.0,
+          "NaN",
+          -7.25,
+          3.25,
+          "NaN",
+          5.5
+        ],
+        "a_shape": [
+          4,
+          5
+        ],
+        "axis": 0,
+        "keepdims": false,
+        "q": 27.5
+      },
+      "expected": {
+        "shape": [
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          -2.46875,
+          -3.2624999999999997,
+          2.2125000000000004,
+          -5.0125,
+          -2.6374999999999993
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanpercentile-axis-03",
+      "api": "nanpercentile",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:16",
+      "draw": 3,
+      "group": "nanpercentile",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          1.25,
+          -0.5,
+          "NaN",
+          -4.25,
+          6.5,
+          "NaN",
+          -0.75,
+          -3.75,
+          "NaN"
+        ],
+        "a_shape": [
+          2,
+          5
+        ],
+        "axis": 1,
+        "keepdims": false,
+        "q": [
+          99,
+          0,
+          25,
+          50,
+          100
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.2149999999999999,
+          6.3549999999999995,
+          -4.25,
+          -3.75,
+          -2.375,
+          -2.25,
+          -0.5,
+          -0.75,
+          1.25,
+          6.5
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanpercentile-axis-04",
+      "api": "nanpercentile",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:16",
+      "draw": 4,
+      "group": "nanpercentile",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          8.0,
+          1.5,
+          "NaN",
+          -7.25,
+          6.5,
+          "NaN",
+          -8.0,
+          2.75,
+          "NaN",
+          0.25,
+          -2.75,
+          "NaN",
+          0.0,
+          -4.5
+        ],
+        "a_shape": [
+          3,
+          5
+        ],
+        "axis": 0,
+        "keepdims": true,
+        "q": 27.5
+      },
+      "expected": {
+        "shape": [
+          1,
+          5
+        ],
+        "dtype": "float64",
+        "values": [
+          1.9687500000000002,
+          0.20625000000000027,
+          -5.387499999999999,
+          0.7562500000000001,
+          -6.49375
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-07,
+        "atol": 1e-14,
+        "signedZeroExact": true,
+        "nanEqual": true
+      }
+    },
+    {
+      "id": "rnd-v1-nanpercentile-axis-05",
+      "api": "nanpercentile",
+      "family": "reductions",
+      "scenario": "axis",
+      "seed_id": "alpha-random-v1:reductions:16",
+      "draw": 5,
+      "group": "nanpercentile",
+      "op": "nanpercentile",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          -1.75,
+          "NaN",
+          1.25,
+          2.0,
+          "NaN",
+          1.25,
+          -6.0,
+          "NaN",
+          -4.25,
+          -0.75,
+          "NaN",
+          6.75,
+          5.0,
+          "NaN",
+          -6.75,
+          -4.5,
+          "NaN",
+          3.5
+        ],
+        "a_shape": [
+          4,
+          5
+        ],
+        "axis": 1,
+        "keepdims": true,
+        "q": [
+          99,
+          0,
+          25,
+          50,
+          100
+        ]
+      },
+      "expected": {
+        "shape": [
+          5,
+          4,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          1.245,
+          1.9849999999999999,
+          6.6975,
+          3.34,
+          -1.75,
+          -6.0,
+          -4.25,
+          -6.75,
+          -0.375,
+          -2.375,
+          -1.625,
+          -5.625,
+          1.0,
+          1.25,
+          2.125,
+          -4.5,
+          1.25,
+          2.0,
+          6.75,
+          3.5
         ]
       },
       "comparison": {

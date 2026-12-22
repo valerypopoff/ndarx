@@ -18,6 +18,54 @@ The [performance backlog](performance-catch-up-plan.md) and
 [historical comparisons](speed-claim-plan.md) retain earlier decisions.
 Dated measurements apply only to their recorded machines and revisions.
 
+## Projector streams
+
+Compile with `npm run recipes -- project`. Run each case in a fresh process
+on Node 22 and 24, substituting `wasm` for `native` to check the fallback.
+
+```sh
+node --expose-gc benchmarks/p0/projector-retention.mjs native
+node benchmarks/p0/projector-stream.mjs native recipe dense
+node benchmarks/p0/projector-stream.mjs native grow dense
+node benchmarks/p0/projector-stream.mjs native scoped dense
+```
+
+Use `dense` for the varying four-channel summary32 packet and `normal`
+for the same 4,096 rows with three channels constant. The latter exercises
+extra constant-energy checks. Compare the actual recipe, the previous
+grow-only strategy and scoped Float32. Only the first two support the
+stress cases here. Use `large` for 1,048,576 rows and `mixed` for a large
+frame followed by three small ones. Each mixed timing covers four calls.
+The timed jobs check results outside the timer. Peak RSS includes startup
+and inputs. Forced collections belong only in the separate retention test.
+
+[Windows x64 results](perf-artifacts/projector-stream-dec22.jsonl), Node
+22.22.3 and 24.15.0, 22 December. All 72 recovery checkpoints across 24
+processes returned within 1 KiB of baseline after eight small frames,
+including after 16 consecutive large frames. At seven frames the extra
+31.875 MiB was still available for reuse. A separate weak-reference check
+of the previous projector on Node 22 found it collectible after ten event
+loop turns with forced GC, with and without optimization. The earlier
+scope-exit observation alone does not establish a leak.
+
+Dense 4,096-row packet, median of three processes, 2,048 samples each.
+Cells show median / p95 in microseconds.
+
+| Node and backend | Grow only | Recipe | Scoped Float32 |
+|---|---:|---:|---:|
+| 22 native | 25.0 / 40.0 | 24.6 / 38.4 | 177.2 / 306.9 |
+| 22 Wasm | 25.6 / 42.3 | 24.9 / 39.9 | 111.9 / 226.1 |
+| 24 native | 20.7 / 29.5 | 21.5 / 32.5 | 150.5 / 249.0 |
+| 24 Wasm | 22.1 / 34.1 | 22.3 / 34.3 | 104.2 / 207.5 |
+
+With three constant channels, recipe medians were 86–92 µs. Across six
+processes per strategy, large and mixed medians stayed within 3% of grow
+only and p95 within 4%. Median peak RSS differed by less than 1 MiB.
+The improvement is in retained storage after a burst. In a follow-up
+alternating the actual old and new helpers in 64 blocks of 128 calls each,
+dense medians differed by at most 0.2 µs and p95 changed by −1.1 to +2.0 µs.
+Small changes in tail latency remain uncertain on this host.
+
 ## Current enforcement status
 
 | Surface | Current behavior | Enforced claim |
@@ -1426,6 +1474,55 @@ version with no upward trend. These results predate [native scoped
 import reuse](#native-scoped-float64-imports). Forced collection
 measures retention separately from latency.
 
+### Mixed vibration latency
+
+Run `node benchmarks/p0/levels-mixed.mjs native . mixed` with a built
+checkout. Substitute `wasm` or the independent `scaled` JavaScript loop.
+Use a pre-change build in place of `.` for the baseline. The
+[per-process data](perf-artifacts/rms-mixed.csv) covers Windows x64
+and Ubuntu under WSL on CPU 4, one Rayon thread, default allocators.
+Alternate forward and reverse order for six fresh processes per case.
+Report medians of process medians, p95s and whole-process peak RSS.
+
+- `short` alternates active and partially silent 4,096-row frames
+  for 32 warmups and 512 measured calls.
+- `mixed` uses 512 warmups and 8,192 measured calls, varying frame
+  length from 2,048 to 8,192 triples with partial and total silence.
+  Every 32nd frame includes both 1e200 and 1e-200 readings.
+- `signals` uses the same lengths and duration with sinusoids, delayed
+  starts and final or penultimate impulses. Every axis has nonzero energy.
+- `profile` and `copy` separate reduction and norm timings on the mixed
+  stream, twice per build and backend. Only `copy` clones each frame.
+  The copy column in `profile` measures timer overhead. GC overlap
+  counts observed events intersecting calls at or above p95. These
+  instrumented runs retain timing records, so exclude them from RSS comparisons.
+
+Check each result against analytic levels and verify retained output
+and input ownership outside the timed region. A preliminary silence
+scan penalized delayed signals, so the final implementation checks
+for silence only after a zero sum of squares.
+
+Mixed frame times in microseconds, median / p95, before → after.
+
+| Host | Native | Wasm | Scaled JS |
+|---|---|---|---|
+| Windows 22 | 8.3 / 32.3 → 7.5 / 26.5 | 7.9 / 30.8 → 7.6 / 27.4 | 18.1 / 41.7 |
+| Windows 24 | 7.6 / 27.9 → 6.9 / 24.9 | 7.6 / 27.4 → 6.9 / 22.8 | 17.1 / 38.1 |
+| Linux 22 | 8.5 / 35.2 → 7.6 / 27.4 | 8.4 / 33.4 → 7.6 / 28.6 | 19.0 / 44.7 |
+| Linux 24 | 9.0 / 26.5 → 6.4 / 20.3 | 9.0 / 26.6 → 6.4 / 20.3 | 15.4 / 33.7 |
+
+Mixed peak RSS changed by roughly −1.9 to +0.3 MiB. The scaled loop
+used less process memory in every case. In the no-copy profiles, the
+median 4,096-row quiet reduction fell from 8.33 to 6.40 µs. Active
+reduction stayed near 4.5 µs and the norm below 0.5 µs. No observed GC
+intersected those tail calls. With deliberate input copies, 556 of
+13,124 tail calls overlapped GC. Overlap alone cannot establish cause.
+
+Active-only p95 changes ranged from a 4.3 µs improvement to a 1 µs
+increase. Linux short p95 initially increased by 2.5–5.8 µs. An
+[independent repeat](perf-artifacts/rms-short-linux.csv) with 16 processes
+per case found decreases of 0.3–1.1 µs. Treat short-run latency as variable.
+
 ### Vector norms and RMS
 
 The [vibration monitor](../examples/array-apps/signal.mjs) takes 4,096
@@ -1571,6 +1668,323 @@ Three collections and event-loop turns every 128 frames let finalizers
 run. Reported external memory rose during warmup, then varied by just
 128 KiB around 111 MiB over the last 16 checkpoints on each Node major.
 This does not bound RSS under ordinary GC.
+
+### Compact XYZ gather
+
+The camera selector checks four Float32 channels and returns an aligned
+depth map plus exact-length XYZ triples. In a separate Windows profile
+of the previous implementation, checking 19,200 pixels took about 36 µs
+and allocating and gathering triples took 66 µs on Node 22 and 24.
+Recording accepted row numbers avoids a second scan of rejected pixels.
+The private Uint16 buffer costs 37.5 KiB at this size. At 65,537 rows
+the original gather takes over. Small views cover roughly the accepted
+rows per 64 pixels. Reading one large view instead increased Windows
+peak RSS in the initial trials.
+
+Run `node benchmarks/p0/depth.mjs . direct 19200 1024 standard` on the
+previous and current builds with `NDARX_FORCE_WASM=0` and `1`, then use
+`js` in place of `direct` for the standalone typed loop. Set
+`RAYON_NUM_THREADS=1`. Repeat with `sparse` (confidence passes every
+31st pixel), `dense` (only invalid XY rejected) and `mixed` (sparse,
+dense, two standard frames). Each call returns two fresh buffers.
+The benchmark checks every element outside timing and retains the first
+frame to detect reuse. Linux runs used WSL pinned to CPU 4. Both tiers
+execute the same JS kernel. RSS includes runtime and fixture setup.
+
+The [1,024-frame comparison](perf-artifacts/depth-xyz.csv) uses four
+fresh processes per case after 32 warmups with alternating launch order.
+Cells show median **µs / p95 µs / peak process MiB** across processes
+on standard frames.
+
+| Platform | Previous native | New native | Previous Wasm | New Wasm | Handwritten JS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windows Node 22 | 132 / 182 / 56 | 104 / 163 / 56 | 132 / 208 / 58 | 105 / 171 / 58 | 111 / 155 / 77 |
+| Windows Node 24 | 136 / 213 / 61 | 103 / 158 / 61 | 131 / 187 / 62 | 106 / 193 / 64 | 112 / 153 / 116 |
+| Linux Node 22 | 74 / 120 / 71 | 48 / 77 / 71 | 75 / 110 / 75 | 47 / 75 / 74 | 60 / 135 / 89 |
+| Linux Node 24 | 74 / 130 / 76 | 49 / 112 / 77 | 75 / 107 / 78 | 46 / 106 / 78 | 64 / 133 / 126 |
+
+Standard, mixed and sparse medians beat the typed loop in every
+configuration. Dense frames still favored the loop in seven of eight.
+Compared with the previous library, short-run p95 increased on Windows
+Node 24 Wasm standard frames and Linux Node 24 native dense frames.
+The largest short-run RSS increase was 4.3 MiB on Linux Node 22 native
+dense frames.
+
+#### Sustained frames and caller-owned buffers
+
+The [initial 4,096-frame runs](perf-artifacts/depth-xyz-sustained.csv)
+showed a Linux Node 24 exception. Standard fresh outputs took about
+102–104 µs versus 65 µs for JS. Larger gather blocks sometimes regained
+speed but raised RSS and gave inconsistent timings. The optional fifth
+argument to `selectRows` instead packs survivors directly into caller
+storage. It skips the index table, second pass and frame allocations.
+
+The [final 4,096-frame comparison](perf-artifacts/depth-xyz-stream.csv)
+adds `reuse` and `js-reuse` modes, both writing into two preallocated
+buffers and returning the valid XYZ prefix. Each cell gives median µs /
+p95 µs / peak process MiB across three fresh processes per variant.
+The table shows standard frames. The CSV also covers mixed workloads.
+
+| Platform | Tier | Previous fresh | Updated fresh | Reuse | JS fresh | JS reuse |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Windows 22 | native | 132 / 217 / 67 | 106 / 190 / 61 | 48 / 61 / 53 | 111 / 159 / 78 | 34 / 48 / 46 |
+| Windows 22 | Wasm | 132 / 202 / 64 | 104 / 172 / 63 | 49 / 63 / 55 | 111 / 159 / 78 | 34 / 48 / 46 |
+| Windows 24 | native | 132 / 199 / 61 | 105 / 160 / 63 | 36 / 44 / 55 | 112 / 160 / 120 | 28 / 44 / 50 |
+| Windows 24 | Wasm | 134 / 195 / 63 | 102 / 180 / 64 | 36 / 51 / 57 | 112 / 160 / 120 | 28 / 44 / 50 |
+| Linux 22 | native | 72 / 114 / 85 | 46 / 70 / 85 | 37 / 55 / 69 | 58 / 126 / 90 | 28 / 44 / 58 |
+| Linux 22 | Wasm | 73 / 98 / 77 | 44 / 59 / 76 | 38 / 59 / 70 | 58 / 126 / 90 | 28 / 44 / 58 |
+| Linux 24 | native | 119 / 167 / 77 | 95 / 132 / 76 | 36 / 55 / 72 | 60 / 123 / 128 | 28 / 44 / 62 |
+| Linux 24 | Wasm | 125 / 165 / 80 | 97 / 133 / 78 | 36 / 55 / 71 | 60 / 123 / 128 | 28 / 44 / 62 |
+
+Fresh results beat JS on all eight mixed medians. Reuse improved
+median, p95 and peak over the previous library on every standard and
+mixed run group. The specialized reusable JS loop still won on median.
+It assumes valid dimensions, fixed bounds and separate buffers. In
+separate Windows `--expose-gc` checks with 2,048 mixed frames, live
+ArrayBuffer bytes stayed flat across 16 checkpoints per tier and Node
+version. Collection was never forced in timed runs.
+
+#### Reusable XYZ buffers
+
+Run `node benchmarks/p0/depth.mjs . reuse 19200 4096 standard` on each
+build and tier. Use `js-reuse` for the handwritten control. Repeat for
+`mixed`, `sparse`, `dense` and `irregular`. The last uses two seeded
+frames with independent depth and confidence draws to check sensitivity
+to the repeating patterns above. All variants write the aligned plane
+and packed XYZ prefix into reusable buffers. They return a view of the
+accepted prefix. Checks outside timing compare every value and verify
+buffer identity. JS assumes valid buffers and fixed thresholds.
+
+The [400-process comparison](perf-artifacts/depth-xyz-reusable.csv)
+uses 19,200 pixels, four fresh processes per case, alternating order
+and one Rayon thread. Linux ran under WSL pinned to CPU 4, with default
+allocator settings. The previous reusable selector checked one pixel
+at a time. The new selector tests confidence first and handles eight
+adjacent pixels per iteration. Clearing the whole plane in advance
+helped sparse frames but added work on dense frames. The retained loop
+writes each depth value once and leaves the unused XYZ suffix untouched.
+
+Ranges below compare median timings within each of eight configurations
+(Windows and Linux, Node 22 and 24, native and Wasm). Negative savings
+mean the new version took longer. The JS control runs once per platform,
+Node version, pattern and pass and is shared by the two tier comparisons.
+
+| Input | New median µs | Time saved vs previous | Time saved vs JS | p95 time saved vs previous |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 26.7–30.9 | 22–41% | 3–14% | 8–31% |
+| Mixed | 27.8–30.7 | 28–38% | 8–24% | 7–28% |
+| Sparse | 18.0–25.2 | 31–47% | 10–25% | 12–50% |
+| Dense | 46.5–57.1 | 2–14% | −16 to −7% | −0.1 to 28% |
+| Irregular | 93.3–102.8 | 8–15% | −10 to 5% | −0.6 to 17% |
+
+The library improved p95 in 38 of 40 cases. The two increases on Linux
+Node 24 native disappeared in the [six-pass follow-up](perf-artifacts/depth-xyz-repeat.csv)
+on dense and irregular frames. Handwritten JS still has lower p95 in
+some cases. Median peak RSS change across cases was +0.75 MiB, ranging
+from −1.7 to +4.4 MiB. Windows Node 24 Wasm dense frames still showed
++3.8 MiB on repeat. The kernel adds no frame-sized storage.
+With `--expose-gc` in separate 2,048-frame Windows mixed runs, live
+ArrayBuffer bytes were constant across all 16 checkpoints on each tier
+and Node version. RSS includes the runtime and can vary independently.
+
+#### Dense XYZ under CPU load
+
+The reusable selector can process dense frames with Wasm SIMD. It checks
+X, Y, depth and confidence together, then copies back aligned depth and
+only the accepted XYZ values. Both transfers are timed. A flat numeric
+loop, smaller unrolled groups and forcing the irregular bitwise loop
+gave inconsistent dense latency or worse median time in local trials.
+The SIMD path uses bounded tiles and no per-frame allocation proportional
+to the point count beyond the caller's buffers.
+
+For a local replay keep the previous built checkout in a separate
+directory including its own example, JS and Wasm files. Pin the parent
+to a single logical CPU before launch. Use Windows x64 Node 22.22.3
+and 24.15.0 with relaxed SIMD and one Rayon thread. Substitute the
+previous directory for `previous` and repeat with `contended` instead
+of `solo`. The competing thread runs arithmetic on the same CPU.
+
+```sh
+node benchmarks/p0/depth-load.mjs previous solo 512 dense mixed irregular standard sparse
+node benchmarks/p0/depth-load.mjs previous solo 4096 dense mixed
+node benchmarks/p0/depth-load.mjs previous solo 2048 --paired dense mixed irregular
+```
+
+The initial SIMD trial used [separate processes](perf-artifacts/depth-load.csv) on CPU 4,
+32 warmups and 19,200 pixels, reversing launch order across four
+passes. RSS includes runtime and setup. The [paired control](perf-artifacts/depth-load-paired.csv)
+uses CPU 8 and 512 warmups. Both builds process the same frame, swapping
+order every four calls. Use it to compare warmed latency within a process,
+not memory. The two CPU runs overlapped in part. Pinning limits where
+the work runs but does not exclude other system activity. Every call
+checks the plane and accepted triples against the scalar oracle outside
+timing. Report medians of the four process results.
+
+The initial trial selected SIMD immediately for a dense prefix. On
+Node 24 under contention, mixed p95 over 512 calls rose from 141 to
+401 µs. Requiring consecutive dense prefixes per reusable depth buffer
+avoids dispatching isolated dense frames to SIMD. The [short rerun](perf-artifacts/depth-load-guard.csv)
+measured 133 → 140 µs for mixed and 209 → 153 µs for dense. The fixed
+JS loop still had lower short-run dense p95 at 81 µs. On Node 22 a
+[12-process repeat per variant](perf-artifacts/depth-load-22-repeat.csv)
+confirmed worse short-run dense p95 (71 → 92 µs) despite a better median.
+On Windows x64 enable SIMD selection only on Node 24. The Windows
+Node 22 candidate figures describe a rejected configuration.
+
+The [guarded paired comparison](perf-artifacts/depth-load-final.csv)
+repeats the paired command with 1,024 calls after 512 warmups.
+These are Node 24 median / p95 µs for the original and guarded versions.
+
+| Workload | Solo before | Solo after | Contended before | Contended after |
+| --- | ---: | ---: | ---: | ---: |
+| Dense | 56.3 / 80.0 | 41.8 / 48.2 | 55.7 / 81.2 | 41.8 / 55.6 |
+| Mixed | 35.7 / 57.6 | 36.1 / 58.5 | 36.6 / 67.7 | 36.6 / 58.3 |
+| Irregular | 58.3 / 65.0 | 58.4 / 64.8 | 58.4 / 67.5 | 58.4 / 68.5 |
+
+The [final 4,096-call rerun](perf-artifacts/depth-load-sustained.csv)
+used separate Node 24 processes on CPU 4 with the competing thread.
+Each cell gives median µs / p95 µs / peak RSS MiB. The new dense
+path uses fixed scratch space and showed about 1 MiB higher process
+peak in this repeat. The JS control assumes fixed thresholds and
+already validated output buffers.
+
+| Frames | Previous Wasm | Updated Wasm | Handwritten JS |
+| --- | ---: | ---: | ---: |
+| Dense | 55.6 / 96.5 / 58.0 | 41.8 / 56.0 / 59.0 | 48.6 / 74.5 / 49.3 |
+| Mixed | 35.7 / 69.7 / 58.6 | 35.4 / 66.7 / 58.5 | 33.2 / 55.6 / 50.1 |
+
+Small timing differences vary with scheduling. In separate
+[retention checks](perf-artifacts/depth-load-retention.csv), live
+ArrayBuffer bytes were flat at all 16 checkpoints per case. Run
+`node --expose-gc benchmarks/p0/depth.mjs . reuse 19200 2048 dense`
+with Wasm forced and repeat for mixed. These checks perform explicit
+collection and are excluded from timing and peak RSS comparisons.
+
+#### Linux dense XYZ
+
+Linux x64 under local Ubuntu WSL, Node 22.22.2 and 24.22.3, default
+allocator. [Timing data](perf-artifacts/depth-linux.csv) covers 528
+processes. Use the [Windows replay](#dense-xyz-under-cpu-load) with
+`taskset -c 4` before `node`, 1,024 calls in paired mode, and the same
+Wasm binaries in both checkouts. The baseline keeps the numeric loop
+for dense frames. CPU 4 tests relaxed SIMD with and without a competing
+thread. CPU 8 tests the final loader under contention with relaxed
+SIMD and again with only the SIMD build available. Run 512 calls for
+dense and mixed on CPU 8, then 4,096 for dense. Each cell below gives
+median µs / p95 µs / peak RSS MiB across four separate processes.
+
+| Contended dense, 4,096 calls | Numeric loop | SIMD selector | Handwritten JS |
+| --- | ---: | ---: | ---: |
+| 22, CPU 4 relaxed | 46.5 / 59.3 / 70.8 | 32.2 / 44.9 / 71.9 | 40.9 / 61.0 / 57.2 |
+| 22, CPU 8 relaxed | 47.4 / 90.3 / 72.7 | 32.8 / 51.1 / 72.7 | 41.1 / 67.5 / 58.9 |
+| 22, CPU 8 SIMD | 47.0 / 69.7 / 72.7 | 32.7 / 51.0 / 72.9 | 41.2 / 62.6 / 57.9 |
+| 24, CPU 4 relaxed | 46.3 / 72.0 / 73.4 | 30.9 / 43.5 / 73.3 | 41.2 / 60.2 / 61.3 |
+| 24, CPU 8 relaxed | 46.9 / 80.9 / 73.2 | 31.9 / 52.6 / 71.4 | 41.4 / 61.3 / 60.6 |
+| 24, CPU 8 SIMD | 46.8 / 83.0 / 73.0 | 32.0 / 60.7 / 73.2 | 41.5 / 74.5 / 60.0 |
+
+Dense median and p95 also improved for 512 calls, including Node 22
+under contention. Short Node 24 p95 still trailed JS. Mixed frames
+contain isolated dense frames so stay on the existing paths. Their
+short Node 24 relaxed SIMD p95 on CPU 8 went from 104 to 122 µs, then
+161 to 152 µs in a [12-pass repeat](perf-artifacts/depth-linux-mixed.csv).
+Avoid ranking small mixed differences. The warmed paired check under
+contention gave 48.4 µs for both on Node 24.
+
+Median peak RSS changed by −1.8 to +1.1 MiB across sustained dense
+comparisons. [Retention checks](perf-artifacts/depth-linux-retained.csv)
+use the same 2,048-call forced-GC procedure as Windows on CPU 4.
+ArrayBuffer bytes matched before and after at all 16 checkpoints per
+case. Run `node --test benchmarks/p0/depth.test.mjs` with Wasm forced
+for each flavor. Six tests passed per version and flavor, including
+changed thresholds, partial tiles, signed zero and untouched capacity.
+
+#### Direct Float32 selection
+
+For a single operation, `depthFrame` calls `selectFloat32Rows` without
+constructing a Float32 scope each frame. The scoped entry shares the
+same validated implementation. The selector checks nonempty rectangles
+without building general shape metadata, and the fresh-output and
+irregular loops are separate functions. The Wasm binary, SIMD eligibility,
+two-frame density guard and output capacities are unchanged.
+
+Replay the [CPU load procedure](#dense-xyz-under-cpu-load) on CPU 4 with
+the preceding scoped example and its built package as `previous`.
+Use relaxed SIMD Wasm on Windows x64 Node 24.15.0 and Ubuntu WSL x64
+Node 24.22.3. Run `dense` with 19,200 pixels, 32 warmups, then 512 or
+4,096 calls. Each cell is the median of four fresh processes per metric,
+in µs median / µs p95 / MiB peak RSS. [Individual runs](perf-artifacts/depth-short-direct.csv)
+include the handwritten reusable JS control. Each frame checks both
+outputs against a separate oracle and verifies buffer identity.
+
+| Platform, load, calls | Previous | Direct | Fixed JS |
+|---|---:|---:|---:|
+| Windows solo 512 | 44.0 / 93.6 / 55.0 | 40.2 / 51.2 / 56.2 | 73.3 / 79.9 / 46.7 |
+| Windows contended 512 | 44.2 / 151.7 / 57.5 | 40.2 / 71.4 / 58.2 | 71.8 / 78.0 / 49.3 |
+| Windows solo 4,096 | 40.7 / 47.0 / 56.5 | 38.0 / 41.8 / 55.7 | 48.5 / 71.9 / 46.7 |
+| Windows contended 4,096 | 41.4 / 63.0 / 58.8 | 38.5 / 47.2 / 58.4 | 48.6 / 72.6 / 49.4 |
+| Linux solo 512 | 33.8 / 73.9 / 72.3 | 30.5 / 53.7 / 71.8 | 59.6 / 74.9 / 60.9 |
+| Linux contended 512 | 33.7 / 86.9 / 72.2 | 30.5 / 50.2 / 71.7 | 59.4 / 67.8 / 61.3 |
+| Linux solo 4,096 | 31.5 / 43.6 / 72.2 | 28.5 / 35.3 / 73.1 | 41.5 / 60.2 / 59.5 |
+| Linux contended 4,096 | 37.7 / 85.2 / 73.7 | 33.2 / 60.3 / 72.2 | 45.6 / 74.1 / 61.3 |
+
+Individual processes can still trail JS, especially under contention.
+Windows short peak RSS rose by 0.7–1.2 MiB and Linux sustained solo
+peak rose by 0.9 MiB. JS used less total process memory throughout.
+In [separate retention runs](perf-artifacts/depth-short-retained.csv)
+with `--expose-gc`, ArrayBuffer bytes matched the previous selector at
+all 16 checkpoints over 2,048 calls on both systems and Linux Node
+22.22.2. Final heap usage fell by 90–128 KiB. Preallocating the small
+validation lists failed to lower Windows peak RSS and worsened short
+p95 in a trial.
+
+On Linux, `contended 1024 --paired mixed irregular` also lowered p95
+on Node 22 and 24. Node 24 irregular median was effectively flat
+(61.5 → 61.6 µs). Use `python tests/crossval/check_workflow_selection.py`
+for NumPy checks including a dense prefix and an incomplete final tile.
+
+#### Irregular XYZ selection
+
+Use the reusable commands above. The [400-process rerun](perf-artifacts/depth-xyz-adaptive.csv)
+compares the eight-pixel loop (`old`), adaptive selection (`new`) and
+handwritten JS with reuse. These runs use a compact fixture builder
+for every implementation. Compare peaks within this rerun.
+
+| Input | Updated median µs | Handwritten median µs | Updated median time vs JS |
+| --- | ---: | ---: | ---: |
+| Standard | 26.6–28.9 | 27.4–28.9 | 0–5% lower |
+| Mixed | 27.5–30.1 | 31.6–36.6 | 12–19% lower |
+| Sparse | 17.6–19.9 | 22.5–24.1 | 13–26% lower |
+| Dense | 45.7–47.6 | 40.9–43.9 | 8–14% higher |
+| Irregular | 51.2–53.0 | 83.9–86.2 | 37–41% lower |
+
+For irregular inputs, median time dropped 39–43% and p95 dropped
+32–46% against the previous selector. The bitwise loop uses the
+positive Float32 ordering and restores the first accepted triple after
+using its location for rejected writes. It runs only for positive
+lower bounds and at least 16 acceptance changes in a 64-pixel prefix
+starting from rejected, on frames of at least 1,024 pixels. The prefix
+can mispredict the remaining frame. Forcing this loop on predictable
+inputs slowed them down.
+
+Separate processes showed noisy p95 differences on predictable inputs.
+For a [paired timing check](perf-artifacts/depth-xyz-paired.csv), run
+`node benchmarks/p0/depth.mjs . reuse 19200 8192 irregular previous`
+and repeat for the other patterns. Both builds process each frame in
+the same process after 512 warmups. Reverse order every four frames.
+Irregular p95 fell 42–67 µs. Other median changes ranged from −0.2
+to +0.7 µs, with p95 changes from −2.1 to +3.1 µs. Do not use the
+two-build process for RSS comparisons.
+
+The [Windows Node 24 Wasm setup control](perf-artifacts/depth-xyz-setup.csv)
+ran six passes of 4,096 dense frames per combination. The old fixture
+created one subarray per pixel and grew a JS list of accepted values.
+Peak RSS for the original scalar loop, eight-pixel loop and adaptive
+selector was 62.5, 66.9 and 66.0 MiB. Building the expected results in
+exact-sized typed arrays instead gave 56.7, 57.3 and 56.9 MiB. Setup
+accounted for most of the earlier peak gap. The old harness still shows
+it. In separate Windows mixed-runtime checks on irregular frames with
+`--expose-gc`, live ArrayBuffer bytes stayed flat across 16 checkpoints
+per tier and Node version. No frame-sized scratch buffer was added.
 
 ### Fused Float32 row selection
 
@@ -1851,6 +2265,75 @@ within each Node/backend combination. These checks used temporary fixtures.
 The [permanent tests](../tests/spec/close.test.ts) cover reference order,
 tolerance boundaries, views, scoped handles and special values.
 
+#### Projection square overflow
+
+Run `node benchmarks/p0/workflow-offsets.mjs native` and repeat with
+`wasm`. The last record checks two opposite 2⁵¹³ spikes in 4,096 samples.
+Relative centering recovers 2¹⁰¹⁵ exactly. Default squaring overflows.
+[Projection tests](../tests/spec/projection.test.ts) cover a non-power-of-two
+row count, fractional centers, wide native and JS kernels, NaNs and actual
+overflow. The retry uses scalar scratch and rereads only for failed outputs.
+
+The [Windows x64 sweep](perf-artifacts/projection-overflow-windows.csv)
+compared the previous and updated compiled projection modules with the
+same loader. Use one Rayon thread and alternate order for four fresh
+processes per build, tier and case. Run
+`node benchmarks/p0/wide-projection.mjs fused 4 2 4096 1024`,
+then substitute `clock 4 2 4096 512` and `fused 16 32 4096 96`.
+These time the unaffected paths. The spike probe checks accuracy only.
+
+Across Node 22.22.3 and 24.15.0, native and Wasm, ordinary 4×2 median
+time changed by at most 0.2 µs. Wide medians were flat or lower.
+Median peak process RSS changed by at most 0.2 MiB across all cases.
+Native clock p95 rose in the first sweep. In [eight more pairs](perf-artifacts/projection-clock-repeat-windows.csv)
+at 2,048 calls, Node 22 p95 moved from 100.3 to 99.8 µs and Node 24
+from 97.0 to 98.8 µs. Median changes were within 0.3 µs.
+
+#### Projection and forecast checks
+
+Windows x64 Node 24.15.0, CPU 4, one Rayon thread. The
+[156 fresh processes](perf-artifacts/relative-projection-windows.csv)
+ran serially, reversing method order on alternating passes. Cells show
+the median of six process medians in µs, p95 in µs and peak RSS in MiB.
+The CPU pin also restricts background compilation and GC. Compare within
+each row. The native and Wasm builds use the same relative centering loop.
+
+| Workflow, control → candidate | Native | Wasm |
+| --- | --- | --- |
+| Ordinary 4×2, previous → current | 20.7 / 26.6 / 51.2 → 20.7 / 28.9 / 51.4 | 20.5 / 26.9 / 53.0 → 21.0 / 27.3 / 53.0 |
+| Ordinary 16×32, previous → current | 235 / 319 / 51.0 → 234 / 275 / 51.1 | 877 / 1070 / 53.8 → 880 / 1024 / 54.1 |
+| Clock 4×2, pre-shifted → precision option | 99 / 112 / 52.0 → 94 / 106 / 51.0 | 99 / 112 / 53.5 → 94 / 110 / 52.9 |
+| Clock 16×32, pre-shifted → precision option | 3041 / 3814 / 52.2 → 1559 / 1957 / 51.2 | 2964 / 3409 / 54.0 → 1558 / 1971 / 53.0 |
+| Float32 4×2, manual widening → recipe | 22.0 / 29.6 / 52.3 → 22.7 / 31.0 / 52.4 | 22.5 / 29.6 / 54.3 → 22.8 / 29.9 / 54.3 |
+| Forecast, warning enabled → validated | 311 / 697 / 129.6 → 313 / 663 / 129.1 | 221 / 934 / 66.3 → 221 / 933 / 66.2 |
+
+The exact clock controls subtract the epoch outside timing. The fixture
+has constant projected energy and triggers a shifted-energy rescan on
+the ordinary path. The precision option accumulates corrected scores
+once. This speedup is specific to that fixture. Ordinary short p95 and
+the generic packet wrapper showed small increases. Peak differences
+below 1 MiB are inconclusive. The warning-free forecast control measured
+312 / 711 / 129 native and 219 / 908 / 66 Wasm. Earlier unpinned runs had
+variable tails, especially on wide Wasm projections and native forecasts.
+
+To replay, build the previous checkout separately and set `NDARX_PRIOR`
+to its absolute package directory. Compile `npm run recipes -- project`.
+Use `NDARX_FORCE_WASM=0` or `1` and matching `NDARX_EXPECT_TIER`.
+
+- Run `node benchmarks/p0/wide-projection.mjs prior 4 2 4096 2048`
+  with modes `prior`, `fused`, `relative` (pre-shifted) and `clock`
+  (absolute timestamps with the option). Repeat with `16 32 4096 256`.
+  On 4×2 also run `recipe` and `packet` (manual scratch). Both load
+  the same compiled demo and return owned Float64 outputs.
+- Set `NDARX_APP_ROUNDS=1024` and run
+  `node benchmarks/p0/forecast-comparison.mjs native-checked` with
+  suffixes `checked`, `validated` and no suffix, then repeat for wasm.
+  The first two request the same conditioning check. The latter of
+  those two also enforces the warning and holdout limits.
+- Run `node benchmarks/p0/projection-range.mjs native` and repeat for
+  wasm. The clock checks require exact energy for both orders and all
+  five shapes. The uncorrected default remains a compatibility control.
+
 #### Automatic sensor projection
 
 [Example and eligibility](development.md#scoped-float64-computation).
@@ -1976,6 +2459,39 @@ Mixed Node 24 Wasm peaks varied. Six further alternating pairs gave
 64 MiB direct versus 71 MiB scoped. Individual direct runs ranged
 from 63 to 74 MiB. Treat small differences as inconclusive. The helper
 discards row boundaries and cannot replace aligned feature filtering.
+
+#### Reusable cleaning buffers
+
+For independent readings, compare the one-argument owned path with the
+two-argument borrowed prefix. Run `node benchmarks/p0/clean-comparison.mjs native-reuse 2048`
+and repeat with `1536 mixed`. Substitute `native-direct`, `wasm-reuse`
+and `wasm-direct` for the other cases. Each reuse process allocates
+one destination before timing, sized for its largest packet. Every
+call verifies the result against typed-array filtering outside timing.
+The two tiers run the same JS loop. Inputs and warmups match the
+[original cleaning comparison](#raw-packet-cleaning).
+
+Windows x64, Node 22.22.3 and 24.15.0. Median of six fresh processes
+per mode with rotating and reversed order. Cells give median µs / p95 µs
+/ peak process MiB. The [144 process results](perf-artifacts/clean-reuse-windows.csv)
+also include the previous compiled one-argument helper as `before`.
+
+| Node and tier | Fixed owned | Fixed reuse | Mixed owned | Mixed reuse |
+|---|---:|---:|---:|---:|
+| 22 native | 79.6 / 123 / 84 | 19.0 / 32 / 61 | 63.8 / 172 / 84 | 16.5 / 41 / 65 |
+| 22 Wasm | 79.7 / 152 / 85 | 19.1 / 26 / 63 | 64.8 / 179 / 83 | 16.6 / 44 / 66 |
+| 24 native | 80.3 / 146 / 74 | 19.3 / 24 / 54 | 62.1 / 173 / 77 | 16.4 / 41 / 60 |
+| 24 Wasm | 81.3 / 145 / 76 | 19.2 / 26 / 54 | 62.4 / 175 / 75 | 16.3 / 41 / 60 |
+
+Owned median time increased at most 2% against the old helper. Peak RSS
+varied between processes. For fixed Node 24 Wasm the median peak was
+70 versus 77 MiB before in [12 alternating pairs](perf-artifacts/clean-owned-repeat-windows.csv)
+and 70 versus 77 MiB in [eight longer pairs](perf-artifacts/clean-owned-sustained-windows.csv).
+The shorter repeat had p95 of 145 versus 140 µs and the longer one
+153 versus 155 µs. Avoid inferring consistent savings for owned output.
+A discarded attempt to cache the previous tile view raised the fixed
+Node 24 Wasm median peak to 129 MiB. Keep owned allocation separate
+from caller-managed streaming storage.
 
 #### Least-squares diagnostics
 
@@ -2187,6 +2703,667 @@ and a reversed noisy load channel. Both models flagged 864 of 100,000
 healthy readings and detected 8,642 of 10,000 injected load shifts.
 The experiment covers this fault type on synthetic data. Performance
 depends on feature count and the number of retained columns.
+
+#### Missing channel calibration
+
+Run `node benchmarks/p0/channel-calibration.mjs native . axis` and
+substitute `packed` for the manual loop. Repeat with
+`NDARX_FORCE_WASM=1` and `wasm`. Both modes check for saturation,
+calibrate 4,096 × 8 readings and count alarms in 256 held-out frames.
+The former loop uses one reusable JS column. The axis mode imports
+the table in a Float64 scope and exports both levels together.
+The diagnostic `unscoped` mode raised peak RSS in the initial trial.
+
+Windows x64, one Rayon thread, 32 warmups then 128 timed jobs per
+process. Cells show packed → scoped axis, median of four processes
+with alternating order. All 48 processes matched the reference
+thresholds, missing-channel markers and alarm counts. Peaks include startup.
+
+| Node | Backend | Median µs | p95 µs | Peak MiB |
+| --- | --- | ---: | ---: | ---: |
+| 22.22.3 | Native | 307.5 → 155.8 | 409.8 → 189.5 | 50.1 → 48.2 |
+| 22.22.3 | Wasm | 354.3 → 192.1 | 545.5 → 268.9 | 52.6 → 51.5 |
+| 24.15.0 | Native | 267.4 → 144.9 | 340.3 → 198.4 | 54.1 → 52.1 |
+| 24.15.0 | Wasm | 308.2 → 185.3 | 444.9 → 265.6 | 58.0 → 55.6 |
+| 26.15.1 | Native | 199.7 → 140.7 | 290.6 → 189.9 | 53.6 → 52.1 |
+| 26.15.1 | Wasm | 250.9 → 172.9 | 371.0 → 245.8 | 58.3 → 56.4 |
+
+##### Linux calibration controls
+
+Append `median` to either command above to compare scoped
+`nanmedianAlong` with per-column packing and scalar `median`. The
+default `percentiles` case computes levels 50 and 99 together and counts
+alarms above the 99th percentile. The median case counts above level 50.
+
+Ubuntu 24.04 x64 under WSL, release native and relaxed SIMD Wasm,
+one Rayon thread, eight alternating fresh-process pairs per cell
+with normal scheduling and eight with the whole process pinned to CPU 4
+(`taskset -c 4`). Same warmup and sample counts as Windows. The first
+three measures show packed → scoped with normal scheduling. The last
+three show pinned changes relative to packed, where negative means lower.
+Each measure is the median of eight process observations.
+
+| Node | Tier | Operation | Median µs | p95 µs | Peak MiB | Pinned median | Pinned p95 | Pinned peak Δ MiB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 22.22.2 | native | nanmedian | 147.0 → 100.5 | 178.1 → 124.6 | 66.3 → 65.7 | -30.2% | -37.2% | -4.57 |
+| 22.22.2 | native | nanpercentile | 193.7 → 121.2 | 288.2 → 146.9 | 67.8 → 63.4 | -37.2% | -40.0% | -3.29 |
+| 22.22.2 | wasm | nanmedian | 169.1 → 124.8 | 215.0 → 199.0 | 67.2 → 68.2 | -26.1% | -17.3% | 0.16 |
+| 22.22.2 | wasm | nanpercentile | 238.0 → 149.7 | 384.1 → 230.3 | 70.7 → 67.6 | -37.4% | -37.4% | -3.57 |
+| 24.22.3 | native | nanmedian | 117.8 → 98.4 | 153.1 → 136.6 | 69.2 → 68.4 | -18.3% | -10.5% | -1.10 |
+| 24.22.3 | native | nanpercentile | 161.1 → 118.2 | 225.9 → 153.2 | 70.1 → 68.2 | -26.8% | -37.1% | -2.75 |
+| 24.22.3 | wasm | nanmedian | 135.2 → 129.2 | 196.6 → 194.1 | 72.9 → 71.3 | -2.4% | -0.9% | -1.67 |
+| 24.22.3 | wasm | nanpercentile | 209.4 → 153.1 | 353.2 → 231.0 | 76.5 → 71.3 | -23.9% | -52.7% | -3.08 |
+| 26.15.1 | native | nanmedian | 137.0 → 105.1 | 188.2 → 136.2 | 73.3 → 71.4 | -23.0% | -8.4% | -0.56 |
+| 26.15.1 | native | nanpercentile | 177.4 → 126.0 | 267.5 → 165.8 | 75.0 → 71.6 | -27.1% | -40.0% | -0.08 |
+| 26.15.1 | wasm | nanmedian | 142.8 → 121.6 | 215.9 → 199.2 | 76.3 → 75.3 | -14.6% | -4.2% | 1.35 |
+| 26.15.1 | wasm | nanpercentile | 207.0 → 146.5 | 308.7 → 235.7 | 80.9 → 76.1 | -27.8% | -30.9% | -5.10 |
+
+All 384 processes recorded zero threshold error, exact alarm counts and
+missing-channel markers, unchanged inputs and stable retained results.
+Each Node/backend combination also passed 1,937 percentile and NumPy
+cross-validation tests, including singleton level axes and all-missing slices.
+
+The two-level workflow improved all three aggregate measures across both
+scheduling conditions. The smallest pinned RSS difference was under 0.1 MiB.
+For median alone, Wasm peak RSS varied in both directions and Node 24 Wasm
+p95 was effectively flat. Individual pairs varied. These process peaks include
+startup and do not measure retained memory. Apple Silicon remains unverified.
+
+##### Wasm median controls
+
+The preceding Linux table predates the scope and readback changes.
+For the follow-up, set `NDARX_FORCE_WASM=1` and `RAYON_NUM_THREADS=1`.
+Run `node benchmarks/p0/channel-calibration.mjs wasm . axis median 128`
+with the prior and current built roots, then use `packed` on the current
+root. The packed control benefits from the scalar cleanup too. Supply
+`4096` for sustained timing or replace `median` with `percentiles` for
+the two-level control. Keep forced GC and allocation tracing separate.
+
+Relaxed SIMD, 32 warmups, 12 fresh processes per variant for short runs
+and six for sustained runs. Linux rotates through all six orders of the
+three variants. Windows alternates prior and current axis modes. Values
+are medians of process measurements, prior → current, normal scheduling.
+
+| Host | Node | Jobs | Median µs | p95 µs | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Windows | 22.22.3 | 128 | 140.3 → 123.9 | 257.4 → 143.4 | 51.5 → 51.3 |
+| Windows | 24.15.0 | 128 | 131.2 → 121.8 | 179.4 → 152.1 | 55.5 → 55.4 |
+| Windows | 26.15.1 | 128 | 117.0 → 108.1 | 169.3 → 128.1 | 56.3 → 56.0 |
+| Linux WSL | 22.22.2 | 128 | 136.2 → 113.3 | 252.7 → 144.8 | 65.9 → 66.7 |
+| Linux WSL | 24.22.3 | 128 | 126.1 → 113.3 | 180.2 → 144.4 | 71.9 → 71.5 |
+| Linux WSL | 26.15.1 | 128 | 123.2 → 109.4 | 198.8 → 135.3 | 74.6 → 74.1 |
+| Linux WSL | 22.22.2 | 4,096 | 118.6 → 111.1 | 164.6 → 143.4 | 74.3 → 74.4 |
+| Linux WSL | 24.22.3 | 4,096 | 117.3 → 106.5 | 172.7 → 143.6 | 74.8 → 76.1 |
+| Linux WSL | 26.15.1 | 4,096 | 110.3 → 104.0 | 146.3 → 143.5 | 78.5 → 80.0 |
+
+In the 128-job Linux runs, manual packing took 178.9, 134.5 and
+144.8 µs with p95 of 273.9, 196.4 and 205.3 µs respectively.
+Its peaks were 68.0, 71.9 and 74.6 MiB. In the longer runs the
+packed peaks were 71.2, 77.2 and 77.3 MiB. Peak RSS includes startup,
+compiler activity and allocator behavior. The savings depend on duration.
+The two-level control improved median and p95 on all six host/runtime pairs.
+All cases matched the sorted reference exactly and passed ownership checks.
+
+With `taskset -c 4` on Linux, median and p95 improved on all three
+versions at both durations. Node 24 p95 fell from 397.6 to 274.1 µs
+at 128 jobs and from 162.3 to 148.6 µs at 4,096 jobs. Pinned sustained
+peak RSS changed by +2.52, +1.09 and −1.35 MiB on Node 22/24/26.
+The production code makes no changes to CPU affinity or GC settings.
+
+Separate Linux diagnostics summed V8 `--trace-gc-nvp` allocated bytes
+through the last reported collection over 4,096 jobs, including startup.
+Node 22/24/26 totals fell from 98.5/99.2/99.5 to 77.7/76.1/76.4 MiB.
+Packed totals were 83.2/83.0/84.3 MiB. These are approximate allocation
+volumes, not live bytes. At 512, 4,096 and 16,384 jobs in a separate
+forced-GC probe, scoped linear memory stayed at 1,472 KiB across versions,
+including the private 256 KiB input snapshot. Packed scalar cleanup
+held at 1,216 KiB. Final post-GC heap usage fell by 73–110 KiB against
+the prior scoped path. These diagnostics do not establish an RSS ceiling.
+
+##### Sustained Wasm median
+
+The Linux follow-up compared three builds in the same session. The
+original build predates the latency work above. The next build includes
+that work. The current build delays creation of public array wrappers
+until a general operation needs one. The Wasm binary was identical.
+
+Run `node benchmarks/p0/compare-nanmedian.mjs <original> <previous> .`
+on each Node version and repeat with `taskset -c 4` on Linux. The
+[driver](../benchmarks/p0/compare-nanmedian.mjs) uses separate processes
+and rotates through all six orders twice. Each process runs 32 warmups
+and 4,096 timed 4,096 × 8 calibrations, including held-out alarm counts.
+The two-root form alternates before and after. For each subsequent root,
+`pairedPeakVsFirst` compares each pass with the first root in that pass.
+Negative median deltas mean lower peak RSS. Compare both the paired
+figures and the group medians, especially for clustered Linux peaks.
+The table reports medians
+of 12 processes per build. The timing columns compare previous → current.
+Peak RSS includes startup and shows original → previous → current.
+
+| Node on Ubuntu x64 WSL | Scheduling | Median µs | p95 µs | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: |
+| 22.22.2 | Normal | 113.17 → 110.25 | 167.56 → 156.74 | 75.01 → 73.94 → 74.10 |
+| 24.22.3 | Normal | 112.15 → 110.23 | 189.51 → 182.16 | 76.56 → 76.15 → 76.11 |
+| 26.15.1 | Normal | 108.14 → 104.72 | 168.85 → 146.10 | 80.00 → 79.32 → 78.85 |
+| 22.22.2 | Pinned | 110.76 → 108.63 | 159.45 → 154.31 | 70.72 → 73.22 → 73.15 |
+| 24.22.3 | Pinned | 110.07 → 108.62 | 183.08 → 159.72 | 73.38 → 73.57 → 72.59 |
+| 26.15.1 | Pinned | 106.13 → 105.07 | 159.05 → 150.94 | 75.26 → 76.46 → 75.96 |
+
+All 216 processes matched the sorted reference exactly. The earlier
+normal-scheduling RSS increase did not reproduce consistently even
+before the change. The largest residual against the original is pinned
+Node 22 (+2.43 MiB). Treat sub-MiB differences as noise. Separate Node
+24 diagnostics with one glibc arena or synchronous V8 recompilation
+changed process peaks by several MiB. Neither setting ships in ndarx.
+
+In separate 4,096-job GC traces, reported allocation volume decreased
+from 77.7/76.0/78.0 to 69.3/67.3/68.1 MiB on Node 22/24/26. Forced-GC
+checks at 512, 4,096 and 16,384 jobs found a constant 1,472 KiB of Wasm
+linear memory. The final live JS heap fell by 35–64 KiB. A lower allocation
+rate does not guarantee a lower process high-water mark.
+
+**Pinned Node 22 control.** With glibc limited to one allocation arena
+for the process, the original → previous → current peak was
+67.02 → 68.26 → 66.98 MiB. Median latency was 121.14 → 112.11 → 109.80 µs
+and p95 was 218.47 → 180.42 → 168.44 µs. Disabling concurrent V8
+recompilation alone left a 0.96 MiB difference in a separate six-pair
+probe. The peak is sensitive to allocator behavior even when the live
+heap and Wasm memory are stable.
+
+For a dedicated glibc worker, compare the following with the default
+run before choosing a process limit. Use an available CPU in place of 4.
+
+```sh
+MALLOC_ARENA_MAX=1 taskset -c 4 node benchmarks/p0/compare-nanmedian.mjs original previous .
+```
+
+The current build used about 6 MiB less peak RSS in this control than
+in the default pinned run, but p95 was about 14 µs higher. The setting
+affects the entire process. Leave the default in place for latency-sensitive
+or shared workers unless representative testing supports a change.
+
+##### Pinned Node 22 worker
+
+For a dedicated glibc Linux process running this Wasm workload, use
+`MALLOC_ARENA_MAX=2 taskset -c 4 node worker.js` with an available CPU
+and your entry point. Set the limit at launch. It affects the whole
+process, including worker threads. ndarx leaves the host allocator alone.
+The library now checks the buffer type without throwing an exception
+on every ordinary typed-array import.
+
+In an eight-process-per-variant CPU 4 comparison, the previous build,
+updated import alone, updated import with one arena and updated import
+with two arenas peaked at 73.63, 72.48, 66.97 and 69.31 MiB respectively.
+Their p95 times were 160.09, 152.06, 154.36 and 145.83 µs. Two arenas
+gave the lowest p95 while eliminating the observed RSS increase.
+Changing scope construction alone produced inconsistent peaks.
+
+For confirmation, run the balanced comparison on two available CPUs.
+`--two-arenas` limits only the final root's child processes. The other
+two use glibc defaults. Omit the flag for the original comparison.
+
+```sh
+taskset -c 4 node benchmarks/p0/compare-nanmedian.mjs --two-arenas original previous .
+taskset -c 6 node benchmarks/p0/compare-nanmedian.mjs --two-arenas original previous .
+```
+
+Ubuntu x64 WSL, Node 22.22.2, relaxed SIMD, medians of 12 fresh
+processes per cell, 4,096 timed batches per process. Each row shows
+original → previous scoped implementation → updated two-arena worker.
+Host load varied between experiments, so compare within rows.
+
+| CPU | Median µs | p95 µs | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| 4 | 134.87 → 122.66 → 112.73 | 364.28 → 309.37 → 278.69 | 72.76 → 73.48 → 69.99 |
+| 6 | 131.97 → 114.01 → 111.72 | 343.72 → 263.35 → 254.66 | 71.70 → 73.38 → 69.31 |
+
+All 72 processes matched the reference exactly. The two-arena results
+apply to dedicated workers launched with that setting. The library change
+alone does not guarantee lower RSS under default glibc settings.
+
+##### Default allocator on pinned Node 22
+
+Use the original build, the faster scoped build with the exception-free
+import check, then the candidate. Repeat three times per CPU. First
+isolate the reduction method factory by keeping the Wasm binary identical.
+
+```sh
+unset MALLOC_ARENA_MAX GLIBC_TUNABLES NODE_OPTIONS
+for cpu in 4 6; do
+  taskset -c "$cpu" node benchmarks/p0/compare-nanmedian.mjs original scoped .
+done
+```
+
+Ubuntu x64 WSL, Node 22.22.2, relaxed SIMD. Each cell reports the median
+of 36 fresh processes per build, rotating all six launch orders. Each
+process timed 4,096 scoped 4,096 × 8 batches after 32 warmups. Peak RSS
+includes startup. All 216 processes matched the reference exactly.
+
+| CPU | Median µs | p95 µs | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| 4 | 119.63 → 103.70 → 104.14 | 192.60 → 147.22 → 152.20 | 70.87 → 72.11 → 70.95 |
+| 6 | 119.83 → 104.22 → 104.87 | 194.18 → 156.76 → 166.62 | 72.35 → 72.42 → 71.76 |
+
+Compared with the immediately preceding scoped build, peak RSS fell
+in 28/36 CPU 4 pairs and 25/36 CPU 6 pairs. Median paired savings were
+1.52 and 0.62 MiB. The improvement is process-level. In separate CPU 4
+diagnostics both Wasm memories stayed at 1,507,328 bytes and post-GC
+JS heaps differed by less than 3 KiB after 16,384 jobs. The factory
+does not change the selection algorithm or configure the allocator.
+The factory alone increased CPU 4 p95 from 161.61 to 175.79 µs in a
+separate 16,384-job control, so it was insufficient on its own.
+
+**Combined change.** Keep the factory and rebuild Wasm with compact
+gathering into a single initialized scratch slice. For sustained checks,
+run `taskset -c 4 node benchmarks/p0/compare-nanmedian.mjs --long scoped .`
+and repeat on CPU 6. The driver runs 12 pairs. The measurements below
+used eight alternating pairs per CPU with the same 16,384-job workload.
+
+| CPU | Median µs | p95 µs | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| 4 | 102.74 → 96.95 | 146.44 → 138.94 | 74.88 → 74.51 |
+| 6 | 102.83 → 96.68 | 142.29 → 136.39 | 74.40 → 73.66 |
+
+All 32 sustained runs matched exactly. Median latency improved in all
+16 pairs and p95 improved in 12. Peak RSS fell in 10 pairs. The peak
+differences are small compared with process-to-process variation.
+
+The 4,096-job comparison with the combined change used 36 processes
+per build per CPU as above. The first round installed just the relaxed
+SIMD variant for the candidate. The other two installed all flavors,
+with equal-length root names in the last round. All used relaxed SIMD
+and all 216 results were exact.
+
+| CPU | Median µs | p95 µs | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| 4 | 119.53 → 104.08 → 97.13 | 197.07 → 156.27 → 144.00 | 70.74 → 72.17 → 72.27 |
+| 6 | 119.43 → 104.40 → 97.83 | 191.95 → 155.94 → 147.12 | 72.15 → 72.42 → 71.80 |
+
+Relative to the scoped build, median paired peak savings were 1.49 MiB
+on CPU 4 (25/36 lower) and 1.07 MiB on CPU 6 (27/36 lower). The median
+of differences and the difference of medians disagree on CPU 4. The
+follow-up below revisits the 0.11 MiB increase over the scoped build.
+
+##### CPU 4 scope cleanup
+
+Two byte-identical copies of the compact build in equal-length paths
+differed in median peak RSS by 0.89 MiB in one 12-pass run and 0.02 MiB
+in another. The earlier 0.11 MiB difference alone is weak evidence.
+Separate GC traces showed a repeatable allocation cost. Dropping closed
+scope maps instead of clearing them reduced the sum of V8's reported
+`allocated` bytes across collections from 65.92 to 63.53 MB and reduced
+collections from 35 to 34 in each of four runs. This excludes allocations
+after the last collection. It is not a 2.39 MB reduction in peak RSS.
+Replacing the staged release loop with a callback raised process peaks
+in two trials and was discarded.
+
+In a separate diagnostic, a second process sampled each worker's
+`/proc/<pid>/status` every 5 ms (eight runs per build). At the largest
+sampled RSS, file-backed pages varied by just 0.20 MiB, while anonymous
+pages ranged from 23.55 to 27.39 MiB. Peaks occurred about three quarters
+of the way through the process. These counters cannot distinguish V8
+compiler allocations from allocator retention. Exclude these instrumented
+runs from the timing comparison.
+
+Use equal-length paths for the compact build, the preceding scoped
+build and the cleanup build. All have the same installed flavors.
+With allocator overrides and `NODE_OPTIONS` unset, run the first command
+three times and repeat the second on CPU 6.
+
+```sh
+taskset -c 4 node benchmarks/p0/compare-nanmedian.mjs compact earlier cleanup
+taskset -c 4 node benchmarks/p0/compare-nanmedian.mjs --long compact cleanup
+```
+
+Ubuntu WSL x64, Node 22.22.2, relaxed SIMD. Rows report process medians.
+All 156 processes returned exact results. The compact and cleanup builds
+used the same Wasm binary.
+
+| Jobs | CPU | Build | Processes | Peak RSS MiB | Median µs | p95 µs |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 4,096 | 4 | Earlier scoped | 36 | 72.10 | 103.47 | 151.36 |
+| 4,096 | 4 | Compact | 36 | 71.11 | 96.89 | 139.58 |
+| 4,096 | 4 | Cleanup | 36 | 71.37 | 97.37 | 142.55 |
+| 16,384 | 4 | Compact | 12 | 73.89 | 95.78 | 137.46 |
+| 16,384 | 4 | Cleanup | 12 | 73.35 | 96.32 | 136.01 |
+| 16,384 | 6 | Compact | 12 | 74.63 | 96.45 | 138.88 |
+| 16,384 | 6 | Cleanup | 12 | 72.37 | 96.54 | 140.25 |
+
+CPU 4 short peaks fell in 28/36 pairs against the earlier scoped build
+(median paired saving 1.38 MiB). Against compact alone, 21/36 peaks fell
+(0.13 MiB paired saving), but the group median rose 0.26 MiB. Both
+sustained comparisons favored cleanup on memory. Timing moved in both
+directions. The earlier speed and p95 gains remain, with no guarantee
+of identical latency or lower peak RSS in every process.
+
+Two additional direct comparisons (`compact cleanup`, CPU 4, 24 pairs)
+gave 72.80 → 71.83 MiB, 97.44 → 97.42 µs median and 138.33 → 135.84 µs
+p95, all exact. Pooling these with the 36 short pairs above gives
+72.39 → 71.61 MiB, 97.00 → 97.38 µs median and 139.15 → 140.94 µs p95.
+Only 33/60 pairs had lower peaks, with a median paired saving of 0.03 MiB.
+Treat the group-level improvement as workload evidence, not a fixed saving.
+
+#### Constant offset removal
+
+The [filter recipe](../examples/recipes/filter.ts) uses compensated
+mean subtraction when only DC should be removed. These are complete
+alignment and centering times on Windows x64 in µs (median / p95)
+followed by peak process MiB. Each number is the median across six
+[fresh processes](perf-artifacts/offset-windows.csv).
+
+| Node and backend | FFT | Stable recipe | Naive mean |
+| --- | ---: | ---: | ---: |
+| 22.22.3 native | 68.1 / 101.0 / 50.7 | 41.6 / 55.8 / 49.5 | 30.2 / 39.0 / 49.8 |
+| 22.22.3 Wasm | 91.7 / 123.0 / 53.6 | 48.0 / 59.6 / 51.4 | 38.9 / 50.7 / 51.7 |
+| 24.15.0 native | 68.1 / 95.7 / 54.9 | 41.7 / 52.5 / 53.5 | 28.9 / 38.0 / 53.7 |
+| 24.15.0 Wasm | 87.6 / 138.4 / 58.0 | 46.0 / 68.0 / 55.7 | 32.3 / 50.6 / 55.6 |
+
+Compile with `npm run recipes -- filter`. Set `RAYON_NUM_THREADS=1`.
+Run `node benchmarks/p0/packet-filter.mjs native recipe-prepared-stable . 4096`
+and repeat with wasm. Rotate through suffixes `into`, `stable`, `mean`
+in alternating forward and reverse order. All load the compiled demo
+before timing. Read the last line for JSON. After 64 warmups each process
+cycles eight channels with one prepared grid and two reusable buffers.
+Check all 8,192 samples after every call. Stable and naive subtraction
+matched the analytic triangular wave exactly. The naive control can
+overflow or lose small residuals on other inputs. See the separate
+[numerical checks](../tests/spec/filter-recipe.test.ts). A tone notch
+still needs frequency selection and is outside this comparison.
+
+#### Packet filtering
+
+The earlier FFT version of the [filter recipe](../examples/recipes/filter.ts) reuses one alignment
+frame and a separate filtered output. At 8,192 ticks this removes one
+64 KiB allocation per channel after setup. The FFT and interpolation
+arithmetic stay the same. Both buffers belong to the caller.
+
+Run `node benchmarks/p0/packet-filter.mjs wasm prepared-into . 4096`
+with `RAYON_NUM_THREADS=1`. Use `prepared` against the previous and current
+build roots for fresh alignment frames. Run six fresh processes per mode,
+reversing order on alternate passes. The
+[sustained Wasm runs](perf-artifacts/packet-filter-sustained.csv) report
+median **µs / p95 µs / peak process MiB** across processes.
+
+| Platform | Previous fresh | Current fresh | Current reuse |
+| --- | ---: | ---: | ---: |
+| Windows Node 22 | 112 / 161 / 84 | 114 / 161 / 84 | 86 / 123 / 53 |
+| Windows Node 24 | 105 / 147 / 116 | 106 / 154 / 113 | 78 / 106 / 58 |
+| Linux Node 22 | 87 / 129 / 102 | 88 / 135 / 103 | 85 / 113 / 70 |
+| Linux Node 24 | 81 / 132 / 138 | 86 / 130 / 133 | 76 / 109 / 75 |
+
+The savings require explicit reuse. Fresh-frame timings varied, including
+a 6.6% higher median on Linux Node 24 and 4.7% higher p95 on Windows
+Node 24. Keep the fresh path when retaining aligned frames.
+
+The [same sustained native comparison](perf-artifacts/packet-filter-native.csv)
+showed lower medians, p95s and peaks with reuse on all four systems.
+Two short-run anomalies did not persist. On Linux Node 22 native the
+prepared reuse p95 rose from 109 to 115 µs at 1,024 calls but fell
+from 106 to 78 µs at 4,096. Windows Node 24 native fresh-frame peak
+rose from 92 to 113 MiB in the short comparison and measured 121 vs
+120 MiB in the longer one. Compare within a run length.
+
+The [short comparison](perf-artifacts/packet-filter.csv) uses 1,024
+calls, four processes, both tiers and the additional modes `raw` and
+`raw-into` (validate and search each time), `resident` (existing ndarrays)
+and `import` (new ndarrays per channel). The old build ran only `raw`
+and `prepared`. All modes use the same prebuilt gain and reusable final
+output. Grid preparation and resident input setup occur before warmup.
+Linux ran under WSL on CPU 4 with default allocator settings.
+
+After 64 warmups, each call aligns one of eight irregular triangle
+signals, removes DC and reconstructs the frame. Every sample is checked
+outside timing against the analytical signal. Process peaks include
+setup and validation. Maximum absolute error across all runs was below
+5.4e-15. These measurements cover fixed clocks and
+synchronous consumers. Rebuilding grids has a separate cost below.
+
+#### Ordered grid storage
+
+The [previous grid experiment](#interpolation-grid-setup-and-reuse) left
+inconsistent p95 on ordered clocks. Local instrumentation around each
+clock snapshot, validation, index allocation and lookup isolated the slow
+stage. Across six Windows native diagnostics (Node 22 and 24, three output
+policies, 512 timed constructions each), the two snapshots together took
+130–449 µs on average within the slowest 5% of each run. Interval lookup
+took 13–15 µs there. These are conditional averages, separate from the
+uninstrumented p95 results below.
+
+The new path reserves one unpooled block for both Float64 clocks followed
+by the integer indices. The constructor fills every byte before use.
+Allocation is private to each grid. Shared inputs follow the separate
+snapshot route, and individually valid arrays can still exceed the
+per-array byte limit in aggregate. Interpolation arithmetic is unchanged.
+
+Windows x64 Node 22.22.3 and 24.15.0, one Rayon thread. Replay the
+`time` commands below with both package roots, alternating launch order.
+The [208 process results](perf-artifacts/grid-ordered-runs.csv) use six
+repetitions per build for each standard ordered scenario and four for
+packets and the longer Node 22 Wasm check. Each setup cell shows the
+median of per-process p95 times before → after in µs. Only construction
+is timed, even with 72 fresh or reused outputs between measurements.
+
+| Runtime | Setup alone | Fresh outputs | Reused output | Packet median, µs |
+|---|---:|---:|---:|---:|
+| 22 native | 108.3 → 88.5 | 110.4 → 98.7 | 100.4 → 93.7 | 30.0 → 29.7 |
+| 22 Wasm | 117.4 → 99.8 | 116.0 → 106.1 | 111.9 → 103.5 | 35.4 → 35.4 |
+| 24 native | 98.2 → 93.9 | 123.0 → 102.6 | 105.5 → 96.5 | 26.6 → 26.6 |
+| 24 Wasm | 99.0 → 90.8 | 111.1 → 104.7 | 101.6 → 95.1 | 27.0 → 27.0 |
+
+Across the 12 cases, median setup improved by 5.6% and p95 by 8.4%
+typically. With 4,096 setup-only grids on Node 22 Wasm, p95 fell from
+111.7 to 96.8 µs. With 1,024 grids and reused outputs it fell from
+105.4 to 95.2 µs. [Retained storage](perf-artifacts/grid-ordered-memory.csv)
+remained 114,696 and 360,448 bytes per grid for the two index widths.
+Median process peak varied by −1.9 to +0.94 MiB across standard cases.
+Packet p95 improved on Node 22 and rose by 0.5–0.7 µs on Node 24.
+[Mixed layouts](perf-artifacts/grid-ordered-mixed.csv) kept steady medians
+within 0.1 µs. Mixed setup p95 rose 3 µs on Node 22 Wasm and fell elsewhere.
+
+#### Interpolation grid setup and reuse
+
+This follow-up compares the [cached implementation](#cached-interpolation-fractions)
+with checked interval estimates and a separate loop for repeating copy
+patterns. Running the eight-wide loop on every grid slowed fully fractional
+inputs and switching layouts. Eligibility is now checked as the cache fills,
+using the existing interval indices. There is no global cache.
+
+Keep the general and periodic evaluation functions separate. In the
+Node 22 Wasm stress test (1,024 ordered grids, reused output), the first
+candidate raised median process peak from 56 to 114 MiB. Disabling the
+branch inside the shared function still produced intermittent spikes.
+Only Node 24 uses the periodic function. All runtimes use the checked
+search. The tests isolate a code change that triggered the peaks, but
+do not establish a specific V8 garbage collection mechanism.
+
+The earlier paired setup sample had only 96 grids per case. The new
+`grid-setup.mjs` times construction in separate processes to avoid charging
+one implementation for the other's discarded outputs. Each run discards
+64 warmups and measures 2,048 constructions alone or 512 with 72 channel
+evaluations between constructions. Fresh and reused destinations exercise
+different allocation pressure. Only setup is timed. Replay on each built
+package root with both `time` and `shuffled` orders, switching
+`NDARX_FORCE_WASM` between 0 and 1. Run with one Rayon thread.
+
+```sh
+node benchmarks/p0/grid-setup.mjs . time setup 2048
+node benchmarks/p0/grid-setup.mjs . time fresh 512
+node benchmarks/p0/grid-setup.mjs . time reuse 512
+node benchmarks/p0/grid-paired.mjs PREVIOUS mixed reuse
+```
+
+The paired mixed check cycles through ordered, shifted, shuffled and
+copy-only ticks. It alternates build order within each layout and verifies
+every channel against direct interpolation. Use the packet and storage
+commands below for end-to-end timing and retained bytes.
+
+Windows x64, Node 22.22.3 and 24.15.0. The [individual runs](perf-artifacts/grid-tail-runs.csv)
+alternate launch order. Values below are medians across six fresh
+processes for packets and four for setup. Compare within this run because
+host load varied. Packet times include alignment and compensated centering
+of 8,192 ticks, with 4,096 measured calls per process. All times are µs.
+
+| Node and backend | Packet median / p95 before | After | Fixed JS | Ordered setup p95 before → after | Shuffled setup p95 before → after |
+|---|---:|---:|---:|---:|---:|
+| 24 native | 29.5 / 32.3 | 26.5 / 29.9 | 27.6 / 29.3 | 106.7 → 103.1 | 520.3 → 135.7 |
+| 24 Wasm | 31.9 / 36.0 | 26.8 / 29.3 | 34.9 / 36.5 | 99.4 → 90.7 | 498.1 → 163.0 |
+| 22 native | 29.8 / 34.4 | 29.8 / 32.7 | 30.6 / 34.4 | 99.8 → 102.7 | 559.0 → 149.0 |
+| 22 Wasm | 35.2 / 41.3 | 35.1 / 41.4 | 36.5 / 38.8 | 103.5 → 99.7 | 547.0 → 150.7 |
+
+Setup columns above exclude intervening channel work. Across all three
+allocation scenarios, shuffled setup p95 fell 67–74%. Ordered medians
+fell 2–6%, but p95 ranged from 9% lower to 10% higher. The largest
+increase was Node 22 Wasm with fresh outputs (91.6 → 100.9 µs).
+[Mixed layouts](perf-artifacts/grid-tail-switch.csv) cut setup p95
+from 482–518 to 145–170 µs with steady p95 within 0.5 µs of baseline.
+Packet maximum absolute error was zero for this fixture.
+
+[Retained bytes](perf-artifacts/grid-tail-storage.csv) stayed at 114,696
+and 360,448 per grid. All buffers were reclaimed. Across the 264 runs
+the largest increase in median process peak was 0.6 MiB.
+In [six longer Node 22 Wasm repetitions](perf-artifacts/grid-tail-long.csv)
+with 1,024 ordered grids and reused output, median peak was 56.2 MiB
+versus 56.1 before and setup p95 was 95.6 versus 95.5 µs.
+With 4,096 setup-only grids, p95 rose from 103.7 to 110.8 µs.
+
+#### Cached interpolation fractions
+
+Windows x64, Node 22.22.3 and 24.15.0, default scheduling, one Rayon
+thread. Each cell gives median / p95 µs per 8,192-tick packet, taking
+the median across four fresh processes with alternating launch order.
+Each process rotates eight channels for 64 warmups and 4,096 timed calls.
+Grid setup is outside timing. JS uses fixed in-range weights and the
+same compensated offset removal, omitting general grid validation.
+
+| Node and backend | Previous | Cached | Fixed JS |
+|---|---:|---:|---:|
+| 22 native | 41.2 / 44.9 | 29.7 / 32.8 | 30.6 / 34.3 |
+| 22 Wasm | 47.7 / 50.6 | 35.0 / 38.5 | 36.9 / 44.5 |
+| 24 native | 41.5 / 47.0 | 29.5 / 34.1 | 27.8 / 31.6 |
+| 24 Wasm | 45.5 / 57.0 | 31.9 / 35.2 | 35.0 / 36.1 |
+
+The [packet runs](perf-artifacts/grid-packets.csv) also cover FFT offset
+removal. Its median fell 6–10% and p95 was flat or lower. Maximum absolute
+error across both workflows was below 4.6e-15. Median process peak RSS
+changed by up to 1 MiB. [Retained ArrayBuffers](perf-artifacts/grid-retention.csv)
+stayed at 114,696 or 360,448 bytes per grid for 4,097 or 32,768 sample
+times. All 32 grids released their storage after two 64-call blocks and GC.
+
+The [paired test](perf-artifacts/grid-stages.csv) alternates builds within
+each call and checks every output against direct interpolation. Across
+16 combinations of runtime, backend, tick order and destination reuse,
+median and p95 improved throughout calls 9–40 and 41–72. The typical
+steady reduction was 36% median and 37% p95. The first eight calls kept
+their median speed. Setup alone was noisy across 96 grids per case,
+with typical p95 up 15%. In [separate processes](perf-artifacts/grid-rebuilds.csv)
+including setup, fresh outputs and RMS, mean time fell in all 24 cases
+(1, 8 or 64 channels). Per-call p95 rose up to 3.4% in individual cases.
+Keep the loops outside the grid closure. An earlier per-grid loop
+version slowed repeated construction.
+
+Replay with two local built package roots including the compiled filter
+recipe. Replace PREVIOUS with the earlier root. Repeat with
+`NDARX_FORCE_WASM=1` and `wasm` in place of `native`. For packet and
+rebuild tests substitute PREVIOUS for the current root dot as well.
+Repeat paired tests with shuffled ticks and fresh destinations.
+
+```sh
+node benchmarks/p0/packet-filter.mjs native recipe-prepared-stable . 4096
+node benchmarks/p0/packet-filter.mjs js-stable recipe-prepared-stable . 4096
+node benchmarks/p0/packet-filter.mjs native prepared-into . 4096
+node benchmarks/p0/packet-filter.mjs fft.js prepared-into . 4096
+node benchmarks/p0/resampling-reuse.mjs prepared time 8 .
+node benchmarks/p0/grid-paired.mjs PREVIOUS time reuse
+node --expose-gc benchmarks/p0/prepared-grid-memory.mjs .
+```
+
+#### Prepared interpolation grids
+
+Run `node benchmarks/p0/resampling-reuse.mjs prepared shuffled 8` and
+repeat with `direct`. Compare `time` and `shuffled` for 1, 8 and 64 channels.
+Use `RAYON_NUM_THREADS=1` and set `NDARX_FORCE_WASM` to 0 or 1.
+Both packet paths use JavaScript. The benchmark alternates two grids
+of 4,097 sample times every group, including setup in the first call.
+Each channel produces 8,192 fresh readings and RMS. It verifies each
+sample and the held first output outside timing. After 64 warmups
+measure 1,024 channels. Alternate launch order across four fresh processes.
+
+[Windows x64 results](perf-artifacts/prepared-interp-windows.csv) show
+median **mean µs per channel / p95 µs per group / peak process MiB**.
+Group time sums the timed calls including grid preparation. At 64 channels
+there are only 16 groups, so p95 is the largest observation per process.
+
+| Shuffled queries | Direct × 8 | Prepared × 8 | Direct × 64 | Prepared × 64 |
+| --- | ---: | ---: | ---: | ---: |
+| Node 22 native | 554 / 4935 / 50.2 | 154 / 1643 / 52.0 | 560 / 39264 / 50.0 | 120 / 12193 / 51.6 |
+| Node 22 Wasm | 562 / 5123 / 51.6 | 150 / 1543 / 53.0 | 559 / 38448 / 51.9 | 116 / 11816 / 53.1 |
+| Node 24 native | 529 / 5298 / 53.9 | 156 / 1607 / 56.6 | 527 / 37627 / 54.3 | 102 / 9547 / 55.1 |
+| Node 24 Wasm | 509 / 4701 / 55.8 | 151 / 1488 / 58.5 | 529 / 36788 / 55.7 | 92 / 8772 / 56.8 |
+
+Use direct interpolation for one channel and prefer it for chronological
+ticks. The cursor already avoids most searches there. Eight ordered
+channels had up to 9% higher mean cost with preparation. On shuffled
+groups the prepared path saved 70–83% of mean time at a peak RSS cost
+of 0.8–2.7 MiB. A separate forced-GC probe rebuilt 2,048 grids on each
+runtime. Dropping the final callable released 114,696 bytes of ArrayBuffer
+storage in each case, matching the two snapshots and Int16 index.
+This checks reachability separately from the timed process peak.
+
+#### Linear resampling
+
+Run [the packet benchmark](../benchmarks/p0/resampling.mjs) against
+built roots with matching binaries. The original predates the range
+repair. The previous build has the repair without workspace reuse.
+Repeat with `wasm` and substitute `shuffled` for `time` to test random access.
+
+```sh
+node benchmarks/p0/resampling.mjs native original time array experimental
+node benchmarks/p0/resampling.mjs native previous time array experimental
+node benchmarks/p0/resampling.mjs native . time array experimental
+node benchmarks/p0/resampling.mjs native . time array
+node benchmarks/p0/resampling.mjs native . time resident
+node benchmarks/p0/resampling.mjs native . time raw
+```
+
+Local Windows x64 and Ubuntu x64 WSL. Each cell shows median µs /
+p95 µs / process peak MiB. Each figure is the median of three fresh
+processes with rotated launch order and `RAYON_NUM_THREADS=1`.
+Each process ran 32 warmups then 512 timed jobs, resampling 4,097
+irregular readings onto 8,192 millisecond ticks and measuring RMS.
+The first four columns of results include three imports and one export.
+Resident inputs are imported once. Raw packets use the JS kernel directly
+with the named backend loaded.
+
+| Host and Node | Backend | Original experimental | Previous experimental | Current experimental | Supported fresh | Supported resident | Supported raw |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Windows 22.22.3 | native | 1308/1636/56.0 | 241/382/72.1 | 131/162/56.1 | 115/243/58.4 | 103/181/52.0 | 96/156/48.1 |
+| Windows 22.22.3 | wasm | 748/1478/124.7 | 240/590/98.8 | 186/463/108.3 | 183/439/102.8 | 147/248/78.9 | 96/151/49.9 |
+| Windows 24.15.0 | native | 1247/1734/100.9 | 245/402/74.9 | 132/174/60.5 | 122/237/79.0 | 104/208/57.6 | 96/174/52.3 |
+| Windows 24.15.0 | wasm | 734/1440/184.4 | 228/462/98.3 | 128/291/101.9 | 230/411/121.0 | 142/223/90.5 | 94/155/54.2 |
+| Windows 26.15.1 | native | 1109/1308/77.2 | 235/342/75.1 | 127/208/61.4 | 108/202/70.0 | 101/177/57.7 | 95/163/52.2 |
+| Windows 26.15.1 | wasm | 615/951/105.8 | 207/362/77.9 | 120/225/73.7 | 121/232/69.3 | 109/183/62.5 | 94/141/54.6 |
+| Linux 22.22.2 | native | 1158/1542/73.5 | 121/277/88.8 | 110/169/72.8 | 126/286/82.1 | 112/240/67.5 | 71/163/61.4 |
+| Linux 22.22.2 | wasm | 719/1118/149.1 | 138/321/110.4 | 163/397/125.2 | 128/364/117.5 | 114/238/98.8 | 71/162/66.0 |
+| Linux 24.22.3 | native | 1143/1393/90.2 | 112/279/92.4 | 107/150/75.2 | 140/287/96.2 | 104/229/74.7 | 71/120/69.0 |
+| Linux 24.22.3 | wasm | 670/1271/193.2 | 127/293/117.0 | 104/234/116.4 | 163/292/136.8 | 109/216/107.2 | 74/164/69.2 |
+| Linux 26.15.1 | native | 1138/1583/96.3 | 117/276/101.7 | 109/174/80.4 | 120/288/89.9 | 103/241/77.2 | 74/177/70.1 |
+| Linux 26.15.1 | wasm | 641/1072/129.9 | 114/201/94.2 | 94/236/92.4 | 100/231/90.4 | 100/206/81.7 | 75/192/70.7 |
+
+All 216 chronological runs and 36 additional shuffled checks matched
+the analytical triangle and RMS exactly. Each preserved input and held
+output data. Separately, 5,000 finite cases with Python Fraction
+references (seed 122, binary exponents −1073 to 1023) gave identical
+raw and ndarray outputs on all 12 combinations. Maximum observed
+relative error was 2.22 × 10⁻¹⁶. Timings exclude this extreme-range probe.
+
+On Windows Node 22 native the original → previous → current experimental
+peak was 56.0 → 72.1 → 56.1 MiB. Reusing scratch recovered the increase.
+The supported wrapper has separate overhead. Raw packets were the
+lowest-peak supported route in all twelve cells. Fresh supported arrays
+can exceed the previous experimental peak, particularly on Wasm 24.
+Linux Wasm 22 also showed a higher peak and p95 in the revised experimental
+array route. These short local runs do not establish uniform memory or
+latency improvements. Recheck both paths before changing owner lifetimes.
 
 #### Threshold calibration
 
@@ -4961,9 +6138,53 @@ to GC. On each major all 1,034 shape comparisons matched eager scores
 and energy byte for byte, and all 39 native tests passed including
 retained intermediates and alias writes.
 
+### Fresh Wasm filter results
+
+Windows x64, Node 22.22.3 and 24.15.0, relaxed SIMD, one Rayon thread.
+[132 timing processes](perf-artifacts/fft-owned.csv) report median µs /
+p95 µs / peak RSS MiB. Each cell takes the median of each process
+metric. Run serially in alternating forward and reverse order.
+
+| 4,096 samples, 4,096 calls | Node 22 | Node 24 |
+| --- | ---: | ---: |
+| Earlier composed Wasm | 71.5 / 151.7 / 65.7 | 63.1 / 127.6 / 65.8 |
+| Fused with flat scan | 46.3 / 74.1 / 83.4 | 60.6 / 176.5 / 66.0 |
+| Fused with 32-sample views | 49.8 / 87.5 / 57.8 | 42.5 / 73.5 / 59.8 |
+| Reuse caller output | 31.3 / 51.0 / 54.8 | 30.0 / 43.4 / 56.6 |
+| fft.js fresh | 59.3 / 87.4 / 74.8 | 56.5 / 92.0 / 101.6 |
+
+Set `NDARX_APP_ROUNDS=4096`. Run `node benchmarks/p0/applications.mjs wasm signal`
+six times per build. Use a separate build with the flat branch of
+`framePeak` unconditional for the control. Append `reuse` for caller
+storage or replace wasm with fft.js for the standalone peer. The short
+control repeats old and new four times at 512 calls. All check retained
+results and input integrity. The two fresh paths have identical output
+ownership. The short-lived views change allocation behavior. A flat scan
+was faster on Node 22 but had larger memory peaks. Node 24 flat peaks
+varied considerably across experiments. GC timing is runtime dependent.
+
+Run `node benchmarks/p0/filter-stream.mjs . mixed 4096` four times per
+build, substituting the previous build directory for `.`. Alternate
+512, 4,095, 4,096, 8,192, 2,048 and 16,384 samples. Repeat old and new
+with `512 4096` and `65536 384` in place of `mixed 4096`.
+Mixed medians fell from 117.1 to 84.6 µs on Node 22 and 105.9 to
+80.6 µs on Node 24. Mixed p95 fell from 274.1 to 208.0 and 236.1
+to 187.8 µs. Peak RSS fell from 68.4 to 58.7 and 70.2 to 63.7 MiB.
+The 512-sample control used about 1.4 MiB more sampled ArrayBuffer
+storage on both versions despite lower process peaks. The buffer
+measurement samples every 64 calls and can miss transient peaks.
+
+Separate [stage and retention runs](perf-artifacts/fft-owned-profile.json)
+use `node benchmarks/p0/filter-readback.mjs wasm-dist` for the previous
+split operations. Export alone took 15.6 and 13.0 µs at the median.
+Run `node --expose-gc benchmarks/p0/filter-stream.mjs . mixed 8192`
+and repeat with `4096` instead of `mixed`. After collection, external
+and ArrayBuffer byte counts stayed constant from call 1,024 through
+8,192. Exclude forced collection from timing comparisons.
+
 ### Wasm filter copies
 
-The fresh one-sided filter now weights its two private contiguous
+The composed one-sided fallback weights its two private contiguous
 Float64 components in place under an exclusive write guard. The
 inverse borrows aligned components under ordered read guards. With
 ordinary scales and positive-zero imaginary endpoints this removes

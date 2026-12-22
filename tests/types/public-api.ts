@@ -1,4 +1,7 @@
 import {
+  eye, fullLike, zerosLike, onesLike, saveNpy, loadNpy,
+  interp,
+  prepareInterp,
   isinf, isposinf, isneginf, nanToNum, nanToNumWithCounts, type NanToNumOptions,
   NdarxError, log2, log10, log1p, expm1, sin, cos, tan, floor, ceil, trunc, round,
   any, all, countNonzero, isnan, nanvar, nanstd,
@@ -60,7 +63,7 @@ import type {
 } from 'ndarx';
 import { array as experimentalArray } from 'ndarx/experimental';
 import { norm, rms, withFloat32Scope, type Float32Scope, type ScopedFloat32, withFloat64Scope, filterFiniteFloat64, filterFloat64Frame, projectionMeanSquareFloat64,
-  addIntoFloat64Array, copyToFloat64Array, interleaveFloat64Into,
+  addIntoFloat64Array, copyToFloat64Array, interleaveFloat64Into, selectFloat32Rows,
   type ScopedSpectrum, type Float64Scope, type ScopedMask, type ScopedFloat64 } from 'ndarx';
 import type { DTypeLike } from 'ndarx/experimental';
 
@@ -90,6 +93,12 @@ norm(Float64Array.of(1), { axis: 0 });
 rms(new Uint8Array(5));
 const selectedSingle: { aligned: Float32Array; selected: Float32Array } = withFloat32Scope(s =>
   s.selectRows(Float32Array.of(1, 2), [null, [1, 3]], [0], 1));
+selectFloat32Rows(Float32Array.of(2), [null], [0], 0, selectedSingle);
+// @ts-expect-error requires Float32 data
+selectFloat32Rows(Float64Array.of(2), [null], [0], 0);
+withFloat32Scope(s => s.selectRows(Float32Array.of(2), [null], [0], 0, selectedSingle));
+// @ts-expect-error both caller-owned outputs are required
+withFloat32Scope(s => s.selectRows(Float32Array.of(1), [null], [0], 0, { aligned: new Float32Array(1) }));
 // @ts-expect-error ranges must have two endpoints
 withFloat32Scope(s => s.selectRows(Float32Array.of(1), [[1]], [0], 0));
 const scopedSingle: Float32Array = withFloat32Scope((s: Float32Scope) => {
@@ -150,6 +159,27 @@ const scalarStd: number = std(arrayValue, { ddof: 0 });
 const scalarArgmax: number = argmax(arrayValue);
 const axisStd: INdArray = std(arrayValue, { axis: 1, ddof: 0 });
 const typed: SupportedTypedArray = toTypedArray(arrayValue);
+const coordinates = Float64Array.of(0, 2);
+const alignedPacket: Float64Array = interp(coordinates, coordinates, coordinates);
+const resample = prepareInterp(coordinates, coordinates);
+const nextPacket: Float64Array = resample(coordinates);
+const reusedPacket: Float64Array = resample(coordinates, nextPacket);
+interp(coordinates, coordinates, coordinates, nextPacket);
+// @ts-expect-error destination must have Float64 storage
+resample(coordinates, new Float32Array(2));
+// @ts-expect-error destinations are only supported for raw packets
+interp(zeros([2], 'float64'), zeros([2], 'float64'), zeros([2], 'float64'), nextPacket);
+// @ts-expect-error prepared channels require Float64 packets
+resample(new Float32Array(2));
+// @ts-expect-error only raw coordinates can be prepared
+prepareInterp(coordinates, zeros([2], 'float64'));
+const alignedTable: Float64Array = toTypedArray(interp(
+  zeros([1, 2], 'float64'), array([0, 2], 'float64'), zeros([2], 'float64'),
+));
+// @ts-expect-error mixed packet and ndarray inputs
+interp(coordinates, coordinates, zeros([2], 'float64'));
+// @ts-expect-error supported interpolation requires Float64
+interp(zeros([2], 'float32'), zeros([2], 'float32'), zeros([2], 'float32'));
 const experimentalDtype: DTypeLike = 'complex128';
 const experimentalValue = experimentalArray([1], [1], 'int64');
 const code: NdarxErrorCode = new NdarxError('NDARX_E_VALUE', 'example').code;
@@ -321,7 +351,6 @@ arrayValue.astype('uint32');
 zeros([2], 'int32').copy();
 // @ts-expect-error floating view capabilities are excluded on int32 arrays
 zeros([2], 'int32').reshape([1, 2]);
-// @ts-expect-error floating view capabilities are excluded on int32 arrays
 zeros([2], 'int32').tolist();
 // @ts-expect-error reductions are float64-only in the alpha contract
 sum(zeros([2], 'int32'));
@@ -392,8 +421,23 @@ void [joinedSingle, stackedSingle, horizontalSingle, verticalSingle];
 concatenate([byteSingle, widened]);
 // @ts-expect-error integer joining is unsupported
 concatenate([zeros([2, 2], 'int32'), zeros([2, 2], 'int32')]);
-// @ts-expect-error free tolist is limited to supported floating dtypes
 tolist(zeros([2], 'int32'));
+const typedQuery = array(Float32Array.of(1, 2));
+const floatMatch: Float32Array = toTypedArray(matmul(eye(2, 2, 0, 'float32'), typedQuery));
+const floatBuffer: Buffer = toBuffer(onesLike(typedQuery));
+const restoredVector: Float32Array = toTypedArray(frombuffer(floatBuffer, {dtype: 'float32'}));
+const floatZero: 'float32' = zerosLike(typedQuery).dtype;
+const intFill: 'int32' = fullLike(array(Int32Array.of(1)), 2).dtype;
+const maskData: boolean[] = isfinite(array(new Uint8Array(4), [2, 2])).toJSON().data;
+const numericFile = loadNpy(saveNpy(array(new Float64Array(1))));
+if (numericFile.dtype === 'float32') toBuffer(numericFile);
+zeros(4);
+// @ts-expect-error No implicit integer narrowing.
+array(new Uint16Array(2));
+// @ts-expect-error Only plain floating point and signed int32 files.
+saveNpy(isfinite(typedQuery));
+// @ts-expect-error No integer toBuffer conversion.
+toBuffer(zeros(3, 'int32'));
 // @ts-expect-error integer arrays do not expose the transpose capability
 zeros([2], 'int32').T;
 // @ts-expect-error widening an integer array must not restore float64-only capabilities
@@ -436,10 +480,16 @@ svd(basis, { fullMatrices: true });
 const frame = new Float64Array(4);
 const response = array([1, 1, 1], 'float64');
 const finiteReadings: Float64Array = filterFiniteFloat64(frame);
+const finitePrefix: Float64Array = filterFiniteFloat64(frame, new Float64Array(frame.length));
+// @ts-expect-error the reusable destination must be Float64
+filterFiniteFloat64(frame, new Float32Array(4));
 // @ts-expect-error the raw filter requires Float64 input
 filterFiniteFloat64(new Float32Array(4));
 const filtered: Float64Array = filterFloat64Frame(frame, response, true, new Float64Array(4));
 const energies: Float64Array = projectionMeanSquareFloat64(filtered, 2, Float64Array.of(1, 0));
+projectionMeanSquareFloat64(filtered, 2, Float64Array.of(1, 0), { centering: 'relative' });
+// @ts-expect-error unknown precision policy
+projectionMeanSquareFloat64(filtered, 2, Float64Array.of(1, 0), { centering: 'fast' });
 interleaveFloat64Into(energies, energies, 1, new Float64Array(2));
 copyToFloat64Array(response, new Float64Array(3));
 addIntoFloat64Array(response, response, new Float64Array(3));

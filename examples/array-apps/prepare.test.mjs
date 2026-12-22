@@ -95,6 +95,12 @@ test('oversized sparse partitions fall back without mixing targets or stale feat
   assert.deepEqual(result.trainY.tolist(), [70, 71]);
   assert.deepEqual(result.testY.tolist(), [72]);
   assert.deepEqual(result.testX.tolist(), [[5]]);
+  const relative = prepareForecast(table, 4, split, [0], { requireQuality: true, centering: 'relative' });
+  assert.deepEqual(relative.reference.tolist(), [5]);
+  assert.equal(relative.targetReference, 70);
+  assert.deepEqual(relative.trainY.tolist(), [0, 1]);
+  assert.deepEqual(relative.testY.tolist(), [72]);
+  assert.deepEqual(relative.testX.tolist(), [[5]]);
 });
 
 test('shared snapshot and intrinsic view bounds survive caller metadata and feature accessors', () => {

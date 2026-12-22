@@ -17,6 +17,7 @@ const alerts = Float64Array.of(
   7, 98, 1700000000002, 38,
   NaN, 5, 1700000000003, 11,
 );
+const top = rankAlerts(alerts, 2); // IDs 13 and 21
 const queue = rankAlerts(alerts); // sensor IDs in order 13, 21, 98, 5
 ```
 
@@ -24,6 +25,11 @@ Each row holds severity, sensor ID, timestamp in milliseconds and reading.
 Supply rows in arrival order. The [example](alerts.mjs) keeps equal
 severities in that order, followed by unscored rows. It returns a fresh
 flat Float64Array with every field attached to its original alert.
+Pass a nonnegative safe integer to limit dispatch. Zero returns an empty
+buffer. Omitting the limit or asking for more than the queue returns all
+rows. For a partial result of up to 32 alerts, the example keeps a short
+list of indices in JavaScript and copies only the winning rows. Shared
+input needs a snapshot first. Larger requests use scoped full ranking.
 Run `node --test alerts.test.mjs` here to verify ordering and ownership.
 
 ## Interval energy costs
@@ -95,9 +101,20 @@ const { depth, xyz } = depthFrame(pixels, 0.8, 8);
 
 Both outputs own their bytes. The depth plane preserves pixel positions
 with zero for invalid pixels. The compact cloud keeps the surviving points
-in input order. The scope’s `selectRows` uses the depth plane
-to identify survivors. The smallest positive Float32 value, `2 ** -149`,
+in input order. The example calls `selectFloat32Rows` directly. It also
+works as `scope.selectRows` inside a Float32 scope. The smallest positive Float32 value, `2 ** -149`,
 implements a strict positive depth check with inclusive bounds.
+
+For live frames, allocate once and pass the same buffers on each call.
+Consume the results before the next frame overwrites them.
+
+```js
+const rows = pixels.length / 4;
+const buffers = { aligned: new Float32Array(rows), selected: new Float32Array(3 * rows) };
+const frame = depthFrame(pixels, 0.8, 8, buffers);
+// Use frame.xyz for the valid prefix. Keep buffers.selected at full capacity.
+```
+
 See the [application comparison](../../docs/benchmarking.md#fused-float32-row-selection).
 
 ## Live telemetry dashboard
@@ -353,13 +370,38 @@ closes.
 
 ### Forecast safeguards
 
+When a predictor or target has a large common offset, such as Unix
+seconds with sub-microsecond differences, use the **relative** option.
+Column zero of the table is still metadata. To fit time as a feature,
+include it in a selected sensor column with its quality flag.
+
+```js
+const batch = trainValidatedBatch(table, 4, 64, [0], {
+  centering: 'relative', requireQuality: true,
+  maxConditionNumber: 1e6, maxHoldoutMAE: 0.3,
+});
+const future = predictForecast(batch.model, nextReadings);
+```
+
+Choose the holdout limit in target units. Relative centering subtracts
+the first accepted training row from each feature and the training target
+before computing means. The model stores `reference` and `targetReference`.
+Its `center` and `targetMean` describe differences from those references.
+Keep all four fields and use `predictForecast` to restore the target last.
+Reconstructing predictions from the absolute intercept can lose precision.
+When fitting in steps, pass the option to `prepareForecast`.
+
+Use this mode for tightly clustered readings. A distant first observation
+can lose small differences during subtraction. The default stays unchanged.
+Neither mode can restore time differences already rounded away on input.
+
 `forecast.mjs` fits a linear model with an intercept, scores held-out
 observations and predicts new readings. Run `node --test forecast.test.mjs`
 for a complete example with quality flags and duplicate features.
 
 ```js
 import * as np from 'ndarx';
-import { trainAndScore, predictForecast } from './forecast.mjs';
+import { trainValidatedBatch, predictForecast } from './forecast.mjs';
 
 // Each row holds time, sensor A, flag A, sensor B, flag B and target.
 const data = new Float64Array([
@@ -369,14 +411,19 @@ const data = new Float64Array([
   3, 1, 1, 1, 1, 4,
   4, 4, 1, 2, 1, 7,
 ]);
-const { model, predictions, mae } = trainAndScore(data, 6, 4, [0, 1], {
-  requireQuality: true, diagnostics: true, maxConditionNumber: 1e6,
+// The last labeled row moves the sensors outside their training range.
+const { model, predictions, mae } = trainValidatedBatch(data, 6, 4, [0, 1], {
+  requireQuality: true, maxConditionNumber: 1e6, maxHoldoutMAE: 0.1,
 });
-if (model.conditionWarning) console.warn(model.conditionWarning);
-console.log(model.diagnostics.rank, model.diagnostics.conditionNumber); // approximately 2, 1
 const next = predictForecast(model, np.array([[5, 2]]));
-console.log(predictions.tolist(), mae, next.tolist()); // approximately [7], 0, [9]
+console.log([...predictions], mae, next.tolist()); // approximately [7], 0, [9]
 ```
+
+Choose limits for your feature scales and target units. Put representative
+independent sensor shifts after the training split. The example helper
+throws on a conditioning warning (`error.cause.code`) or an unacceptable
+holdout mean absolute error. Keep the previous approved model on failure.
+For reporting without rejection, call `trainAndScoreBatch` directly.
 
 Pass `diagnostics: true` to `trainAndScore`, `trainAndScoreBatch` or
 `fitForecast(prepared, options)` to inspect the centered training features.

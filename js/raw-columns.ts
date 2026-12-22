@@ -56,6 +56,27 @@ function energy(x: Samples, j: number, width: number, rows: number, scale: numbe
   return sum;
 }
 
+// Check samples directly: squaring a tiny reading can produce zero.
+// Return the start of the first potentially active group. NaN breaks silence.
+function quietPrefix(x: Samples, start: number, step: number, rows: number) {
+  const end = x.length;
+  let i = start;
+  for (; i + 7 * step < end; i += 8 * step) {
+    if (x[i] !== 0 || x[i + step] !== 0 || x[i + 2 * step] !== 0 || x[i + 3 * step] !== 0 ||
+        x[i + 4 * step] !== 0 || x[i + 5 * step] !== 0 || x[i + 6 * step] !== 0 || x[i + 7 * step] !== 0) {
+      return (i - start) / step;
+    }
+  }
+  for (; i < end; i += step) if (x[i] !== 0) return (i - start) / step;
+  return rows;
+}
+
+function recoveryPeak(x: Samples, start: number, step: number) {
+  let peak = 0;
+  for (let i = start; i < x.length; i += step) peak = Math.max(peak, Math.abs(x[i]));
+  return peak;
+}
+
 /** RMS per channel of interleaved samples. */
 export function rmsColumns<T extends Samples>(data: T, width: number): ColumnResult<T> {
   if (arguments.length !== 2) throw new TypeError('expected samples and channel count');
@@ -66,8 +87,9 @@ export function rmsColumns<T extends Samples>(data: T, width: number): ColumnRes
       out[j] = Math.sqrt(sum / rows);
       continue;
     }
-    let peak = 0;
-    for (let i = j; i < x.length; i += width) peak = Math.max(peak, Math.abs(x[i]));
+    const skip = sum === 0 ? quietPrefix(x, j, width, rows) : 0;
+    if (skip === rows) continue;
+    const peak = recoveryPeak(x, j + skip * width, width);
     out[j] = !peak || !Number.isFinite(peak) ? peak : peak * Math.sqrt(energy(x, j, width, rows, peak) / rows);
   }
   return out as ColumnResult<T>;

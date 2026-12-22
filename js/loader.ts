@@ -548,11 +548,11 @@ const _rawLogInto = binding.logInto as RawUnaryIntoBinding | undefined;
 const _rawKernelFma = binding.kernelFma as
   | ((a: INdArray, b: INdArray, c: INdArray) => INdArray)
   | undefined;
-const rawPercentileVector = binding.percentileVector as (
-  a: Float64Array, levels: number[], keep: boolean, list: boolean,
+const rawPercentileVector = binding.percentileVectorWithPolicy as (
+  a: Float64Array, levels: number[], keep: boolean, list: boolean, omitNaN: boolean,
 ) => INdArray;
-const rawPercentile = binding.linearPercentile as (
-  a: INdArray, levels: number[], axis: number, keep: boolean, list: boolean,
+const rawPercentile = binding.linearPercentileWithPolicy as (
+  a: INdArray, levels: number[], axis: number, keep: boolean, list: boolean, omitNaN: boolean,
 ) => INdArray;
 const rawStableQr = binding.linalgQr as RawQrBinding;
 const rawLstsqDiagnostics = binding.linalgLstsqDiagnostics as Function;
@@ -562,6 +562,18 @@ const wasmFree = bindingTier === 'wasm' ? findPrototypeDescriptor('free')?.value
 export function releasePrivateTemporary(value: unknown): void {
   if (wasmFree) intrinsicApply(wasmFree, requireTrustedBackendReceiver(value), []);
 }
+
+// Windows Node 22 regressed on short contended runs. Keep the numeric
+// fallback on that runtime and on platforms outside the measured matrix.
+const denseXYZRuntime = process.arch === 'x64' && (
+  (process.platform === 'win32' && process.versions.node.startsWith('24.')) ||
+  (process.platform === 'linux' && /^(22|24)\./.test(process.versions.node))
+);
+export const selectDenseXYZ = bindingTier === 'wasm' && denseXYZRuntime
+  && typeof binding.selectDenseXYZ === 'function'
+  ? binding.selectDenseXYZ as (input: Float32Array, aligned: Float32Array, selected: Float32Array,
+      zMin: number, zMax: number, qMin: number, qMax: number) => number
+  : undefined;
 
 const rawFrameFilter = binding.filterRealFrame as Function | undefined;
 const rawInverseRealSpectrum = binding.inverseRealSpectrum as Function;
@@ -643,7 +655,7 @@ const ARENA_RESULT_FUNCTIONS = [
   'sort', 'argsort', 'searchsorted',
   'concatenate', 'stack', 'vstack', 'hstack', 'split', 'splitEqual',
   // Linalg namespace functions
-  'percentileVector', 'linearPercentile', 'fourierTransform', 'realSpectrum', 'inverseRealSpectrum', 'linalgCorrcoef', 'linalgCov', 'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv', 'linalgEigvalsComplex',
+  'percentileVectorWithPolicy', 'linearPercentileWithPolicy', 'fourierTransform', 'realSpectrum', 'inverseRealSpectrum', 'linalgCorrcoef', 'linalgCov', 'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv', 'linalgEigvalsComplex',
   // 5.1 native hot-path kernels
   'kernelQuantileAll', 'kernelQuantileAxis', 'kernelHistogramFromEdges',
   'kernelRavelMultiIndex', 'kernelUnravelIndex', 'kernelVecdot',
@@ -1331,6 +1343,7 @@ export function refillScopedMatrix(raw: INdArray, data: Float64Array, shape: num
 
 // Synchronous read only. Snapshot shared storage once across both passes.
 export const float64ReadView = typedArrayFactory<Float64Array, Float64Array>(Float64Array, view => view);
+export const float64Snapshot = typedArrayFactory<Float64Array, Float64Array>(Float64Array, view => view, 8, true);
 export const float32ReadView = typedArrayFactory<Float32Array, Float32Array>(Float32Array, view => view);
 export const fromFloat32Array = typedArrayFactory<Float32Array>(Float32Array, arrayFactoryBindings.fromFloat32Array);
 export const fromInt32Array = typedArrayFactory<Int32Array>(Int32Array, arrayFactoryBindings.fromInt32Array);
@@ -1771,11 +1784,11 @@ const trackIfArenaActive = <T>(value: T): T => {
 
 /** @internal The facade supplies validated levels and a normalized axis. */
 export const invokeStablePercentile = (
-  input: unknown, levels: number[], axis: number, keep: boolean, list: boolean,
+  input: unknown, levels: number[], axis: number, keep: boolean, list: boolean, omitNaN: boolean,
 ): INdArray => {
   const result = ArrayBuffer.isView(input)
-    ? intrinsicApply(rawPercentileVector, binding, [input, levels, keep, list]) as INdArray
-    : intrinsicApply(rawPercentile, binding, [requireTrustedBackendReceiver(input), levels, axis, keep, list]) as INdArray;
+    ? intrinsicApply(rawPercentileVector, binding, [input, levels, keep, list, omitNaN]) as INdArray
+    : intrinsicApply(rawPercentile, binding, [requireTrustedBackendReceiver(input), levels, axis, keep, list, omitNaN]) as INdArray;
   return trackIfArenaActive(trustNdArrayResults(result));
 };
 

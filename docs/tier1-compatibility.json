@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "contract": "PRODUCT.md#tier-1-operation-families",
-  "lastReviewed": "2026-12-20",
+  "lastReviewed": "2026-12-22",
   "numpyReference": {
     "version": "2.2.6",
     "fixtureFile": "tests/crossval/fixtures.json",
@@ -15,7 +15,7 @@
     "testFile": "tests/crossval/alpha-randomized-crossval.test.ts",
     "rng": "PCG64",
     "seedSet": "alpha-random-v1",
-    "totalCases": 450,
+    "totalCases": 462,
     "maxOperandElements": 256,
     "maxRank": 3,
     "maxRecordBytes": 32768,
@@ -58,7 +58,7 @@
         "seed": 71005,
         "casesPerApi": 6,
         "scenarios": ["all", "axis", "empty", "keepdims", "nan"],
-        "operations": ["sum", "mean", "min", "max", "prod", "argmin", "argmax", "nansum", "nanmean", "nanmin", "nanmax", "variance", "std", "median", "percentile"]
+        "operations": ["sum", "mean", "min", "max", "prod", "argmin", "argmax", "nansum", "nanmean", "nanmin", "nanmax", "variance", "std", "median", "percentile", "nanmedian", "nanpercentile"]
       },
       {
         "id": "joining",
@@ -113,17 +113,17 @@
       "numpy": "np.array",
       "family": "construction",
       "status": "parity-tested",
-      "scope": "Create C-contiguous float64 arrays from flat values plus an explicit rank-0 through rank-3 shape, or from rectangular nested JavaScript input through rank 2.",
+      "scope": "Create Float64 from flat values with a shape through rank 3 or rectangular JavaScript input through rank 2. Typed arrays infer a vector or accept a shape. Float32, Float64 and Int32 preserve dtype. Uint8 and Buffer widen to Float64.",
       "support": {
-        "arguments": ["numeric data", "optional explicit shape", "optional float64 dtype"],
-        "dtypes": ["float64"],
+        "arguments": ["numeric data or typed view", "optional explicit shape", "optional float64 dtype for JS lists only"],
+        "dtypes": ["int32", "float32", "float64", "uint8 input"],
         "layouts": ["C-contiguous output"],
         "errors": ["Exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The evidence covers numeric rectangular input and ndarx's explicit flat-data-plus-shape form, not every np.array input or option."],
+      "deviations": ["Always copies input. Typed views use the matching direct import with independent tests. The NumPy fixtures cover numeric list input."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"]}, {"file": "tests/spec/developer-experience.test.ts", "contains": ["snapshots typed inputs and preserves Float32 Buffer ranges"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["array_1d", "array_2d", "array_flat_3d", "array_0d", "alpha_nested_array_2d"],
@@ -138,9 +138,9 @@
       "numpy": "np.zeros",
       "family": "construction",
       "status": "parity-tested",
-      "scope": "Create zero-filled arrays for scalar through 3-D shapes in the listed dtypes.",
+      "scope": "Create zero-filled arrays for scalar through 3-D shapes in the listed dtypes. An integer length creates a vector.",
       "support": {
-        "arguments": ["shape", "dtype"],
+        "arguments": ["length or shape", "dtype"],
         "dtypes": ["bool", "int32", "float32", "float64"],
         "layouts": ["C-contiguous output"],
         "errors": ["Exception parity is outside this fixture-backed scope."],
@@ -148,7 +148,7 @@
       },
       "deviations": [],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"]}, {"file": "tests/spec/developer-experience.test.ts", "contains": ["creates rectangular identities and shape matching arrays"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["zeros_0d", "zeros_2d", "zeros_3d", "zeros_bool", "zeros_i32", "zeros_f32"],
@@ -163,9 +163,9 @@
       "numpy": "np.ones",
       "family": "construction",
       "status": "parity-tested",
-      "scope": "Create one-filled arrays for scalar through 2-D shapes in the listed dtypes.",
+      "scope": "Create one-filled arrays for scalar through 3-D shapes in the listed dtypes. An integer length creates a vector.",
       "support": {
-        "arguments": ["shape", "dtype"],
+        "arguments": ["length or shape", "dtype"],
         "dtypes": ["bool", "int32", "float32", "float64"],
         "layouts": ["C-contiguous output"],
         "errors": ["Exception parity is outside this fixture-backed scope."],
@@ -173,7 +173,7 @@
       },
       "deviations": [],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"]}, {"file": "tests/spec/developer-experience.test.ts", "contains": ["creates rectangular identities and shape matching arrays"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["ones_0d", "ones_2d", "ones_1d_bool", "ones_i32", "ones_f32"],
@@ -188,9 +188,9 @@
       "numpy": "np.full",
       "family": "construction",
       "status": "parity-tested",
-      "scope": "Create scalar through 2-D arrays from finite numeric fill values: 0 or 1 for bool, representable safe integers for int32, finite-after-conversion values for float32, and finite values for float64.",
+      "scope": "Create scalar through 3-D arrays from finite numeric fill values: 0 or 1 for bool, representable safe integers for int32, finite-after-conversion values for float32, and finite values for float64. An integer length creates a vector.",
       "support": {
-        "arguments": ["shape", "fill value", "dtype"],
+        "arguments": ["length or shape", "fill value", "dtype"],
         "dtypes": ["bool", "int32", "float32", "float64"],
         "layouts": ["C-contiguous output"],
         "errors": ["Rejects non-numeric, non-finite, or out-of-domain fill values before backend conversion."],
@@ -198,7 +198,7 @@
       },
       "deviations": ["NaN, infinities, bool coercion beyond 0/1, and saturating integer conversion are available only from ndarx/experimental."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"]}, {"file": "tests/spec/developer-experience.test.ts", "contains": ["creates rectangular identities and shape matching arrays"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["full_0d", "full_2d_7", "full_i32", "full_1d_bool", "full_1d_float32"],
@@ -259,21 +259,154 @@
       }
     },
     {
+      "api": "eye",
+      "numpy": "np.eye",
+      "family": "construction",
+      "status": "supported subset",
+      "scope": "Create a square or rectangular floating identity matrix with an optional diagonal offset.",
+      "support": {
+        "arguments": ["rows", "columns", "k", "dtype"],
+        "dtypes": ["float32", "float64"],
+        "layouts": ["C-contiguous output"],
+        "errors": ["Requires nonnegative integer dimensions, a safe integer offset and a supported floating dtype."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Defaults to Float64. No order or device options."],
+      "evidence": {
+        "tests": [{"file": "tests/spec/developer-experience.test.ts", "contains": ["creates rectangular identities and shape matching arrays"]}],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "zerosLike",
+      "numpy": "np.zeros_like",
+      "family": "construction",
+      "status": "supported subset",
+      "scope": "Create independent storage with the same shape and dtype, initialized to zeros.",
+      "support": {
+        "arguments": ["source"],
+        "dtypes": ["bool", "int32", "float32", "float64"],
+        "layouts": ["any input layout through rank 3", "C-contiguous output"],
+        "errors": ["Rejects unsupported source dtypes or ranks and invalid fill values."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Preserves dtype and shape only. Numeric bool fills must be 0 or 1."],
+      "evidence": {
+        "tests": [{"file": "tests/spec/developer-experience.test.ts", "contains": ["creates rectangular identities and shape matching arrays"]}],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "onesLike",
+      "numpy": "np.ones_like",
+      "family": "construction",
+      "status": "supported subset",
+      "scope": "Create independent storage with the same shape and dtype, initialized to ones.",
+      "support": {
+        "arguments": ["source"],
+        "dtypes": ["bool", "int32", "float32", "float64"],
+        "layouts": ["any input layout through rank 3", "C-contiguous output"],
+        "errors": ["Rejects unsupported source dtypes or ranks and invalid fill values."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Preserves dtype and shape only. Numeric bool fills must be 0 or 1."],
+      "evidence": {
+        "tests": [{"file": "tests/spec/developer-experience.test.ts", "contains": ["creates rectangular identities and shape matching arrays"]}],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "fullLike",
+      "numpy": "np.full_like",
+      "family": "construction",
+      "status": "supported subset",
+      "scope": "Create independent storage with the same shape and dtype, initialized to a finite numeric fill value.",
+      "support": {
+        "arguments": ["source", "fill value"],
+        "dtypes": ["bool", "int32", "float32", "float64"],
+        "layouts": ["any input layout through rank 3", "C-contiguous output"],
+        "errors": ["Rejects unsupported source dtypes or ranks and invalid fill values."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Preserves dtype and shape only. Numeric bool fills must be 0 or 1."],
+      "evidence": {
+        "tests": [{"file": "tests/spec/developer-experience.test.ts", "contains": ["creates rectangular identities and shape matching arrays"]}],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "NdArray.toJSON",
+      "numpy": "ndarray.tolist analogue",
+      "family": "conversion",
+      "status": "intentional analogue",
+      "scope": "Return an independent object containing dtype, shape and flat C-order data for JSON responses.",
+      "support": {
+        "arguments": ["receiver"],
+        "dtypes": ["bool", "int32", "float32", "float64", "uint8", "uint32"],
+        "layouts": ["C-contiguous or strided input"],
+        "errors": ["Rejects nonfinite numbers, more than 4096 implicit values or more than 1048576 explicit values."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["JSON numbers lose the sign of negative zero. Use binary interchange for exact floating values."],
+      "evidence": {
+        "tests": [{"file": "tests/spec/developer-experience.test.ts", "contains": ["exports bounded JSON with shape dtype and owned flat values"]}],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "loadNpy",
+      "numpy": "np.load",
+      "family": "conversion",
+      "status": "intentional analogue",
+      "scope": "Read one plain numeric NPY v1, v2 or v3 from a non-shared Uint8Array or Buffer, respecting endian and storage order.",
+      "support": {
+        "arguments": ["file bytes"],
+        "dtypes": ["int32", "float32", "float64"],
+        "layouts": ["C or Fortran payload", "owned C-contiguous output"],
+        "errors": ["Rejects malformed headers, headers over 10000 bytes, mismatched payloads and unsupported dtypes."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["ASCII numeric headers only. No archives, objects, pickle, filesystem access or memory mapping."],
+      "evidence": {
+        "tests": [{"file": "tests/spec/npy.test.ts", "contains": ["loads NumPy fixtures and scores a column projection"]}],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "saveNpy",
+      "numpy": "np.save",
+      "family": "conversion",
+      "status": "intentional analogue",
+      "scope": "Encode one array as a C-order numeric NPY v1 Buffer with independent storage.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["int32", "float32", "float64"],
+        "layouts": ["C-contiguous input or strided floating view", "owned Buffer output"],
+        "errors": ["Rejects masks and unsupported dtypes."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Returns bytes for the caller to write. No object arrays or compression."],
+      "evidence": {
+        "tests": [{"file": "tests/spec/npy.test.ts", "contains": ["writes independent C order NPY files for views scalars and empty arrays"]}],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
       "api": "frombuffer",
       "numpy": "np.frombuffer",
       "family": "construction",
       "status": "supported subset",
-      "scope": "Create a 1-D array from a Node.js Buffer with a supported dtype, count of -1 or a non-negative safe integer, and a non-negative safe-integer byte offset.",
+      "scope": "Copy a native-endian Buffer span into an independent vector. Offset is in bytes, count is in elements and -1 reads the remainder.",
       "support": {
         "arguments": ["Buffer", "dtype", "count", "offset"],
-        "dtypes": ["uint8", "float64"],
+        "dtypes": ["uint8", "float32", "float64"],
         "layouts": ["C-contiguous output"],
-          "errors": ["Rejects null, fractional, unsafe, or out-of-range count/offset values and spans that are indivisible or insufficient; misaligned Buffer slices are copied into aligned storage."],
+        "errors": ["Rejects null, fractional, unsafe, or out-of-range count/offset values and spans that are indivisible or insufficient; misaligned Buffer slices are copied into aligned storage."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["ndarx copies Buffer data; NumPy frombuffer creates a view over the original buffer."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "frombuffer covers uint8 plus safe count and offset options"] }],
+        "tests": [{"file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "frombuffer covers uint8 plus safe count and offset options"]}, {"file": "tests/spec/developer-experience.test.ts", "contains": ["snapshots typed inputs and preserves Float32 Buffer ranges"]}],
         "backends": ["native", "wasm"]
       }
     },
@@ -335,6 +468,44 @@
       }
     },
     {
+      "api": "interp",
+      "numpy": "np.interp",
+      "family": "indexing",
+      "status": "supported subset",
+      "scope": "Linear interpolation on a finite strictly increasing grid with constant endpoints. Float64Array packets return a fresh vector or fill a separate non-shared Float64Array of query length. Three Float64 ndarrays preserve the query shape. Sample positions and readings must be matching nonempty vectors.",
+      "support": {
+        "arguments": ["x", "xp", "fp", "destination (optional for packets)"],
+        "dtypes": ["float64"],
+        "layouts": ["Float64Array vectors", "strided or contiguous arrays"],
+        "errors": ["Rejects mixed representations, invalid grids, unsupported dtypes, sample shape mismatches and invalid or aliased packet destinations."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["No periodic coordinates, custom endpoint values or complex samples. Rejects duplicate or unordered sample positions. Extreme ranges use exact interpolation when needed."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/supported-interp.test.ts", "contains": ["handles overflowing widths", "rejects invalid grids"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "prepareInterp",
+      "numpy": "np.interp",
+      "family": "indexing",
+      "status": "intentional analogue",
+      "scope": "Snapshot query and sample times once. Call the returned function with each Float64Array channel and an optional separate non-shared Float64Array destination of query length. Results are fresh by default.",
+      "support": {
+        "arguments": ["x", "xp"],
+        "dtypes": ["float64"],
+        "layouts": ["Float64Array vectors"],
+        "errors": ["Rejects invalid grids, unsupported dtypes and channels of the wrong length."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Reusable raw packet helper with the same endpoint and grid restrictions as interp."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/supported-interp.test.ts", "contains": ["snapshots visible coordinates", "matches direct interpolation"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
       "api": "interleaveFloat64Into",
       "numpy": "np.hstack",
       "family": "joining",
@@ -358,9 +529,9 @@
       "numpy": "np.mean / np.matmul",
       "family": "reductions",
       "status": "intentional analogue",
-      "scope": "Center each feature, project through a weight matrix and return the column means of squared scores in a fresh Float64Array.",
+      "scope": "Center features, project and return mean squared scores in a fresh Float64Array. Use { centering: 'relative' } to retain fractional offsets for tightly clustered readings and recover finite mean squares when individual finite scores overflow on squaring.",
       "support": {
-        "arguments": ["data", "features", "weights"],
+        "arguments": ["data", "features", "weights", "options?"],
         "dtypes": ["float64"],
         "layouts": ["Nonempty non-shared row-major Float64Array spans"],
         "errors": ["Rejects invalid arguments and incompatible shapes or storage."],
@@ -368,7 +539,26 @@
       },
       "deviations": ["Input shapes are inferred from the feature count. Accumulation follows ndarx means and dot products can round differently."],
       "evidence": {
-        "tests": [{"file": "tests/spec/projection.test.ts", "contains": ["matches the composed chain"]}],
+        "tests": [{"file": "tests/spec/projection.test.ts", "contains": ["matches the composed chain", "retains fractional clock centers"]}],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "selectFloat32Rows",
+      "numpy": "np.isfinite and boolean indexing",
+      "family": "indexing",
+      "status": "intentional analogue",
+      "scope": "Filter interleaved rows by inclusive Float32 bounds per column (null accepts all finite values). Return alignedColumn with rejected rows zeroed and selected columns packed in row order. Optional aligned and selected buffers must hold exactly the full row count and full packed capacity. Only the returned selected prefix is valid until reuse.",
+      "support": {
+        "arguments": ["data", "ranges", "columns", "alignedColumn", "destination?"],
+        "dtypes": ["float32"],
+        "layouts": ["Interleaved Float32Array rows"],
+        "errors": ["Rejects incomplete rows, invalid bounds or indices and shared, aliased or incorrectly sized destinations."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Combines finite filtering, projection and alignment in one call."],
+      "evidence": {
+        "tests": [{"file": "tests/spec/float32-scope.test.ts", "contains": ["selectFloat32Rows"]}],
         "backends": ["native", "wasm"]
       }
     },
@@ -377,7 +567,7 @@
       "numpy": "NumPy array composition analogue",
       "family": "construction",
       "status": "intentional analogue",
-      "scope": "Run synchronous Float32 arithmetic, reductions, slicing and mask selection. Scoped argsort accepts a column key for stable row ranking. Export independent results with read or keep. Private Wasm arrays and masks are released on exit.",
+      "scope": "Run synchronous Float32 arithmetic, reductions, slicing and mask selection. Scoped argsort accepts a column key for stable row ranking. selectRows can reuse separate non-shared aligned and packed buffers sized for all rows. Export independent results with read or keep. Private Wasm arrays and masks are released on exit.",
       "support": {
         "arguments": ["compute"],
         "dtypes": ["float32"],
@@ -535,12 +725,12 @@
         "arguments": ["array"],
         "dtypes": ["int32", "float32", "float64"],
         "layouts": ["C-contiguous int32 input", "C-contiguous or strided Float32/Float64 input", "owned contiguous TypedArray output"],
-        "errors": ["Rejects values outside the supported alpha ndarray contract before conversion."],
+        "errors": ["Rejects unsupported dtypes and noncontiguous int32 input."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["The result is always an owned JavaScript copy; this helper does not expose native or Wasm storage."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "toTypedArray preserves dtype, traversal order, and copy ownership"] }, { "file": "tests/spec/float32-interop.test.ts", "contains": ["Float32 owned interchange", "copies typed subarrays and exports independent Float32 buffers", "traverses transpose, offset, reversed and zero-stride views in logical C order"] }],
+        "tests": [{"file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "toTypedArray preserves dtype, traversal order, and copy ownership"]}, {"file": "tests/spec/float32-interop.test.ts", "contains": ["Float32 owned interchange", "copies typed subarrays and exports independent Float32 buffers", "traverses transpose, offset, reversed and zero-stride views in logical C order"]}],
         "backends": ["native", "wasm"]
       }
     },
@@ -549,17 +739,17 @@
       "numpy": "ndarray.tobytes analogue",
       "family": "conversion",
       "status": "intentional analogue",
-      "scope": "Copy a float64 ndarray into a Node.js Buffer in native-endian C traversal order.",
+      "scope": "Copy Float32 or Float64 values into an independent native-endian Node.js Buffer in logical C order.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["float64"],
+        "dtypes": ["float32", "float64"],
         "layouts": ["C-contiguous input", "strided input", "owned Buffer output"],
-        "errors": ["Rejects values outside the supported alpha ndarray contract before conversion."],
+        "errors": ["Rejects non-floating arrays."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["The result is an owned native-endian Node.js Buffer rather than Python bytes, and it never aliases ndarray storage."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "toBuffer copies strided float64 values in C traversal order"] }],
+        "tests": [{"file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "toBuffer copies strided float64 values in C traversal order"]}, {"file": "tests/spec/developer-experience.test.ts", "contains": ["snapshots typed inputs and preserves Float32 Buffer ranges"]}],
         "backends": ["native", "wasm"]
       }
     },
@@ -1366,12 +1556,12 @@
       "numpy": "x[np.isfinite(x)]",
       "family": "elementwise",
       "status": "intentional analogue",
-      "scope": "Keep the finite values of a raw Float64Array in input order in an independent exact-length Float64Array.",
+      "scope": "Keep finite Float64 readings in order. Returns an owned exact-length vector by default or a borrowed prefix of a separate full-capacity destination.",
       "support": {
-        "arguments": ["input"],
+        "arguments": ["input", "out"],
         "dtypes": ["float64"],
         "layouts": ["Non-shared Float64Array views"],
-        "errors": ["Rejects detached, out-of-bounds, shared, oversized and non-Float64 inputs."],
+        "errors": ["Rejects invalid, detached, out-of-bounds or shared views, oversized inputs, undersized destinations and shared backing storage."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["Operates directly on typed arrays and returns a flat vector."],
@@ -3082,6 +3272,56 @@
       }
     },
     {
+      "api": "nanmedian",
+      "numpy": "np.nanmedian",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Median of a contiguous Float64 array or non-shared Float64Array vector over all values or one axis. Skips NaNs within each slice. All-missing slices return NaN.",
+      "support": {
+        "arguments": ["a", "options.axis", "options.keepdims"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Rejects empty reduction domains, invalid options, unsupported layouts and dtypes."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["One axis only. keepdims requires an axis. Finite values and NaNs tested against NumPy. Infinite endpoints use extended-real interpolation. No output buffers."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["nanmedian_all", "nanmedian_rows", "nanmedian_columns", "nanmedian_cube"],
+          "groups": ["nanmedian"],
+          "ops": ["nanmedian"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "nanpercentile",
+      "numpy": "np.nanpercentile",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Linear percentiles at one level or a list of levels in [0,100] of a contiguous Float64 array or non-shared Float64Array vector over all values or one axis. Skips NaNs within each slice. All-missing slices return NaN.",
+      "support": {
+        "arguments": ["a", "q number or number[]", "options.axis", "options.keepdims"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Rejects empty reduction domains, invalid options, unsupported layouts and dtypes."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["One axis only. keepdims requires an axis. Finite values and NaNs tested against NumPy. Infinite endpoints use extended-real interpolation. No output buffers."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["nanpercentile_all", "nanpercentile_rows", "nanpercentile_columns", "nanpercentile_cube"],
+          "groups": ["nanpercentile"],
+          "ops": ["nanpercentile"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
       "api": "corrcoef",
       "numpy": "np.atleast_2d(np.corrcoef(a, rowvar=False))",
       "family": "linear-algebra",
@@ -3336,22 +3576,22 @@
       "numpy": "np.matmul",
       "family": "linear-algebra",
       "status": "parity-tested",
-      "scope": "Multiply same-dtype Float32 dense rank-2 C/F pairs, including transpose/offset views. Float64 retains dense rank-2 C/F, C-contiguous vector pairs and equal-batch rank-3 pairs. Empty dimensions and contracted shapes are checked; no Float32 vector/batch/mixed-dtype promotion.",
+      "scope": "Multiply same-dtype Float32 or Float64 vectors and dense matrices. Two vectors yield a rank-zero array. Float64 also supports equal-batch rank-3 pairs.",
       "support": {
-        "arguments": ["same-floating-dtype left/right arrays","Float32 rank-2 pairs only","Float64 retains recorded vector/equal-batch rank-3 pairs"],
-        "dtypes": ["float32","float64"],
-        "layouts": ["Float32/Float64 dense C/F rank-2 input including offset/transpose views","Float64 C-contiguous vector and equal-batch rank-3 input","C-contiguous output"],
-        "errors": ["Rejects mixed array dtypes, Float32 non-rank-2 calls, incompatible contracted dimensions and rank-2 views that are neither C- nor F-contiguous. Existing Float64 rank/batch/layout exclusions remain. Exact NumPy message and out-option parity are outside this record."],
+        "arguments": ["same floating dtype", "vector or matrix pairs", "equal-batch rank-3 Float64 pairs"],
+        "dtypes": ["float32", "float64"],
+        "layouts": ["dense C/F matrices including offset and transpose views", "contiguous vectors", "Float64 matrix-vector and equal-batch rank-3 calls require C-contiguous inputs", "C-contiguous output"],
+        "errors": ["Rejects mixed dtypes, mismatched inner dimensions, unsupported layouts and Float32 batches."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The full NumPy gufunc broadcasting and dtype matrix is not part of this record. In particular, rank-3 batches must be equal; singleton-batch broadcasting, mixed rank-2/rank-3 calls, and ranks above 3 are rejected.","A vector-vector product returns a rank-zero supported NdArray rather than a NumPy scalar.","Float32 supports only same-dtype dense rank-2 inputs with genuine f32 GEMM; no Float64 input/work arrays. Unaligned byte owners may require f32 staging; output retains an owned f32-to-byte copy."],
+      "deviations": ["The full NumPy gufunc broadcasting and dtype matrix is not part of this record. In particular, rank-3 batches must be equal; singleton-batch broadcasting, mixed rank-2/rank-3 calls, and ranks above 3 are rejected.", "A vector-vector product returns a rank-zero supported NdArray rather than a NumPy scalar.", "Float32 vectors use singleton dimensions around the Float32 matrix kernel with direct backend tests. No dtype promotion."],
       "evidence": {
-        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
+        "tests": [{"file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"]}, {"file": "tests/spec/float32-kernels.test.ts", "contains": ["Float32 numerical vertical slice", "executes promoted NumPy cases rather than counting planned expectations"]}, {"file": "tests/spec/developer-experience.test.ts", "contains": ["multiplies Float32 vectors and matrices without promotion"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["matmul_1d_1d","matmul_2d_1d","matmul_1d_2d","matmul_2d","matmul_dense_tc","matmul_dense_ct","matmul_dense_tt","matmul_offset_transpose","matmul_3d_batched","matmul_3d_batch1_rectangular","matmul_3d_batch3_rectangular","matmul_3d_empty_batch","matmul_3d_empty_contract","float32_kernel_matmul_transpose","float32_kernel_matmul_rectangular","float32_kernel_pipeline","float32_kernel_seed71009_matmul_0","float32_kernel_seed71009_matmul_1","float32_kernel_seed71009_matmul_2","float32_kernel_seed71009_matmul_3"],
-          "groups": ["matmul","alpha_workflow"],
-          "ops": ["matmul","float32Kernel"]
+          "ids": ["matmul_1d_1d", "matmul_2d_1d", "matmul_1d_2d", "matmul_2d", "matmul_dense_tc", "matmul_dense_ct", "matmul_dense_tt", "matmul_offset_transpose", "matmul_3d_batched", "matmul_3d_batch1_rectangular", "matmul_3d_batch3_rectangular", "matmul_3d_empty_batch", "matmul_3d_empty_contract", "float32_kernel_matmul_transpose", "float32_kernel_matmul_rectangular", "float32_kernel_pipeline", "float32_kernel_seed71009_matmul_0", "float32_kernel_seed71009_matmul_1", "float32_kernel_seed71009_matmul_2", "float32_kernel_seed71009_matmul_3"],
+          "groups": ["matmul", "alpha_workflow"],
+          "ops": ["matmul", "float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -3361,22 +3601,22 @@
       "numpy": "ndarray.tolist",
       "family": "conversion",
       "status": "parity-tested",
-      "scope": "Convert scalar through 3-D float32/float64 arrays to equivalent nested JavaScript numbers and arrays.",
+      "scope": "Read scalars through rank 3 as JavaScript booleans or numbers and nested arrays in logical C order. Includes masks, indices and strided views.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["float32", "float64"],
-        "layouts": ["C-contiguous input"],
-        "errors": ["Object-scalar conversion and exception parity are outside this fixture-backed scope."],
+        "dtypes": ["bool", "int32", "float32", "float64", "uint8", "uint32"],
+        "layouts": ["C-contiguous or strided input"],
+        "errors": ["Rejects higher ranks and excessive nested staging."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["JavaScript number and array values replace Python scalar and list objects."],
+      "deviations": ["Returns JavaScript values. Additional dtype and view cases have direct backend tests."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"]}, {"file": "tests/spec/developer-experience.test.ts", "contains": ["reads views masks and indices in logical order"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["tolist_0d","tolist_1d","tolist_2d","tolist_3d","float32_tolist"],
-          "groups": ["tolist","alpha_workflow"],
-          "ops": ["tolist","float32Tolist"]
+          "ids": ["tolist_0d", "tolist_1d", "tolist_2d", "tolist_3d", "float32_tolist"],
+          "groups": ["tolist", "alpha_workflow"],
+          "ops": ["tolist", "float32Tolist"]
         },
         "backends": ["native", "wasm"]
       }

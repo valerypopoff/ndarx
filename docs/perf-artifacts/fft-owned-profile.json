@@ -1,0 +1,236 @@
+[
+  {
+    "node": "v22.22.3",
+    "shape": "4096",
+    "rounds": 8192,
+    "error": 5.684341886080802e-14,
+    "retained": [
+      {
+        "arrayBuffers": 207087,
+        "external": 3498408
+      },
+      {
+        "arrayBuffers": 207087,
+        "external": 3498408
+      },
+      {
+        "arrayBuffers": 207087,
+        "external": 3498408
+      },
+      {
+        "arrayBuffers": 207087,
+        "external": 3498408
+      },
+      {
+        "arrayBuffers": 207087,
+        "external": 3498408
+      },
+      {
+        "arrayBuffers": 207087,
+        "external": 3498408
+      },
+      {
+        "arrayBuffers": 207087,
+        "external": 3498408
+      },
+      {
+        "arrayBuffers": 207087,
+        "external": 3498408
+      },
+      {
+        "arrayBuffers": 207087,
+        "external": 3498408
+      }
+    ]
+  },
+  {
+    "node": "v22.22.3",
+    "shape": "mixed",
+    "rounds": 8192,
+    "error": 1.0125233984581428e-13,
+    "retained": [
+      {
+        "arrayBuffers": 1206479,
+        "external": 6005128
+      },
+      {
+        "arrayBuffers": 1206479,
+        "external": 6005128
+      },
+      {
+        "arrayBuffers": 1206479,
+        "external": 6005128
+      },
+      {
+        "arrayBuffers": 1206479,
+        "external": 6005128
+      },
+      {
+        "arrayBuffers": 1206479,
+        "external": 6005128
+      },
+      {
+        "arrayBuffers": 1206479,
+        "external": 6005128
+      },
+      {
+        "arrayBuffers": 1206479,
+        "external": 6005128
+      },
+      {
+        "arrayBuffers": 1206479,
+        "external": 6005128
+      },
+      {
+        "arrayBuffers": 1206479,
+        "external": 6005128
+      }
+    ]
+  },
+  {
+    "node": "v22.22.3",
+    "directory": "wasm-dist",
+    "flavor": "ndarx_wasm_relaxed_simd",
+    "n": 4096,
+    "timesUs": {
+      "forward": [
+        28.700000000014825,
+        52.099999999995816
+      ],
+      "gain": [
+        1.5000000000213731,
+        3.3999999999991815
+      ],
+      "inverse": [
+        25.000000000034106,
+        38.70000000000573
+      ],
+      "export": [
+        15.600000000006276,
+        36.7999999999995
+      ],
+      "total": [
+        70.99999999996953,
+        142.20000000000255
+      ]
+    },
+    "error": 5.595524044110789e-14
+  },
+  {
+    "node": "v24.15.0",
+    "shape": "4096",
+    "rounds": 8192,
+    "error": 5.684341886080802e-14,
+    "retained": [
+      {
+        "arrayBuffers": 219375,
+        "external": 3527090
+      },
+      {
+        "arrayBuffers": 219375,
+        "external": 3527090
+      },
+      {
+        "arrayBuffers": 219375,
+        "external": 3527090
+      },
+      {
+        "arrayBuffers": 219375,
+        "external": 3527090
+      },
+      {
+        "arrayBuffers": 219375,
+        "external": 3527090
+      },
+      {
+        "arrayBuffers": 219375,
+        "external": 3527090
+      },
+      {
+        "arrayBuffers": 219375,
+        "external": 3527090
+      },
+      {
+        "arrayBuffers": 219375,
+        "external": 3527090
+      },
+      {
+        "arrayBuffers": 219375,
+        "external": 3527090
+      }
+    ]
+  },
+  {
+    "node": "v24.15.0",
+    "shape": "mixed",
+    "rounds": 8192,
+    "error": 1.0125233984581428e-13,
+    "retained": [
+      {
+        "arrayBuffers": 1218767,
+        "external": 6033810
+      },
+      {
+        "arrayBuffers": 1218767,
+        "external": 6033810
+      },
+      {
+        "arrayBuffers": 1218767,
+        "external": 6033810
+      },
+      {
+        "arrayBuffers": 1218767,
+        "external": 6033810
+      },
+      {
+        "arrayBuffers": 1218767,
+        "external": 6033810
+      },
+      {
+        "arrayBuffers": 1218767,
+        "external": 6033810
+      },
+      {
+        "arrayBuffers": 1218767,
+        "external": 6033810
+      },
+      {
+        "arrayBuffers": 1218767,
+        "external": 6033810
+      },
+      {
+        "arrayBuffers": 1218767,
+        "external": 6033810
+      }
+    ]
+  },
+  {
+    "node": "v24.15.0",
+    "directory": "wasm-dist",
+    "flavor": "ndarx_wasm_relaxed_simd",
+    "n": 4096,
+    "timesUs": {
+      "forward": [
+        19.800000000003593,
+        24.199999999993338
+      ],
+      "gain": [
+        0.9000000000014552,
+        1.3000000000147338
+      ],
+      "inverse": [
+        16.799999999989268,
+        19.299999999986994
+      ],
+      "export": [
+        13.00000000000523,
+        23.500000000012733
+      ],
+      "total": [
+        50.600000000002865,
+        67.40000000002055
+      ]
+    },
+    "error": 5.595524044110789e-14
+  }
+]

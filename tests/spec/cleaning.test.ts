@@ -38,6 +38,51 @@ describe('raw finite filtering', () => {
     const expected = words.filter((_, i) => Number.isFinite(raw[i]));
     const result = np.filterFiniteFloat64(raw);
     expect(new BigUint64Array(result.buffer)).toEqual(expected);
+    const prefix = np.filterFiniteFloat64(raw, new Float64Array(raw.length));
+    expect(new BigUint64Array(prefix.buffer, prefix.byteOffset, prefix.length)).toEqual(expected);
+  });
+
+  it('borrows exactly the finite prefix and preserves input, suffix and owned results across reuse', () => {
+    const input = Float64Array.of(9, -0, NaN, Number.MIN_VALUE, -Infinity, Number.MAX_VALUE, 7).subarray(1, 6);
+    const before = input.slice();
+    const owned = np.filterFiniteFloat64(input);
+    const storage = new Float64Array(8).fill(42);
+    const out = storage.subarray(2, 7);
+    const first = np.filterFiniteFloat64(input, out);
+    expect(first.buffer).toBe(storage.buffer);
+    expect(first.byteOffset).toBe(out.byteOffset);
+    expect(first).toEqual(owned);
+    expect(storage).toEqual(Float64Array.of(42, 42, -0, Number.MIN_VALUE, Number.MAX_VALUE, 42, 42, 42));
+    for (const empty of [new Float64Array(), Float64Array.of(NaN, Infinity)]) {
+      const none = np.filterFiniteFloat64(empty, out);
+      expect(none.buffer).toBe(storage.buffer);
+      expect(none.byteOffset).toBe(out.byteOffset);
+      expect(none.length).toBe(0);
+      expect(first).toEqual(owned);
+    }
+    expect(np.filterFiniteFloat64(Float64Array.of(1, 2, 3, 4, 5), out)).toEqual(Float64Array.of(1, 2, 3, 4, 5));
+    expect(first).toEqual(Float64Array.of(1, 2, 3));
+    expect(owned).toEqual(before.filter(Number.isFinite));
+    expect(input).toEqual(before);
+  });
+
+  it('rejects unsafe destinations before writing, even when no values would survive', () => {
+    const call = np.filterFiniteFloat64 as (...args: unknown[]) => unknown;
+    const storage = Float64Array.of(1, 2, 3, 4);
+    const detached = new Float64Array(4);
+    structuredClone(detached, { transfer: [detached.buffer] });
+    for (const bad of [null, new Float32Array(4), new Proxy(storage, {}), detached,
+      new Float64Array(new SharedArrayBuffer(32))]) {
+      expect(() => call(new Float64Array(), bad)).toThrow(TypeError);
+    }
+    const input = storage.subarray(0, 2);
+    for (const dest of [storage, storage.subarray(1), storage.subarray(2)]) {
+      expect(() => call(input, dest)).toThrow(TypeError);
+    }
+    expect(() => call(Float64Array.of(8, NaN), storage.subarray(0, 1))).toThrow(RangeError);
+    expect(() => call(Float64Array.of(NaN), new Float64Array())).toThrow(RangeError);
+    expect(() => call(Float64Array.of(8), storage, 0)).toThrow(TypeError);
+    expect(storage).toEqual(Float64Array.of(1, 2, 3, 4));
   });
 
   it('handles all accepted and rejected packets, rejecting unsafe views before reading', () => {
@@ -65,6 +110,19 @@ describe('raw finite filtering', () => {
       Object.defineProperty(input, key, { get() { throw Error('shadowed'); } });
     }
     const held = np.filterFiniteFloat64(input);
+    const target = new BufferClass(48, { maxByteLength: 80 });
+    const out = new Float64Array(target, 8);
+    for (const key of ['length', 'buffer', 'byteOffset', 'subarray', 'constructor']) {
+      Object.defineProperty(out, key, { get() { throw Error('shadowed'); } });
+    }
+    const prefix = np.filterFiniteFloat64(input, out);
+    target.resize(80);
+    expect(prefix.byteOffset).toBe(8);
+    expect(prefix).toEqual(held);
+    target.resize(16);
+    expect(() => np.filterFiniteFloat64(input, out)).toThrow(RangeError);
+    target.resize(0);
+    expect(() => np.filterFiniteFloat64(new Float64Array(), out)).toThrow(TypeError);
     backing.resize(8);
     expect(() => np.filterFiniteFloat64(input)).toThrow(TypeError);
     expect(held).toEqual(Float64Array.of(1, -0, 3));

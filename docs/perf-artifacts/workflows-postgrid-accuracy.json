@@ -1,0 +1,1733 @@
+[
+  {
+    "job": "accuracy",
+    "peer": "native",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "native",
+        "bits": 4,
+        "variant": "noisy",
+        "coefficient": 4.884981308350689e-14,
+        "shifted": 8.659739592076221e-14,
+        "fitted": 4.263256414560601e-14,
+        "rank": 3,
+        "conditionNumber": 32.03128051754843
+      },
+      {
+        "peer": "native",
+        "bits": 4,
+        "variant": "exact",
+        "coefficient": 5.0182080713057076e-14,
+        "shifted": 8.171241461241152e-14,
+        "fitted": 3.9968028886505635e-14,
+        "rank": 3,
+        "conditionNumber": 32.03128051754843
+      },
+      {
+        "peer": "native",
+        "bits": 4,
+        "variant": "grouped",
+        "coefficient": 2.6645352591003757e-14,
+        "shifted": 4.374278717023117e-14,
+        "fitted": 4.374278717023117e-14,
+        "rank": 3,
+        "conditionNumber": 32.03128051754937
+      },
+      {
+        "peer": "native",
+        "bits": 16,
+        "variant": "noisy",
+        "coefficient": 3.878238907795151e-8,
+        "shifted": 7.756476128051304e-8,
+        "fitted": 6.394884621840902e-13,
+        "rank": 3,
+        "conditionNumber": 131072.0000051482
+      },
+      {
+        "peer": "native",
+        "bits": 16,
+        "variant": "exact",
+        "coefficient": 4.920241991612784e-11,
+        "shifted": 9.838529990702227e-11,
+        "fitted": 4.973799150320701e-14,
+        "rank": 3,
+        "conditionNumber": 131072.0000051482
+      },
+      {
+        "peer": "native",
+        "bits": 16,
+        "variant": "grouped",
+        "coefficient": 1.86959827619404e-8,
+        "shifted": 3.739196685614843e-8,
+        "fitted": 3.2818192607919627e-13,
+        "rank": 3,
+        "conditionNumber": 131072.0000064366
+      },
+      {
+        "peer": "native",
+        "bits": 28,
+        "variant": "noisy",
+        "coefficient": 0.4700866908376611,
+        "shifted": 0.9401733816753071,
+        "fitted": 1.75124181822639e-9,
+        "rank": 3,
+        "conditionNumber": 536870881.91075337
+      },
+      {
+        "peer": "native",
+        "bits": 28,
+        "variant": "exact",
+        "coefficient": 2.053532455192908e-7,
+        "shifted": 4.1070648038044055e-7,
+        "fitted": 5.062616992290714e-14,
+        "rank": 3,
+        "conditionNumber": 536870881.91075337
+      },
+      {
+        "peer": "native",
+        "bits": 28,
+        "variant": "grouped",
+        "coefficient": 0.5235559487005684,
+        "shifted": 1.0471118974011184,
+        "fitted": 1.9504279857862628e-9,
+        "rank": 3,
+        "conditionNumber": 536870878.4880238
+      },
+      {
+        "peer": "native",
+        "bits": 36,
+        "variant": "noisy",
+        "coefficient": 39253.8640155378,
+        "shifted": 78507.72803107495,
+        "fitted": 5.719120963476598e-7,
+        "rank": 3,
+        "conditionNumber": 137436347513.96791
+      },
+      {
+        "peer": "native",
+        "bits": 36,
+        "variant": "exact",
+        "coefficient": 0.00005179122564191729,
+        "shifted": 0.00010358245127184418,
+        "fitted": 4.75175454539567e-14,
+        "rank": 3,
+        "conditionNumber": 137436347513.96791
+      },
+      {
+        "peer": "native",
+        "bits": 36,
+        "variant": "grouped",
+        "coefficient": 29726.183657890502,
+        "shifted": 59452.36731578062,
+        "fitted": 4.3296313378959894e-7,
+        "rank": 3,
+        "conditionNumber": 137436996193.93837
+      },
+      {
+        "peer": "native",
+        "n": 3000,
+        "error": 1.1834977442504169e-13
+      },
+      {
+        "peer": "native",
+        "n": 4095,
+        "error": 1.397770788003072e-13
+      }
+    ]
+  },
+  {
+    "job": "accuracy",
+    "peer": "wasm",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "wasm",
+        "bits": 4,
+        "variant": "noisy",
+        "coefficient": 4.884981308350689e-14,
+        "shifted": 8.659739592076221e-14,
+        "fitted": 4.263256414560601e-14,
+        "rank": 3,
+        "conditionNumber": 32.03128051754843
+      },
+      {
+        "peer": "wasm",
+        "bits": 4,
+        "variant": "exact",
+        "coefficient": 5.0182080713057076e-14,
+        "shifted": 8.171241461241152e-14,
+        "fitted": 3.9968028886505635e-14,
+        "rank": 3,
+        "conditionNumber": 32.03128051754843
+      },
+      {
+        "peer": "wasm",
+        "bits": 4,
+        "variant": "grouped",
+        "coefficient": 2.6645352591003757e-14,
+        "shifted": 4.374278717023117e-14,
+        "fitted": 4.374278717023117e-14,
+        "rank": 3,
+        "conditionNumber": 32.03128051754937
+      },
+      {
+        "peer": "wasm",
+        "bits": 16,
+        "variant": "noisy",
+        "coefficient": 3.878238907795151e-8,
+        "shifted": 7.756476128051304e-8,
+        "fitted": 6.394884621840902e-13,
+        "rank": 3,
+        "conditionNumber": 131072.0000051482
+      },
+      {
+        "peer": "wasm",
+        "bits": 16,
+        "variant": "exact",
+        "coefficient": 4.920241991612784e-11,
+        "shifted": 9.838529990702227e-11,
+        "fitted": 4.973799150320701e-14,
+        "rank": 3,
+        "conditionNumber": 131072.0000051482
+      },
+      {
+        "peer": "wasm",
+        "bits": 16,
+        "variant": "grouped",
+        "coefficient": 1.86959827619404e-8,
+        "shifted": 3.739196685614843e-8,
+        "fitted": 3.2818192607919627e-13,
+        "rank": 3,
+        "conditionNumber": 131072.0000064366
+      },
+      {
+        "peer": "wasm",
+        "bits": 28,
+        "variant": "noisy",
+        "coefficient": 0.4700866908376611,
+        "shifted": 0.9401733816753071,
+        "fitted": 1.75124181822639e-9,
+        "rank": 3,
+        "conditionNumber": 536870881.91075337
+      },
+      {
+        "peer": "wasm",
+        "bits": 28,
+        "variant": "exact",
+        "coefficient": 2.053532455192908e-7,
+        "shifted": 4.1070648038044055e-7,
+        "fitted": 5.062616992290714e-14,
+        "rank": 3,
+        "conditionNumber": 536870881.91075337
+      },
+      {
+        "peer": "wasm",
+        "bits": 28,
+        "variant": "grouped",
+        "coefficient": 0.5235559487005684,
+        "shifted": 1.0471118974011184,
+        "fitted": 1.9504279857862628e-9,
+        "rank": 3,
+        "conditionNumber": 536870878.4880238
+      },
+      {
+        "peer": "wasm",
+        "bits": 36,
+        "variant": "noisy",
+        "coefficient": 39253.8640155378,
+        "shifted": 78507.72803107495,
+        "fitted": 5.719120963476598e-7,
+        "rank": 3,
+        "conditionNumber": 137436347513.96791
+      },
+      {
+        "peer": "wasm",
+        "bits": 36,
+        "variant": "exact",
+        "coefficient": 0.00005179122564191729,
+        "shifted": 0.00010358245127184418,
+        "fitted": 4.75175454539567e-14,
+        "rank": 3,
+        "conditionNumber": 137436347513.96791
+      },
+      {
+        "peer": "wasm",
+        "bits": 36,
+        "variant": "grouped",
+        "coefficient": 29726.183657890502,
+        "shifted": 59452.36731578062,
+        "fitted": 4.3296313378959894e-7,
+        "rank": 3,
+        "conditionNumber": 137436996193.93837
+      },
+      {
+        "peer": "wasm",
+        "n": 3000,
+        "error": 1.1896039708858552e-13
+      },
+      {
+        "peer": "wasm",
+        "n": 4095,
+        "error": 1.3811174426336947e-13
+      }
+    ]
+  },
+  {
+    "job": "accuracy",
+    "peer": "ml-matrix",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "ml-matrix",
+        "bits": 4,
+        "variant": "noisy",
+        "coefficient": 2.6423307986078726e-14,
+        "shifted": 2.842170943040401e-14,
+        "fitted": 2.9753977059954195e-14
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 4,
+        "variant": "exact",
+        "coefficient": 6.039613253960852e-14,
+        "shifted": 9.370282327836321e-14,
+        "fitted": 2.964295475749168e-14
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 4,
+        "variant": "grouped",
+        "coefficient": 6.394884621840902e-14,
+        "shifted": 6.483702463810914e-14,
+        "fitted": 6.505906924303417e-14
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 16,
+        "variant": "noisy",
+        "coefficient": 6.54651728382305e-8,
+        "shifted": 1.30924881602823e-7,
+        "fitted": 6.462830270947961e-12
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 16,
+        "variant": "exact",
+        "coefficient": 2.2026824808563106e-11,
+        "shifted": 4.4053871661731137e-11,
+        "fitted": 5.551115123125783e-16
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 16,
+        "variant": "grouped",
+        "coefficient": 4.262916775132908e-8,
+        "shifted": 8.513752924876883e-8,
+        "fitted": 1.2145529026952318e-10
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 28,
+        "variant": "noisy",
+        "coefficient": 0.25660738511942327,
+        "shifted": 0.5132147553376853,
+        "fitted": 1.5857097857008284e-8
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 28,
+        "variant": "exact",
+        "coefficient": 1.9231811165809631e-7,
+        "shifted": 3.8294820114970207e-7,
+        "fitted": 1.6880230546689745e-9
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 28,
+        "variant": "grouped",
+        "coefficient": 0.05066669831285253,
+        "shifted": 0.10133339586900547,
+        "fitted": 9.454479421577844e-10
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 36,
+        "variant": "noisy",
+        "coefficient": 38230.42523920536,
+        "shifted": 76460.85047464073,
+        "fitted": 0.000004326320777181536
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 36,
+        "variant": "exact",
+        "coefficient": 0.000010564923286437988,
+        "shifted": 0.000021085143089516478,
+        "fitted": 4.4703483914609876e-8
+      },
+      {
+        "peer": "ml-matrix",
+        "bits": 36,
+        "variant": "grouped",
+        "coefficient": 42466.578412517905,
+        "shifted": 84933.15637151897,
+        "fitted": 0.00045413480984279886
+      }
+    ]
+  },
+  {
+    "job": "accuracy",
+    "peer": "pyodide",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "pyodide",
+        "bits": 4,
+        "variant": "noisy",
+        "coefficient": 4.04121180963557e-14,
+        "shifted": 4.440892098500626e-14,
+        "fitted": 4.440892098500626e-14
+      },
+      {
+        "peer": "pyodide",
+        "bits": 4,
+        "variant": "exact",
+        "coefficient": 3.419486915845482e-14,
+        "shifted": 3.8191672047105385e-14,
+        "fitted": 4.04121180963557e-14
+      },
+      {
+        "peer": "pyodide",
+        "bits": 4,
+        "variant": "grouped",
+        "coefficient": 9.459100169806334e-14,
+        "shifted": 1.4011014570769476e-13,
+        "fitted": 1.4277468096679513e-13
+      },
+      {
+        "peer": "pyodide",
+        "bits": 16,
+        "variant": "noisy",
+        "coefficient": 5.925551027630149e-8,
+        "shifted": 1.1851092374115524e-7,
+        "fitted": 1.0063061495202419e-12
+      },
+      {
+        "peer": "pyodide",
+        "bits": 16,
+        "variant": "exact",
+        "coefficient": 8.963318975929724e-11,
+        "shifted": 1.7917711758741461e-10,
+        "fitted": 9.681144774731365e-14
+      },
+      {
+        "peer": "pyodide",
+        "bits": 16,
+        "variant": "grouped",
+        "coefficient": 6.226267990072643e-8,
+        "shifted": 1.2452528297401955e-7,
+        "fitted": 1.035171948160496e-12
+      },
+      {
+        "peer": "pyodide",
+        "bits": 28,
+        "variant": "noisy",
+        "coefficient": 0.03111487699738502,
+        "shifted": 0.06222975399473141,
+        "fitted": 1.1595568949474e-10
+      },
+      {
+        "peer": "pyodide",
+        "bits": 28,
+        "variant": "exact",
+        "coefficient": 1.8530462364552136e-7,
+        "shifted": 3.706092019939433e-7,
+        "fitted": 5.240252676230739e-14
+      },
+      {
+        "peer": "pyodide",
+        "bits": 28,
+        "variant": "grouped",
+        "coefficient": 2.156367856451761,
+        "shifted": 4.312735712903525,
+        "fitted": 8.033101739357562e-9
+      },
+      {
+        "peer": "pyodide",
+        "bits": 36,
+        "variant": "noisy",
+        "coefficient": 29792.878059312756,
+        "shifted": 59585.75611862511,
+        "fitted": 4.339490260463208e-7
+      },
+      {
+        "peer": "pyodide",
+        "bits": 36,
+        "variant": "exact",
+        "coefficient": 0.00009367680152427837,
+        "shifted": 0.00018735360306543214,
+        "fitted": 9.14823772291129e-14
+      },
+      {
+        "peer": "pyodide",
+        "bits": 36,
+        "variant": "grouped",
+        "coefficient": 101396.50045915082,
+        "shifted": 202793.00091829704,
+        "fitted": 0.0000014801189536228776
+      },
+      {
+        "peer": "pyodide",
+        "n": 3000,
+        "error": 1.209587985329108e-13
+      },
+      {
+        "peer": "pyodide",
+        "n": 4095,
+        "error": 1.3866685577568205e-13
+      }
+    ]
+  },
+  {
+    "job": "range",
+    "peer": "native",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 1,
+        "outputs": 1,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 1,
+        "outputs": 1,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 4,
+        "outputs": 2,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 4,
+        "outputs": 2,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 16,
+        "outputs": 32,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 16,
+        "outputs": 32,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 32,
+        "outputs": 16,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 32,
+        "outputs": 16,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 64,
+        "outputs": 8,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "clock",
+        "width": 64,
+        "outputs": 8,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "native",
+        "name": "ordinary",
+        "ratios": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "peer": "native",
+        "name": "adjacent",
+        "ratios": [
+          1,
+          1,
+          2,
+          2
+        ]
+      },
+      {
+        "peer": "native",
+        "name": "large",
+        "ratios": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "peer": "native",
+        "name": "tiny",
+        "ratios": [
+          1,
+          1,
+          "rounded zero",
+          "rounded zero"
+        ]
+      }
+    ]
+  },
+  {
+    "job": "range",
+    "peer": "wasm",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 1,
+        "outputs": 1,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 1,
+        "outputs": 1,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 4,
+        "outputs": 2,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 4,
+        "outputs": 2,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 16,
+        "outputs": 32,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 16,
+        "outputs": 32,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 32,
+        "outputs": 16,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 32,
+        "outputs": 16,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 64,
+        "outputs": 8,
+        "order": "alternating",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "clock",
+        "width": 64,
+        "outputs": 8,
+        "order": "grouped",
+        "rawRatio": 2,
+        "relativeRatio": 1,
+        "preciseRatio": 1
+      },
+      {
+        "peer": "wasm",
+        "name": "ordinary",
+        "ratios": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "peer": "wasm",
+        "name": "adjacent",
+        "ratios": [
+          1,
+          1,
+          2,
+          2
+        ]
+      },
+      {
+        "peer": "wasm",
+        "name": "large",
+        "ratios": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "peer": "wasm",
+        "name": "tiny",
+        "ratios": [
+          1,
+          1,
+          "rounded zero",
+          "rounded zero"
+        ]
+      }
+    ]
+  },
+  {
+    "job": "range",
+    "peer": "pyodide",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "pyodide",
+        "name": "ordinary",
+        "ratios": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "peer": "pyodide",
+        "name": "adjacent",
+        "ratios": [
+          1.4142135623730951,
+          1.4142135623730951,
+          2,
+          2
+        ]
+      },
+      {
+        "peer": "pyodide",
+        "name": "large",
+        "ratios": [
+          "Infinity",
+          "Infinity",
+          "Infinity",
+          "Infinity"
+        ]
+      },
+      {
+        "peer": "pyodide",
+        "name": "tiny",
+        "ratios": [
+          0,
+          0,
+          "rounded zero",
+          "rounded zero"
+        ]
+      }
+    ]
+  },
+  {
+    "job": "offsets",
+    "peer": "native",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "native",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          2
+        ],
+        "maeTicks": 0.75,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "native",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999996,
+          2.9999999999999996
+        ],
+        "maeTicks": 4.440892098500626e-16,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "native",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1.4999999999999996,
+          1.9999999999999996
+        ],
+        "maeTicks": 0.7500000000000004,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "native",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999996,
+          2.9999999999999996
+        ],
+        "maeTicks": 4.440892098500626e-16,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "native",
+        "offset": "target",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "native",
+        "offset": "target",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "native",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "native",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "native",
+        "expected": 3.511119404027961e+305,
+        "scaled": 3.511119404027961e+305,
+        "raw": "Infinity",
+        "relative": "Infinity",
+        "rmsSquared": 3.5111194040279615e+305
+      }
+    ]
+  },
+  {
+    "job": "offsets",
+    "peer": "wasm",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "wasm",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          2
+        ],
+        "maeTicks": 0.75,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "wasm",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999996,
+          2.9999999999999996
+        ],
+        "maeTicks": 4.440892098500626e-16,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "wasm",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1.4999999999999996,
+          1.9999999999999996
+        ],
+        "maeTicks": 0.7500000000000004,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "wasm",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999996,
+          2.9999999999999996
+        ],
+        "maeTicks": 4.440892098500626e-16,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "wasm",
+        "offset": "target",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "wasm",
+        "offset": "target",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "wasm",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "wasm",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "wasm",
+        "expected": 3.511119404027961e+305,
+        "scaled": 3.511119404027961e+305,
+        "raw": "Infinity",
+        "relative": "Infinity",
+        "rmsSquared": 3.5111194040279615e+305
+      }
+    ]
+  },
+  {
+    "job": "offsets",
+    "peer": "ml-matrix",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "ml-matrix",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          1.9999999999999998
+        ],
+        "maeTicks": 0.7500000000000001
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999993,
+          2.999999999999999
+        ],
+        "maeTicks": 7.771561172376096e-16
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          1.9999999999999998
+        ],
+        "maeTicks": 0.7500000000000001
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999993,
+          2.999999999999999
+        ],
+        "maeTicks": 7.771561172376096e-16
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "target",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1,
+          2
+        ],
+        "maeTicks": 1
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "target",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1,
+          2
+        ],
+        "maeTicks": 1
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0
+      }
+    ]
+  },
+  {
+    "job": "offsets",
+    "peer": "pyodide",
+    "node": "v24.15.0",
+    "results": [
+      {
+        "peer": "pyodide",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          2
+        ],
+        "maeTicks": 0.75
+      },
+      {
+        "peer": "pyodide",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          1.999999999999997,
+          2.999999999999995
+        ],
+        "maeTicks": 3.9968028886505635e-15
+      },
+      {
+        "peer": "pyodide",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1.5000000000000009,
+          2.0000000000000013
+        ],
+        "maeTicks": 0.7499999999999989
+      },
+      {
+        "peer": "pyodide",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          1.999999999999997,
+          2.999999999999995
+        ],
+        "maeTicks": 3.9968028886505635e-15
+      },
+      {
+        "peer": "pyodide",
+        "offset": "target",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5
+      },
+      {
+        "peer": "pyodide",
+        "offset": "target",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0
+      },
+      {
+        "peer": "pyodide",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1,
+          2
+        ],
+        "maeTicks": 1
+      },
+      {
+        "peer": "pyodide",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0
+      },
+      {
+        "peer": "pyodide",
+        "expected": 3.511119404027961e+305,
+        "scaled": 3.511119404027961e+305,
+        "raw": "Infinity"
+      }
+    ]
+  },
+  {
+    "job": "offsets",
+    "peer": "native",
+    "node": "v22.22.3",
+    "results": [
+      {
+        "peer": "native",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          2
+        ],
+        "maeTicks": 0.75,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "native",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999996,
+          2.9999999999999996
+        ],
+        "maeTicks": 4.440892098500626e-16,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "native",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1.4999999999999996,
+          1.9999999999999996
+        ],
+        "maeTicks": 0.7500000000000004,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "native",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999996,
+          2.9999999999999996
+        ],
+        "maeTicks": 4.440892098500626e-16,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "native",
+        "offset": "target",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "native",
+        "offset": "target",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "native",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "native",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "native",
+        "expected": 3.511119404027961e+305,
+        "scaled": 3.511119404027961e+305,
+        "raw": "Infinity",
+        "relative": "Infinity",
+        "rmsSquared": 3.5111194040279615e+305
+      }
+    ]
+  },
+  {
+    "job": "offsets",
+    "peer": "wasm",
+    "node": "v22.22.3",
+    "results": [
+      {
+        "peer": "wasm",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          2
+        ],
+        "maeTicks": 0.75,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "wasm",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999996,
+          2.9999999999999996
+        ],
+        "maeTicks": 4.440892098500626e-16,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "wasm",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1.4999999999999996,
+          1.9999999999999996
+        ],
+        "maeTicks": 0.7500000000000004,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "wasm",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999996,
+          2.9999999999999996
+        ],
+        "maeTicks": 4.440892098500626e-16,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "wasm",
+        "offset": "target",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "wasm",
+        "offset": "target",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "wasm",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5,
+        "rank": 1,
+        "condition": 1,
+        "accepted": false
+      },
+      {
+        "peer": "wasm",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0,
+        "rank": 1,
+        "condition": 1,
+        "accepted": true
+      },
+      {
+        "peer": "wasm",
+        "expected": 3.511119404027961e+305,
+        "scaled": 3.511119404027961e+305,
+        "raw": "Infinity",
+        "relative": "Infinity",
+        "rmsSquared": 3.5111194040279615e+305
+      }
+    ]
+  },
+  {
+    "job": "offsets",
+    "peer": "ml-matrix",
+    "node": "v22.22.3",
+    "results": [
+      {
+        "peer": "ml-matrix",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          1.9999999999999998
+        ],
+        "maeTicks": 0.7500000000000001
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999993,
+          2.999999999999999
+        ],
+        "maeTicks": 7.771561172376096e-16
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          1.9999999999999998
+        ],
+        "maeTicks": 0.7500000000000001
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          1.9999999999999993,
+          2.999999999999999
+        ],
+        "maeTicks": 7.771561172376096e-16
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "target",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1,
+          2
+        ],
+        "maeTicks": 1
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "target",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1,
+          2
+        ],
+        "maeTicks": 1
+      },
+      {
+        "peer": "ml-matrix",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0
+      }
+    ]
+  },
+  {
+    "job": "offsets",
+    "peer": "pyodide",
+    "node": "v22.22.3",
+    "results": [
+      {
+        "peer": "pyodide",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          1.5,
+          2
+        ],
+        "maeTicks": 0.75
+      },
+      {
+        "peer": "pyodide",
+        "offset": "feature",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          1.999999999999997,
+          2.999999999999995
+        ],
+        "maeTicks": 3.9968028886505635e-15
+      },
+      {
+        "peer": "pyodide",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1.5000000000000009,
+          2.0000000000000013
+        ],
+        "maeTicks": 0.7499999999999989
+      },
+      {
+        "peer": "pyodide",
+        "offset": "feature",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          1.999999999999997,
+          2.999999999999995
+        ],
+        "maeTicks": 3.9968028886505635e-15
+      },
+      {
+        "peer": "pyodide",
+        "offset": "target",
+        "order": "forward",
+        "shifted": false,
+        "forecast": [
+          2,
+          2
+        ],
+        "maeTicks": 0.5
+      },
+      {
+        "peer": "pyodide",
+        "offset": "target",
+        "order": "forward",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0
+      },
+      {
+        "peer": "pyodide",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": false,
+        "forecast": [
+          1,
+          2
+        ],
+        "maeTicks": 1
+      },
+      {
+        "peer": "pyodide",
+        "offset": "target",
+        "order": "reverse",
+        "shifted": true,
+        "forecast": [
+          2,
+          3
+        ],
+        "maeTicks": 0
+      },
+      {
+        "peer": "pyodide",
+        "expected": 3.511119404027961e+305,
+        "scaled": 3.511119404027961e+305,
+        "raw": "Infinity"
+      }
+    ]
+  }
+]

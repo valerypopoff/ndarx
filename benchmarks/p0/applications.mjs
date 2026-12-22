@@ -24,8 +24,11 @@ if (peer === 'all') {
 // Supplemental summary peers use the separate benchmarks/ installation.
 // Keep the CPU Float32 probe out of the Float64 sweep.
 const extraSummary = task === 'summary' && ['numjs', 'mathjs', 'tfjs'].includes(peer);
+const singlePrecision = task === 'summary32';
+const floatPeers = ['native', 'wasm', 'native-wide', 'wasm-wide', 'js', 'tfjs', 'numpy-ts', 'pyodide'];
 const scopedNative = peer === 'native-scoped' && ['fit', 'summary'].includes(task);
-assert(scopedNative || extraSummary || (task === 'mixed' && peer === 'wasm') || workflows[task]?.includes(peer), 'Expected all [reverse] or a supported peer and task');
+assert((singlePrecision && floatPeers.includes(peer)) || scopedNative || extraSummary ||
+  (task === 'mixed' && peer === 'wasm') || workflows[task]?.includes(peer), 'Expected all [reverse] or a supported peer and task');
 const reuse = process.argv[4] === 'reuse';
 if (reuse) assert(task === 'mixed' || (task === 'signal' && ['native','wasm','fft.js'].includes(peer)));
 const root = createRequire(new URL('../../package.json', import.meta.url));
@@ -69,8 +72,9 @@ function fixture(k, task) {
     const expected = vector(N, i => .25 + wave(i, 120));
     return { x: expected.map((v,i) => v + 2*wave(i, 50)), expected };
   }
-  if (task === 'summary') {
-    const x = vector(N*4, i => Math.sin(i*.03 + k) + i%11);
+  if (task === 'summary' || task === 'summary32') {
+    const T = task === 'summary32' ? Float32Array : Float64Array;
+    const x = T.from({ length: N*4 }, (_, i) => Math.sin(i*.03 + k) + i%11);
     return { x, expected: summary(x) };
   }
   assert.equal(task, 'fit');
@@ -82,6 +86,26 @@ function fixture(k, task) {
 }
 
 async function prepare(task, destination) {
+  if (singlePrecision && /^(native|wasm)/.test(peer)) {
+    const [tier, mode] = peer.split('-');
+    process.env.NDARX_FORCE_WASM = tier === 'wasm' ? '1' : '0';
+    const n = root('ndarx');
+    assert.equal(n.showRuntime().backend.tier, tier);
+    // Time widening into reusable scratch and narrowing the owned result.
+    if (mode === 'wide') {
+      const scratch = new Float64Array(N * 4);
+      return x => {
+        scratch.set(x);
+        return new Float32Array(n.projectionMeanSquareFloat64(scratch, 4, weights));
+      };
+    }
+    const w = n.fromFloat32Array(new Float32Array(weights), [4,2]);
+    return x => n.withFloat32Scope(s => {
+      const a = s.from(x, [N,4]);
+      const z = s.matmul(s.subtract(a, s.meanAlong(a,0)), s.borrow(w));
+      return s.read(s.meanAlong(s.multiply(z,z),0));
+    });
+  }
   if (scopedNative || peer === 'native' || peer === 'wasm') {
     process.env.NDARX_FORCE_WASM = peer === 'wasm' ? '1' : '0';
     const n = root('ndarx');
@@ -112,7 +136,7 @@ async function prepare(task, destination) {
     const { projectionMeanSquareFloat64 } = root('ndarx');
     return x => projectionMeanSquareFloat64(x, 4, weights);
   }
-  if (peer === 'js') return x => summary(x);
+  if (peer === 'js') return singlePrecision ? x => new Float32Array(summary(x)) : x => summary(x);
   if (peer === 'stdlib') {
     const sum = require('@stdlib/blas-ext-base-dsum');
     return x => summary(x, sum);
@@ -132,9 +156,10 @@ async function prepare(task, destination) {
     await tf.setBackend('cpu');
     const w = tf.tensor2d(Float32Array.from(weights), [4,2]);
     return x => tf.tidy(() => {
-      const a = tf.tensor2d(Float32Array.from(x), [N,4]);
+      const a = tf.tensor2d(singlePrecision ? x : Float32Array.from(x), [N,4]);
       const z = a.sub(a.mean(0)).matMul(w);
-      return Float64Array.from(z.square().mean(0).dataSync());
+      const out = z.square().mean(0).dataSync();
+      return singlePrecision ? out : Float64Array.from(out);
     });
   }
   if (peer === 'ndarray') {
@@ -171,12 +196,13 @@ async function prepare(task, destination) {
   }
   if (peer === 'numpy-ts') {
     const n = await import('numpy-ts');
-    const wrap = a => n.frombuffer(a.buffer,'float64',a.length,a.byteOffset);
-    const w = wrap(weights).reshape([4,2]);
+    const T = singlePrecision ? Float32Array : Float64Array;
+    const wrap = a => n.frombuffer(a.buffer,singlePrecision ? 'float32' : 'float64',a.length,a.byteOffset);
+    const w = wrap(singlePrecision ? new T(weights) : weights).reshape([4,2]);
     return (x,y) => {
       const temps = [];
       const keep = a => (temps.push(a), a);
-      const read = a => new Float64Array(keep(a).tobytes());
+      const read = a => new T(keep(a).tobytes());
       try {
         const v = keep(wrap(x));
         if (task === 'signal') {
@@ -204,6 +230,7 @@ async function prepare(task, destination) {
 import numpy as np
 from pyodide.ffi import to_js
 w = np.array([[1.,2.],[-1.,3.],[.5,-1.],[2.,0.]])
+w32 = w.astype(np.float32)
 def run(x,y,t,task):
     a = np.asarray(x.to_py())
     if task == 'signal':
@@ -214,7 +241,7 @@ def run(x,y,t,task):
     if task == 'fit':
         b = np.linalg.lstsq(a,np.asarray(y.to_py()),rcond=None)[0]
         return to_js(np.asarray(t.to_py()).reshape(-1,4) @ b)
-    z = (a-a.mean(0)) @ w
+    z = (a-a.mean(0)) @ (w32 if task == 'summary32' else w)
     return to_js((z*z).mean(0))
 run`);
   return (x,y) => run(x,y,test,task);
@@ -277,6 +304,10 @@ if (task === 'mixed') {
 }
 
 async function single() {
+  const Output = singlePrecision ? Float32Array : Float64Array;
+  // Absolute limits for the two ordinary fixtures. The offset case below
+  // measures a different precision trade-off and never enters these timings.
+  const tolerance = singlePrecision ? 1e-3 : 1e-9;
   const cases = [fixture(0,task),fixture(1,task)];
   const destination = reuse ? new Float64Array(N) : undefined;
   const run = await prepare(task, destination);
@@ -290,7 +321,7 @@ async function single() {
     const start = performance.now();
     const result = run(x,y);
     if (i >= 0) times.push(performance.now()-start);
-    assert(result instanceof Float64Array && result.length === expected.length);
+    assert(result instanceof Output && result.length === expected.length);
     if (reuse) assert.equal(result, destination);
     else if (!held) { held = result; snapshot = result.slice(); }
     else assert.notEqual(result.buffer,held.buffer);
@@ -298,9 +329,22 @@ async function single() {
   }
   if (!reuse) assert.deepEqual(held, snapshot);
   assert.deepEqual(cases, [fixture(0,task),fixture(1,task)]);
-  if (!errors.every(e => e < 1e-9)) process.exitCode = 1;
+  const pass = errors.every(e => e < tolerance);
+  if (!pass) process.exitCode = 1;
   times.sort((a,b) => a-b);
+  const peak = process.resourceUsage().maxRSS / 1024;
+  let offset;
+  if (singlePrecision) {
+    // The exact first-column mean 2^24 + 1 is halfway between Float32 values.
+    const x = Float32Array.from({ length: N * 4 }, (_, i) => i % 4 ? 0 : 2 ** 24 + (i % 8 ? 2 : 0));
+    const saved = x.slice(), result = run(x);
+    assert.deepEqual(x, saved);
+    assert.deepEqual(held, snapshot);
+    assert(result instanceof Output && result.length === 2 && result.every(Number.isFinite));
+    offset = { expected: [1,4], observed: Array.from(result) };
+    if (peer.endsWith('-wide') || peer === 'js') assert.deepEqual(offset.observed, offset.expected);
+  }
   console.log(JSON.stringify({peer,task,reuse,rows:N,node:process.version,probeMs:probe ? times : undefined,rounds,
     median:probe ? undefined : times[rounds/2-1],p95:probe ? undefined : times[Math.ceil(rounds*.95)-1],
-    peak:process.resourceUsage().maxRSS/1024,errors,pass:errors.every(e => e < 1e-9)}));
+    peak,errors,pass,offset}));
 }

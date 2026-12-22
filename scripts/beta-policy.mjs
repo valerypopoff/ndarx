@@ -25,16 +25,31 @@ export function checkBeta(root) {
     assertNoInstallLifecycleScripts(p);
     assert.equal(p.scripts.prepublishOnly,DIRECT_PUBLISH_GUARD);
   }
-  const first = text('README.md').split('## Try it from this checkout')[0];
-  assert.ok(first.includes('npm install --save-exact ndarx@'+beta));
-  assert.match(first,/Unpublished beta candidate/);
+  const readme = text('README.md');
+  const [intro, checkout] = readme.split('## Try it from this checkout');
+  assert.match(intro,/Unpublished beta candidate/);
+  assert.match(intro,/feedback\.mjs verify native/);
+  const [local, future] = checkout.split('## Install and run');
+  assert.match(local,/npm run recipes -- rank/);
+  assert.doesNotMatch(intro + local,/npm install --save-exact ndarx@/);
+  assert.ok(future.includes('npm install --save-exact ndarx@'+beta));
+  assert.match(future,/Only after publication/);
   assertReleaseDocumentation({version:beta,changelog:text('CHANGELOG.md'),limitations:text('docs/beta.md')});
   // The alpha path and its OIDC successor must never accept this rehearsal.
   assert.throws(() => publishAuthorityForVersion(beta), /No publication authority/);
   assert.throws(() => npmTagForReleaseVersion(beta, beta), /Refusing publication/);
 }
 
+// CSV, batch, array applications and finance, in runConsumerSuites order.
+// The frozen source predates the camera and embedding recipes and six alert/forecast tests.
+export function applicationExpectations(source) {
+  return source === '690956664f38c9fe81a90d8aee1d7a212d612041'
+    ? { recipes: 7, counts: [33, 68, 67, 5] }
+    : { recipes: 9, counts: [33, 68, 73, 5] };
+}
+
 export function checkReports(reports, source, manifest) {
+  const expected = applicationExpectations(source);
   assert.match(source,/^[0-9a-f]{40}$/);
   assert.match(manifest,/^[0-9a-f]{64}$/);
   const pending = new Set(PLATFORM_PACKAGES.flatMap(({target}) =>
@@ -55,8 +70,8 @@ export function checkReports(reports, source, manifest) {
     assert.deepEqual(r.applications.map(app => app.tier),['native','wasm']);
     for (const a of r.applications) {
       assert.deepEqual(a.examples,['esm','commonjs','typescript']);
-      assert.equal(a.recipes,7);
-      assert.deepEqual(a.counts,[33,68,67,5]);
+      assert.equal(a.recipes, expected.recipes);
+      assert.deepEqual(a.counts, expected.counts);
       const score = a.observed.match(/^Observed worker regression, 40 held-out predictions, RMSE \(ms\) ([\d.]+)$/);
       assert.ok(score && Math.abs(Number(score[1])-2.421273321837531) < 1e-9, 'held-out regression');
     }

@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { fromFloat64Array, withFloat64Scope } from 'ndarx';
+import { filterFiniteFloat64, fromFloat64Array, withFloat64Scope } from 'ndarx';
+
+// Checkout only. For independent readings, size once for the largest packet.
+// Consume the prefix before reuse. Omit the destination for retained results.
+const scratch = new Float64Array(4);
+for (const packet of [Float64Array.of(20, NaN, -0, 23), Float64Array.of(Infinity, 21)]) {
+  const valid = filterFiniteFloat64(packet, scratch);
+  assert.equal(valid.buffer, scratch.buffer);
+  assert.deepEqual(valid, packet.filter(Number.isFinite));
+  console.log('clean | finite readings', valid);
+}
 
 // A resident table holds primary temperature, backup, demand and sensor ID.
 const table = fromFloat64Array(Float64Array.of(

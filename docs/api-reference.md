@@ -8,17 +8,21 @@ The `ndarx` entry point is the supported beta surface. The broader `ndarx/experi
 
 ## Find a working example
 
-Search before building with `npm run recipes -- --find least squares`. After [setup](getting-started.md#build-the-native-development-runtime), run any command below. Methods such as `readRows` belong to the scope passed to your callback.
+Search before building with `npm run recipes -- --find conditioning` or `npm run recipes -- --find filterFiniteFloat64`. After [setup](getting-started.md#build-the-native-development-runtime), run `npm run recipes -- <name>` from the checkout. Methods such as `readRows` belong to the scope passed to your callback.
 
-| Task | APIs in the example | Run from the repository root |
-|---|---|---|
-| [Replace NaN and infinity, count faults and compute RMS on raw sensor channels](../examples/recipes/repair.ts) | `nanToNumWithCounts`, `rmsColumns` | `npm run recipes -- repair` |
-| [Drop incomplete Float32 rows and keep features and labels aligned](../examples/recipes/align.ts) | `withFloat32Scope`, `isfinite`, `all`, `logicalAnd`, `booleanMask` | `npm run recipes -- align` |
-| [Use backup readings and drop invalid targets in a resident Float64 table](../examples/recipes/clean.ts) | `withFloat64Scope`, `borrow`, `slice`, `readFiniteColumns` | `npm run recipes -- clean` |
-| [Sort alerts by severity with stable ties and aligned IDs](../examples/recipes/rank.ts) | `withFloat64Scope`, `argsort`, `readRows` | `npm run recipes -- rank` |
-| [Compute sensor energy without storing a full score matrix](../examples/recipes/project.ts) | `projectionMeanSquareFloat64` | `npm run recipes -- project` |
-| [Filter real signal frames with reusable output](../examples/recipes/filter.ts) | `filterFloat64Frame` | `npm run recipes -- filter` |
-| [Fit a linear regression with an intercept and predict batches](../examples/recipes/fit.ts) | `withFloat64Scope`, `lstsq`, `read` | `npm run recipes -- fit` |
+The version string is the same for both builds. The build column applies to the current file. With the [frozen kit](getting-started.md#install-the-beta), use the final column for the original examples at revision `6909566`. Those files may cover fewer steps.
+
+| Checkout recipe and task | APIs in the current file | Works with | Frozen example |
+|---|---|---|---|
+| [`repair`](../examples/recipes/repair.ts) · Repair faults, compute RMS and calibrate alarms with per-channel nanpercentile | `nanToNumWithCounts`, `rmsColumns`, `withFloat64Scope`, `nanpercentileAlong` | Checkout only (per-channel nanpercentileAlong) | [Fault counts and RMS](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/repair.ts) |
+| [`align`](../examples/recipes/align.ts) · Drop incomplete Float32 rows and keep features and labels aligned | `withFloat32Scope`, `isfinite`, `all`, `logicalAnd`, `booleanMask` | Checkout and frozen kit | [Aligned Float32 rows](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/align.ts) |
+| [`camera`](../examples/recipes/camera.ts) · Filter a Float32 depth camera frame into a depth map and packed XYZ points | `selectFloat32Rows` | Checkout only (selectFloat32Rows) | None |
+| [`clean`](../examples/recipes/clean.ts) · Reuse a finite-reading buffer or clean a table with backup readings | `filterFiniteFloat64`, `withFloat64Scope`, `borrow`, `slice`, `readFiniteColumns` | Checkout only (filterFiniteFloat64 with a destination) | [Backup readings and aligned targets](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/clean.ts) |
+| [`rank`](../examples/recipes/rank.ts) · Shortlist or sort alerts by severity with stable ties and aligned IDs | `withFloat64Scope`, `argsort`, `readRows` | Checkout and frozen kit | [Full ranking](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/rank.ts) |
+| [`project`](../examples/recipes/project.ts) · Compute sensor energy from Float32 or Float64 packets with Float64 projection | `projectionMeanSquareFloat64` | Checkout only (relative centering) | [Float64 projection](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/project.ts) |
+| [`filter`](../examples/recipes/filter.ts) · Resample irregular time series and filter real signal frames with reusable output | `interp`, `prepareInterp`, `filterFloat64Frame` | Checkout only (interp and prepareInterp) | [Filter regular frames](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/filter.ts) |
+| [`embeddings`](../examples/recipes/embeddings.ts) · Search a resident Float32 embedding matrix by cosine similarity in a worker | `array`, `matmul`, `argmax`, `tolist` | Checkout only (typed array construction and index tolist) | None |
+| [`fit`](../examples/recipes/fit.ts) · Fit a regression with an intercept, check conditioning and guard forecasts against shifted sensors | `withFloat64Scope`, `lstsq`, `read` | Checkout and frozen kit | [Linear fit and condition number](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/fit.ts) |
 
 See [choosing storage and output ownership](getting-started.md#choose-an-execution-path), [NumPy equivalents](getting-started.md#port-a-numpy-workflow) and [Float64 workflows](development.md#float64-workflows).
 
@@ -35,10 +39,10 @@ See [choosing storage and output ownership](getting-started.md#choose-an-executi
 | `allclose` | operation | `supported subset` | One boolean, true for empty inputs with absolute and relative tolerance against the second operand. |
 | `any` | operation | `supported subset` | Test whether at least one mask element is true. Empty lanes give false. Returns a scalar globally or boolean masks along one axis with optional keepdims. |
 | `arange` | operation | `parity-tested` | Create 1-D float64 ranges with stop-only, start/stop, positive, fractional, or negative steps; int32 and uint32 ranges require safe-integer parameters whose start and stop fit the requested dtype domain. |
-| `argmax` | operation | `parity-tested` | Float32/Float64 argmax returns a global C-order index or Int32 positions along one axis. First tie or first NaN wins. Optional keepdims. |
+| `argmax` | operation | `parity-tested` | Float32/Float64 argmax returns a global C-order index or Int32 positions along one axis. First tie or first NaN wins. Optional keepdims. [embeddings](../examples/recipes/embeddings.ts) |
 | `argmin` | operation | `parity-tested` | Float32/Float64 argmin returns a global C-order index or Int32 positions along one axis. First tie or first NaN wins. Optional keepdims. |
 | `argsort` | operation | `supported subset` | Stable ascending or descending Int32 permutation, NaNs last. Last axis by default or logical C order with axis null. [rank](../examples/recipes/rank.ts) |
-| `array` | operation | `parity-tested` | Create C-contiguous float64 arrays from flat values plus an explicit rank-0 through rank-3 shape, or from rectangular nested JavaScript input through rank 2. |
+| `array` | operation | `parity-tested` | Create Float64 from flat values with a shape through rank 3 or rectangular JavaScript input through rank 2. Typed arrays infer a vector or accept a shape. Float32, Float64 and Int32 preserve dtype. Uint8 and Buffer widen to Float64. [embeddings](../examples/recipes/embeddings.ts) |
 | `arrayFromFlat` | operation | `parity-tested` | Construct a float64 array from a flat numeric vector and an explicit rank-zero through rank-three shape. |
 | `ascontiguousarray` | operation | `supported subset` | Preserve the identity of C-contiguous floating-point arrays and materialize other supported views in C order. |
 | `broadcastTo` | operation | `supported subset` | Create a read-only shared-storage broadcast view for compatible non-negative target shapes. |
@@ -59,21 +63,24 @@ See [choosing storage and output ownership](getting-started.md#choose-an-executi
 | `equal` | operation | `parity-tested` | Float32 and Float64 equal on strided views with a number on either side or matching array dtypes. Numbers round to the array dtype. Supports trailing broadcasting through rank 3 and higher-rank equal shapes. Returns an independent boolean mask. |
 | `exp` | operation | `parity-tested` | Elementwise exponential for C/F-contiguous and strided Float32/Float64 arrays, including zero and scalar cases. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. |
 | `expm1` | operation | `supported subset` | Compute exp(x) minus one accurately near zero. Return an independent array with unchanged shape and dtype. |
+| `eye` | operation | `supported subset` | Create a square or rectangular floating identity matrix with an optional diagonal offset. |
 | `fft` | operation | `parity-tested` | Full one-dimensional unnormalized forward DFT of finite nonempty vectors. Returns separate real and imaginary vectors. |
-| `filterFiniteFloat64` | operation | `intentional analogue` | Keep the finite values of a raw Float64Array in input order in an independent exact-length Float64Array. |
+| `filterFiniteFloat64` | operation | `intentional analogue` | Keep finite Float64 readings in order. Returns an owned exact-length vector by default or a borrowed prefix of a separate full-capacity destination. [clean](../examples/recipes/clean.ts) |
 | `filterFloat64Frame` | operation | `intentional analogue` | Filter a nonempty finite Float64Array with a real Float64 gain vector. Return owned output or fill a separate exact-length non-shared destination. [filter](../examples/recipes/filter.ts) |
 | `floor` | operation | `supported subset` | Round toward negative infinity. Return an independent array with unchanged shape and dtype. |
 | `fromFloat32Array` | conversion | `intentional analogue` | Copy an attached Float32Array into independent Float32 storage with a checked explicit shape. Numerical, view and export roles are bounded by their individual compatibility records. |
 | `fromFloat64Array` | conversion | `intentional analogue` | Copy a Float64Array into an independent C-contiguous float64 array with an explicit shape. |
 | `fromInt32Array` | conversion | `intentional analogue` | Copy an Int32Array into an independent C-contiguous int32 array with an explicit shape. |
 | `fromUint8Array` | conversion | `intentional analogue` | Widen a Uint8Array or Buffer view to independent C-contiguous Float64 storage by default or Float32 on request. Preserve values 0 through 255. |
-| `frombuffer` | conversion | `supported subset` | Create a 1-D array from a Node.js Buffer with a supported dtype, count of -1 or a non-negative safe integer, and a non-negative safe-integer byte offset. |
-| `full` | operation | `parity-tested` | Create scalar through 2-D arrays from finite numeric fill values: 0 or 1 for bool, representable safe integers for int32, finite-after-conversion values for float32, and finite values for float64. |
+| `frombuffer` | conversion | `supported subset` | Copy a native-endian Buffer span into an independent vector. Offset is in bytes, count is in elements and -1 reads the remainder. |
+| `full` | operation | `parity-tested` | Create scalar through 3-D arrays from finite numeric fill values: 0 or 1 for bool, representable safe integers for int32, finite-after-conversion values for float32, and finite values for float64. An integer length creates a vector. |
+| `fullLike` | operation | `supported subset` | Create independent storage with the same shape and dtype, initialized to a finite numeric fill value. |
 | `greater` | operation | `parity-tested` | Float32 and Float64 greater on strided views with a number on either side or matching array dtypes. Numbers round to the array dtype. Supports trailing broadcasting through rank 3 and higher-rank equal shapes. Returns an independent boolean mask. |
 | `greaterEqual` | operation | `parity-tested` | Float32 and Float64 greaterEqual on strided views with a number on either side or matching array dtypes. Numbers round to the array dtype. Supports trailing broadcasting through rank 3 and higher-rank equal shapes. Returns an independent boolean mask. |
 | `hstack` | operation | `parity-tested` | Horizontally stack one or more Float32 or Float64 scalars, vectors, or rank-2/rank-3 arrays, with scalar/vector promotion and strided views where dimensions agree. |
 | `ifft` | operation | `parity-tested` | Full one-dimensional inverse DFT scaled by 1/N of finite nonempty vectors. Returns separate real and imaginary vectors. |
 | `interleaveFloat64Into` | operation | `intentional analogue` | Join two nonempty row-major Float64Array blocks with equal row counts into a disjoint exact-length destination and return it. |
+| `interp` | operation | `supported subset` | Linear interpolation on a finite strictly increasing grid with constant endpoints. Float64Array packets return a fresh vector or fill a separate non-shared Float64Array of query length. Three Float64 ndarrays preserve the query shape. Sample positions and readings must be matching nonempty vectors. [filter](../examples/recipes/filter.ts) |
 | `irfft` | operation | `parity-tested` | Real inverse DFT normalized by N. Imaginary DC and even-length Nyquist components are ignored after finite validation. |
 | `isSupportedDType` | diagnostic | contract diagnostic | Test whether a string is one of the six dtype labels with at least one supported alpha role. |
 | `isclose` | operation | `supported subset` | Boolean mask with absolute and relative tolerance against the second operand. |
@@ -85,6 +92,7 @@ See [choosing storage and output ownership](getting-started.md#choose-an-executi
 | `less` | operation | `parity-tested` | Float32 and Float64 less on strided views with a number on either side or matching array dtypes. Numbers round to the array dtype. Supports trailing broadcasting through rank 3 and higher-rank equal shapes. Returns an independent boolean mask. |
 | `lessEqual` | operation | `parity-tested` | Float32 and Float64 lessEqual on strided views with a number on either side or matching array dtypes. Numbers round to the array dtype. Supports trailing broadcasting through rank 3 and higher-rank equal shapes. Returns an independent boolean mask. |
 | `linspace` | operation | `parity-tested` | Create 1-D float64 samples for explicit start, stop, and sample count. Finite endpoints remain exact for two or more samples. |
+| `loadNpy` | conversion | `intentional analogue` | Read one plain numeric NPY v1, v2 or v3 from a non-shared Uint8Array or Buffer, respecting endian and storage order. |
 | `log` | operation | `parity-tested` | Elementwise natural logarithm for C/F-contiguous and strided Float32/Float64 arrays, including zero, one, and negative-domain behavior. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. |
 | `log10` | operation | `supported subset` | Compute the base-ten logarithm. Return an independent array with unchanged shape and dtype. |
 | `log1p` | operation | `supported subset` | Compute the natural logarithm of one plus x accurately near zero. Return an independent array with unchanged shape and dtype. |
@@ -93,7 +101,7 @@ See [choosing storage and output ownership](getting-started.md#choose-an-executi
 | `logicalNot` | operation | `supported subset` | Elementwise negation of a mask. |
 | `logicalOr` | operation | `supported subset` | Elementwise disjunction of two masks. |
 | `lstsq` | operation | `parity-tested` | Return minimum-norm Float64 coefficients for a finite C-contiguous design and vector or matrix targets. No implicit intercept. Optional { diagnostics: true } adds rank, fullColumnRank, singularValues, cutoff and conditionNumber. [fit](../examples/recipes/fit.ts) |
-| `matmul` | operation | `parity-tested` | Same-dtype dense C/F-contiguous rank-2 Float32/Float64 pairs, including transpose/offset views. Float64 also supports C-contiguous vector and equal-batch rank-3 pairs. Float32 vector/batch/mixed-dtype calls and broader NumPy batch broadcasting remain excluded. |
+| `matmul` | operation | `parity-tested` | Same-dtype dense C/F-contiguous rank-2 Float32/Float64 pairs, including transpose/offset views. Float64 also supports C-contiguous vector and equal-batch rank-3 pairs. Float32 vector/batch/mixed-dtype calls and broader NumPy batch broadcasting remain excluded. [embeddings](../examples/recipes/embeddings.ts) |
 | `max` | operation | `parity-tested` | Float32/Float64 max on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. |
 | `mean` | operation | `parity-tested` | Float32/Float64 mean on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and ordinary accumulators retain f32 precision. Mixed Float32/Float64 operands are excluded. Pairwise grouping on every axis and translation of nearby finite values can differ from NumPy rounding or intermediate overflow. |
 | `median` | operation | `parity-tested` | Median of a contiguous Float64 array or non-shared Float64Array vector over all values or one axis. NaN propagates per slice. |
@@ -103,7 +111,9 @@ See [choosing storage and output ownership](getting-started.md#choose-an-executi
 | `nanToNumWithCounts` | operation | `intentional analogue` | Repair interleaved floating samples in one pass. Return values, nanCount, posinfCount, neginfCount and infiniteRows. Each row with either infinity counts once. [repair](../examples/recipes/repair.ts) |
 | `nanmax` | operation | `parity-tested` | Float32/Float64 nanmax on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. |
 | `nanmean` | operation | `parity-tested` | Float32/Float64 nanmean on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and ordinary accumulators retain f32 precision. Mixed Float32/Float64 operands are excluded. Pairwise grouping on every axis and translation of nearby finite values can differ from NumPy rounding or intermediate overflow. |
+| `nanmedian` | operation | `parity-tested` | Median of a contiguous Float64 array or non-shared Float64Array vector over all values or one axis. Skips NaNs within each slice. All-missing slices return NaN. |
 | `nanmin` | operation | `parity-tested` | Float32/Float64 nanmin on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. |
+| `nanpercentile` | operation | `parity-tested` | Linear percentiles at one level or a list of levels in [0,100] of a contiguous Float64 array or non-shared Float64Array vector over all values or one axis. Skips NaNs within each slice. All-missing slices return NaN. |
 | `nanstd` | operation | `supported subset` | Standard deviation ignoring NaNs. Empty, insufficient and infinite slices return NaN. |
 | `nanstdColumns` | operation | `intentional analogue` | Channel population standard deviations and total NaN count. Independent output in the input precision. |
 | `nansum` | operation | `parity-tested` | Float32/Float64 nansum on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. |
@@ -111,16 +121,20 @@ See [choosing storage and output ownership](getting-started.md#choose-an-executi
 | `negative` | operation | `parity-tested` | Elementwise negation for C/F-contiguous and strided Float32/Float64 arrays, including scalar and 2-D cases. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. |
 | `norm` | operation | `supported subset` | Euclidean length. Empty vectors return zero. |
 | `notEqual` | operation | `parity-tested` | Float32 and Float64 notEqual on strided views with a number on either side or matching array dtypes. Numbers round to the array dtype. Supports trailing broadcasting through rank 3 and higher-rank equal shapes. Returns an independent boolean mask. |
-| `ones` | operation | `parity-tested` | Create one-filled arrays for scalar through 2-D shapes in the listed dtypes. |
+| `ones` | operation | `parity-tested` | Create one-filled arrays for scalar through 3-D shapes in the listed dtypes. An integer length creates a vector. |
+| `onesLike` | operation | `supported subset` | Create independent storage with the same shape and dtype, initialized to ones. |
 | `percentile` | operation | `parity-tested` | Linear percentiles at one level or a list of levels in [0,100] of a contiguous Float64 array or non-shared Float64Array vector over all values or one axis. NaN propagates per slice. |
 | `power` | operation | `parity-tested` | Float32/Float64 power with symmetric trailing-dimension broadcasting for array ranks 0 through 3, existing higher-rank equal shapes, JS-number scalar operands and audited C/F/strided views. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. |
+| `prepareInterp` | operation | `intentional analogue` | Snapshot query and sample times once. Call the returned function with each Float64Array channel and an optional separate non-shared Float64Array destination of query length. Results are fresh by default. [filter](../examples/recipes/filter.ts) |
 | `prod` | operation | `parity-tested` | Float32/Float64 prod on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. |
-| `projectionMeanSquareFloat64` | operation | `intentional analogue` | Center each feature, project through a weight matrix and return the column means of squared scores in a fresh Float64Array. [project](../examples/recipes/project.ts) |
+| `projectionMeanSquareFloat64` | operation | `intentional analogue` | Center features, project and return mean squared scores in a fresh Float64Array. Use { centering: 'relative' } to retain fractional offsets for tightly clustered readings and recover finite mean squares when individual finite scores overflow on squaring. [project](../examples/recipes/project.ts) |
 | `qr` | operation | `parity-tested` | Reduced QR decomposition of a finite Float64 matrix into owned Q and R. Compare absolute R entries with NumPy and check reconstruction and orthogonality. |
 | `rfft` | operation | `parity-tested` | One-sided real-input unnormalized forward DFT of finite nonempty vectors. Returns separate real and imaginary vectors of length floor(N/2)+1. |
 | `rms` | operation | `intentional analogue` | Root mean square. Empty vectors return NaN. |
 | `rmsColumns` | operation | `intentional analogue` | Channel RMS. Independent output in the input precision. [repair](../examples/recipes/repair.ts) |
 | `round` | operation | `supported subset` | Round to the nearest integer with half ties to even. Preserve negative zero. Return an independent array with unchanged shape and dtype. |
+| `saveNpy` | conversion | `intentional analogue` | Encode one array as a C-order numeric NPY v1 Buffer with independent storage. |
+| `selectFloat32Rows` | operation | `intentional analogue` | Filter interleaved rows by inclusive Float32 bounds per column (null accepts all finite values). Return alignedColumn with rejected rows zeroed and selected columns packed in row order. Optional aligned and selected buffers must hold exactly the full row count and full packed capacity. Only the returned selected prefix is valid until reuse. [camera](../examples/recipes/camera.ts) |
 | `showRuntime` | diagnostic | contract diagnostic | Return sanitized, deeply immutable package, backend, runtime, and platform diagnostics; platform.package is null for Wasm and a sanitized native-package label for the native tier. |
 | `show_runtime` | diagnostic | contract diagnostic | Snake-case alias of showRuntime with the same sanitized immutable result. |
 | `sin` | operation | `supported subset` | Compute sin elementwise in radians. Return an independent array with unchanged shape and dtype. |
@@ -136,18 +150,19 @@ See [choosing storage and output ownership](getting-started.md#choose-an-executi
 | `takeAlongAxis` | operation | `supported subset` | Select positions per lane with aligned Int32 indices. A vector permutation can also drive take across a shared axis. |
 | `tan` | operation | `supported subset` | Compute tan elementwise in radians. Return an independent array with unchanged shape and dtype. |
 | `tier` | diagnostic | contract diagnostic | Report whether the selected backend is native or Wasm. |
-| `toBuffer` | conversion | `intentional analogue` | Copy a float64 ndarray into a Node.js Buffer in native-endian C traversal order. |
+| `toBuffer` | conversion | `intentional analogue` | Copy Float32 or Float64 values into an independent native-endian Node.js Buffer in logical C order. |
 | `toTypedArray` | conversion | `intentional analogue` | Copy C-contiguous int32 or C-contiguous/strided Float32/Float64 storage into an independent dtype-matching JavaScript TypedArray. |
 | `toUint8ClampedArray` | conversion | `intentional analogue` | Export Float32 or Float64 values in logical C order into an independent Uint8ClampedArray. Round ties to even, saturate to 0–255 and map NaN to zero. |
-| `tolist` | conversion | `parity-tested` | Convert scalar through 3-D float32/float64 arrays to equivalent nested JavaScript numbers and arrays. |
+| `tolist` | conversion | `parity-tested` | Read scalars through rank 3 as JavaScript booleans or numbers and nested arrays in logical C order. Includes masks, indices and strided views. [embeddings](../examples/recipes/embeddings.ts) |
 | `trunc` | operation | `supported subset` | Round toward zero. Return an independent array with unchanged shape and dtype. |
 | `variance` | operation | `parity-tested` | Float32/Float64 variance globally or along one axis on C/F, offset, reversed and zero-stride views; ddof=0 or 1, with axis keepdims. Empty-domain errors remain an explicit deviation. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded. Pairwise grouping on every axis and translated deviations for nearby finite values can differ from NumPy rounding or intermediate overflow. |
 | `vstack` | operation | `parity-tested` | Vertically stack one or more Float32 or Float64 scalars, vectors, or rank-2/rank-3 arrays, with scalar/vector promotion and strided views where dimensions agree. |
 | `wasmTierFlavor` | diagnostic | contract diagnostic | Report the selected Wasm flavor, or null when the native backend is active. |
 | `where` | operation | `parity-tested` | Selects x where the mask is true and y elsewhere. Broadcasts into an independent result preserving the floating array dtype. Two numbers produce Float64. |
-| `withFloat32Scope` | operation | `intentional analogue` | Run synchronous Float32 arithmetic, reductions, slicing and mask selection. Scoped argsort accepts a column key for stable row ranking. Export independent results with read or keep. Private Wasm arrays and masks are released on exit. [align](../examples/recipes/align.ts) |
-| `withFloat64Scope` | operation | `intentional analogue` | Run a synchronous Float64 computation. Scoped argsort accepts a column key for stable row ranking. readRows gathers whole rows into an owned flat buffer. Use read for owned JS output or keep for an independent array. readFiniteColumns takes one index or ordered list of alternatives per output. Every output must have a finite value for a row to survive. Supply separate buffers for all input rows and consume the returned prefixes, or omit buffers for owned results. Temporary numeric and boolean handles expire on exit. [clean](../examples/recipes/clean.ts) [rank](../examples/recipes/rank.ts) [fit](../examples/recipes/fit.ts) |
-| `zeros` | operation | `parity-tested` | Create zero-filled arrays for scalar through 3-D shapes in the listed dtypes. |
+| `withFloat32Scope` | operation | `intentional analogue` | Run synchronous Float32 arithmetic, reductions, slicing and mask selection. Scoped argsort accepts a column key for stable row ranking. selectRows can reuse separate non-shared aligned and packed buffers sized for all rows. Export independent results with read or keep. Private Wasm arrays and masks are released on exit. [align](../examples/recipes/align.ts) |
+| `withFloat64Scope` | operation | `intentional analogue` | Run a synchronous Float64 computation. Scoped argsort accepts a column key for stable row ranking. readRows gathers whole rows into an owned flat buffer. Use read for owned JS output or keep for an independent array. readFiniteColumns takes one index or ordered list of alternatives per output. Every output must have a finite value for a row to survive. Supply separate buffers for all input rows and consume the returned prefixes, or omit buffers for owned results. Temporary numeric and boolean handles expire on exit. [repair](../examples/recipes/repair.ts) [clean](../examples/recipes/clean.ts) [rank](../examples/recipes/rank.ts) [fit](../examples/recipes/fit.ts) |
+| `zeros` | operation | `parity-tested` | Create zero-filled arrays for scalar through 3-D shapes in the listed dtypes. An integer length creates a vector. |
+| `zerosLike` | operation | `supported subset` | Create independent storage with the same shape and dtype, initialized to zeros. |
 
 ## Supported `NdArray` members
 
@@ -175,7 +190,8 @@ See [choosing storage and output ownership](getting-started.md#choose-an-executi
 | `strides` | property | metadata | product contract | Read immutable element-stride metadata. |
 | `take` | method | operation | `parity-tested` | Gather Float32 or Float64 elements by integer list or Int32 vector along an explicit axis. |
 | `toF64Array` | method | observation | product contract | Copy supported numeric values into a JavaScript number sequence. |
-| `tolist` | method | conversion | `parity-tested` | Convert recorded scalar through three-dimensional Float32/Float64 arrays to nested JavaScript values. |
+| `toJSON` | method | conversion | `intentional analogue` | Snapshot dtype, shape and finite flat values for bounded JSON export. |
+| `tolist` | method | conversion | `parity-tested` | Read a scalar or up to three axes of logical values, including strided views, masks and indices. |
 
 ## Type-only exports
 

@@ -60,14 +60,12 @@ describe.skipIf(forcedWasm)('compiled native layout diagnostic fixtures (correct
       [vector.getItem('1:14:2'), [2, 6, 10, 14, 18, 22, 26]],
       [vector.getItem('13:0:-2'), [26, 22, 18, 14, 10, 6, 2]],
     ]) {
-      // The input view intentionally cannot be materialized through the
-      // stable tolist boundary; arithmetic must nevertheless produce a dense
-      // independent result with the view's logical ordering.
+      // Direct traversal must agree with the independent dense copy.
       expect(stable.add(view, view).tolist()).toEqual(expected);
       const copy = view.copy();
       expect(copy.sharesMemory(view)).toBe(false);
       expect(copy.tolist()).toEqual(expected.map((value: number) => value / 2));
-      expect(() => view.tolist()).toThrow(/contiguous/);
+      expect(view.tolist()).toEqual(copy.tolist());
       expect(() => view.reshape([7, 1])).toThrow(/contiguous/);
     }
     const matrix = stable.fromFloat64Array(

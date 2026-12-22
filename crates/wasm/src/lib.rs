@@ -2095,35 +2095,92 @@ pub fn linalg_qr(a: &NdArray) -> Result<Vec<NdArray>, JsError> {
     Ok(vec![NdArray { inner: q }, NdArray { inner: r }])
 }
 
-#[wasm_bindgen(js_name = "percentileVector")]
+#[wasm_bindgen(js_name = "percentileVectorWithPolicy")]
 pub fn percentile_vector(
     values: Vec<f64>,
     levels: Vec<f64>,
     keep: bool,
     list: bool,
+    omit_nan: bool,
 ) -> Result<NdArray, JsError> {
-    stats::percentile_vector(values, &levels, keep, list)
+    stats::percentile_vector_with_policy(values, &levels, keep, list, omit_nan)
         .map(|inner| NdArray { inner })
         .map_err(to_js_err)
 }
 
-#[wasm_bindgen(js_name = "linearPercentile")]
+#[wasm_bindgen(js_name = "linearPercentileWithPolicy")]
 pub fn linear_percentile(
     a: &NdArray,
     levels: Vec<f64>,
     axis: i32,
     keep: bool,
     list: bool,
+    omit_nan: bool,
 ) -> Result<NdArray, JsError> {
-    stats::percentile(
+    stats::percentile_with_policy(
         &a.inner,
         &levels,
         (axis != -1).then_some(axis as usize),
         keep,
         list,
+        omit_nan,
     )
     .map(|arr| NdArray { inner: arr })
     .map_err(to_js_err)
+}
+
+// One SIMD lane per field. Limit temporary storage to a single tile,
+// independent of frame size, and copy only accepted triples back to JS.
+#[cfg(target_feature = "simd128")]
+#[wasm_bindgen(js_name = "selectDenseXYZ")]
+pub fn select_dense_xyz(
+    input: &js_sys::Float32Array,
+    aligned: &js_sys::Float32Array,
+    selected: &js_sys::Float32Array,
+    z_min: f32,
+    z_max: f32,
+    q_min: f32,
+    q_max: f32,
+) -> Result<u32, JsError> {
+    use wide::{f32x4, CmpGe, CmpLe};
+    const TILE: usize = 4096;
+    let rows = aligned.length();
+    if rows.checked_mul(4) != Some(input.length()) || rows.checked_mul(3) != Some(selected.length())
+    {
+        return Err(JsError::new("invalid XYZ buffers"));
+    }
+    let low = f32x4::new([-f32::MAX, -f32::MAX, z_min, q_min]);
+    let high = f32x4::new([f32::MAX, f32::MAX, z_max, q_max]);
+    let mut data = [0.0_f32; 4 * TILE];
+    let mut plane = [0.0_f32; TILE];
+    // A full SIMD store includes confidence. The next triple overwrites
+    // that lane, and the spare final lane never reaches the caller.
+    let mut xyz = [0.0_f32; 3 * TILE + 1];
+    let mut used = 0;
+    for start in (0..rows).step_by(TILE) {
+        let end = rows.min(start + TILE as u32);
+        let n = (end - start) as usize;
+        let block = &mut data[..4 * n];
+        input.subarray(4 * start, 4 * end).copy_to(block);
+        let mut kept = 0;
+        for (row, depth) in block.chunks_exact(4).zip(&mut plane) {
+            let v = f32x4::new([row[0], row[1], row[2], row[3]]);
+            if (v.cmp_ge(low) & v.cmp_le(high)).all() {
+                *depth = row[2];
+                xyz[kept..kept + 4].copy_from_slice(&v.to_array());
+                kept += 3;
+            } else {
+                *depth = 0.0;
+            }
+        }
+        aligned.subarray(start, end).copy_from(&plane[..n]);
+        if kept > 0 {
+            let next = used + kept as u32;
+            selected.subarray(used, next).copy_from(&xyz[..kept]);
+            used = next;
+        }
+    }
+    Ok(used)
 }
 
 #[wasm_bindgen(js_name = "filterRealFrame")]

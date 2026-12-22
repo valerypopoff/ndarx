@@ -60,7 +60,7 @@ async function prepare() {
     process.env.NDARX_FORCE_WASM = backend === 'wasm' ? '1' : '0';
     const np = createRequire(new URL('../../package.json', import.meta.url))('ndarx');
     assert.equal(np.tier, backend);
-    if (mode && mode !== 'diagnostics' && mode !== 'guard') {
+    if (mode && !['diagnostics', 'guard', 'validated', 'checked', 'relative'].includes(mode)) {
       assert(['scoped', 'packed', 'reuse'].includes(mode));
       const { prepareWith, withPreparedForecast } = await import('../../examples/array-apps/prepare.mjs');
       if (mode === 'reuse') {
@@ -69,12 +69,16 @@ async function prepare() {
       const prep = mode === 'packed' ? pack : (s, x) => prepareWith(s, x, width, split, [2,0,1], { requireQuality: true });
       return input => np.withFloat64Scope(s => score(s, prep(s, input)));
     }
-    const { trainAndScoreBatch } = await import('../../examples/array-apps/forecast.mjs');
+    const { trainAndScoreBatch, trainValidatedBatch } = await import('../../examples/array-apps/forecast.mjs');
+    const train = mode === 'validated' ? trainValidatedBatch : trainAndScoreBatch;
     const diagnostics = mode === 'diagnostics';
-    const options = diagnostics ? { requireQuality: true, diagnostics: true }
+    const options = mode === 'validated' || mode === 'checked'
+      ? { requireQuality: true, maxConditionNumber: 1e6, maxHoldoutMAE: .3 }
+      : diagnostics ? { requireQuality: true, diagnostics: true }
       : mode === 'guard' ? { requireQuality: true, maxConditionNumber: 2 } : { requireQuality: true };
+    if (mode === 'relative') options.centering = 'relative';
     return input => {
-      const { model, mae, predictions } = trainAndScoreBatch(input, width, split, [2,0,1],
+      const { model, mae, predictions } = train(input, width, split, [2,0,1],
         options);
       if (mode === 'guard' && (model.conditionWarning?.code !== 'ILL_CONDITIONED' || 'diagnostics' in model)) {
         throw new Error('expected only a conditioning warning');

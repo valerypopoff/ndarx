@@ -1,8 +1,9 @@
 # Competitive product implementation plan
 
-Release strategy reconciled 2026-12-14. The competitor review below remains dated
-2026-10-23. [plan.md](../plan.md) is the sole execution queue. This document
-supplies its implementation detail.
+The [22 December workflow comparison](workflow-comparison.md) informs
+the [current execution queue](../plan.md#execution-queue). This document
+retains the 23 October competitor review and 14 December release strategy
+as historical context.
 [The historical plan](../plan-history.md), [preview experiments](developer-preview.md)
 and [candidate ledger](alpha-candidate-evidence.md) retain earlier evidence.
 Product/release contracts still live in [PRODUCT.md](../PRODUCT.md) and their
@@ -27,9 +28,8 @@ passed on the [frozen Windows preview](developer-preview.md#windows-qualificatio
 Installed applications and blind integrations passed local rehearsal.
 The [December goal review](node-readiness-2026-12-14.md) covers the clean
 successor, the separate development measurements and the remaining gaps.
-Use the [current queue](../plan.md#execution-queue) for hosted qualification
-and the separate installed comparison. Reserve application acceptance for
-the finalized hosted bundle.
+The [unpublished beta record](../plan.md#beta-rehearsal-record) covers
+subsequent hosted installation and application checks.
 
 ## 1. Product judgment
 

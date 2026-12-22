@@ -1640,7 +1640,7 @@ fn order_stat(values: &mut [f64], q: f64, sorted: bool) -> f64 {
 }
 
 fn select_levels(values: &mut [f64], levels: &[f64], output: &mut [f64], stride: usize) {
-    if values.iter().any(|x| x.is_nan()) {
+    if values.is_empty() {
         return;
     }
     let sorted = levels.len() > 4;
@@ -1652,12 +1652,22 @@ fn select_levels(values: &mut [f64], levels: &[f64], output: &mut [f64], stride:
     }
 }
 
-/// The adapter owns this snapshot. Reuse it directly as selection scratch.
 pub fn percentile_vector(
+    values: Vec<f64>,
+    levels: &[f64],
+    keep: bool,
+    list: bool,
+) -> NdarxResult<NdArray> {
+    percentile_vector_with_policy(values, levels, keep, list, false)
+}
+
+/// The adapter owns this snapshot. Reuse it directly as selection scratch.
+pub fn percentile_vector_with_policy(
     mut values: Vec<f64>,
     levels: &[f64],
     keep: bool,
     list: bool,
+    omit_nan: bool,
 ) -> NdarxResult<NdArray> {
     if values.is_empty()
         || (!list && levels.len() != 1)
@@ -1676,18 +1686,34 @@ pub fn percentile_vector(
     }
     let mut output = try_vec_with_capacity(levels.len(), "percentile output")?;
     output.resize(levels.len(), f64::NAN);
-    select_levels(&mut values, levels, &mut output, 1);
+    if omit_nan {
+        values.retain(|v| !v.is_nan());
+        select_levels(&mut values, levels, &mut output, 1);
+    } else if !values.iter().any(|x| x.is_nan()) {
+        select_levels(&mut values, levels, &mut output, 1);
+    }
     NdArray::from_f64_vec_owned(output, &shape, DType::Float64)
 }
 
-/// Reduce a contiguous Float64 array over one axis or all elements.
-/// A list of percentile levels contributes a leading output dimension.
 pub fn percentile(
     a: &NdArray,
     levels: &[f64],
     axis: Option<usize>,
     keep: bool,
     list: bool,
+) -> NdarxResult<NdArray> {
+    percentile_with_policy(a, levels, axis, keep, list, false)
+}
+
+/// Reduce a contiguous Float64 array over one axis or all elements.
+/// A list of percentile levels contributes a leading output dimension.
+pub fn percentile_with_policy(
+    a: &NdArray,
+    levels: &[f64],
+    axis: Option<usize>,
+    keep: bool,
+    list: bool,
+    omit_nan: bool,
 ) -> NdarxResult<NdArray> {
     if a.dtype() != DType::Float64
         || !a.is_c_contiguous()
@@ -1732,16 +1758,41 @@ pub fn percentile(
     let mut output = try_vec_with_capacity(count, "percentile output")?;
     output.resize(count, f64::NAN);
     let mut scratch = try_vec_with_capacity(width, "percentile scratch")?;
+    let compact = cfg!(target_arch = "wasm32") && omit_nan && groups > 1;
+    if compact {
+        scratch.resize(width, 0.0);
+    }
     let mut reduce = |src: &[f64]| {
         for group in 0..groups {
             let base = group / stride * stride * width + group % stride;
+            if compact {
+                // Reuse initialized slots across slices. A NaN leaves the
+                // cursor in place, so only the valid prefix enters selection.
+                let mut n = 0;
+                for &x in src[base..].iter().step_by(stride).take(width) {
+                    scratch[n] = x;
+                    n += usize::from(!x.is_nan());
+                }
+                select_levels(&mut scratch[..n], levels, &mut output[group..], groups);
+                continue;
+            }
             scratch.clear();
-            if stride == 1 {
+            if omit_nan {
+                // Compact while gathering. Reuse one column across all slices.
+                for i in 0..width {
+                    let x = src[base + i * stride];
+                    if !x.is_nan() {
+                        scratch.push(x);
+                    }
+                }
+            } else if stride == 1 {
                 scratch.extend_from_slice(&src[base..base + width]);
             } else {
                 scratch.extend((0..width).map(|i| src[base + i * stride]));
             }
-            select_levels(&mut scratch, levels, &mut output[group..], groups);
+            if omit_nan || !scratch.iter().any(|x| x.is_nan()) {
+                select_levels(&mut scratch, levels, &mut output[group..], groups);
+            }
         }
     };
     if with_contiguous_typed_slice::<f64, _>(a, &mut reduce).is_none() {

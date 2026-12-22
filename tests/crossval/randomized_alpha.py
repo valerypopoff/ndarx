@@ -423,11 +423,13 @@ def _reduction_view(source: np.ndarray, draw: int) -> tuple[np.ndarray, list[dic
 
 def _reduction(api: str, rng: np.random.Generator, count: int) -> list[FixtureSpec]:
     specs: list[FixtureSpec] = []
-    if api in {"median", "percentile"}:
+    if api in {"median", "percentile", "nanmedian", "nanpercentile"}:
         for draw in range(count):
             source = _finite_array(rng, [2 + draw % 3, 5])
             opts = {} if draw < 2 else {"axis": draw % 2, "keepdims": draw >= 4}
-            if api == "percentile":
+            if api.startswith("nan"):
+                source.flat[::3] = np.nan
+            if api.endswith("percentile"):
                 opts["q"] = 27.5 if draw % 2 == 0 else [99, 0, 25, 50, 100]
             value = getattr(np, api)(source, **opts)
             args = {"a": _values(source), "a_shape": list(source.shape), **opts}

@@ -2747,35 +2747,38 @@ pub fn linalg_qr(a: &NdArray) -> Result<Vec<ArrayOutput>> {
     Ok(vec![ArrayOutput { inner: q }, ArrayOutput { inner: r }])
 }
 
-#[napi(js_name = "percentileVector", ts_return_type = "NdArray")]
+#[napi(js_name = "percentileVectorWithPolicy", ts_return_type = "NdArray")]
 pub fn percentile_vector(
     data: Float64Array,
     levels: Vec<f64>,
     keep: bool,
     list: bool,
+    omit_nan: bool,
 ) -> Result<ArrayOutput> {
     let mut values = try_vec_with_capacity(data.len(), "percentile snapshot")?;
     values.extend_from_slice(data.as_ref());
-    stats::percentile_vector(values, &levels, keep, list)
+    stats::percentile_vector_with_policy(values, &levels, keep, list, omit_nan)
         .map(|inner| ArrayOutput { inner })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Linear percentiles over all values or one axis.
-#[napi(js_name = "linearPercentile", ts_return_type = "NdArray")]
+#[napi(js_name = "linearPercentileWithPolicy", ts_return_type = "NdArray")]
 pub fn linear_percentile(
     a: &NdArray,
     levels: Vec<f64>,
     axis: i32,
     keep: bool,
     list: bool,
+    omit_nan: bool,
 ) -> Result<ArrayOutput> {
-    stats::percentile(
+    stats::percentile_with_policy(
         &a.inner,
         &levels,
         (axis != -1).then_some(axis as usize),
         keep,
         list,
+        omit_nan,
     )
     .map(|arr| ArrayOutput { inner: arr })
     .map_err(|e| Error::from_reason(e.to_string()))

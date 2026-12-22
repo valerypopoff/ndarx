@@ -145,7 +145,8 @@ describe('Float32 numerical vertical slice', () => {
       fails(() => (operation as Function)(a, f64), 'NDARX_E_DTYPE');
       fails(() => (operation as Function)(f64, a), 'NDARX_E_DTYPE');
     }
-    fails(() => np.matmul(make([1, 2]), make([1, 2])), 'NDARX_E_VALUE');
+    expect(np.matmul(make([1, 2]), make([1, 2])).item([])).toBe(5);
+    fails(() => np.matmul(make([1, 2], [1, 1, 2]), make([1, 2])), 'NDARX_E_VALUE');
     fails(() => np.matmul(a.getItem('::-1,:'), a), 'NDARX_E_VALUE');
     fails(() => (np.argmax as Function)(np.zeros([2], 'int32')), 'NDARX_E_DTYPE');
     fails(() => (np.dot as Function)(a, a), 'NDARX_E_DTYPE');

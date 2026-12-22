@@ -26,6 +26,12 @@ if (T === Float32Array) {
   const { depth, xyz } = depthFrame(raw);
   write(depth);
   write(xyz);
+  const buffers = { aligned: new T(n), selected: new T(3 * n) };
+  for (let i = 0; i < 2; i++) {
+    const frame = depthFrame(raw, 0.8, 8, buffers);
+    assert.deepEqual(frame.depth, depth);
+    assert.deepEqual(frame.xyz, xyz);
+  }
 } else {
   write(rankAlerts(raw));
   const a = np.fromFloat64Array(raw, [n, 4]);
@@ -56,6 +62,11 @@ def check(dtype, wasm):
         x = rng.choice(edges, (n, 4))
         x[:, 1] = np.arange(n)
         if dtype == np.float32:
+            # Trigger consecutive dense dispatch while keeping edge cases
+            # on both sides of the last tile boundary.
+            if n == 8193:
+                x[:64] = [-0., 1., info.smallest_subnormal, .8]
+                x[-1] = [info.max, -0., 8., 1.]
             keep = (np.isfinite(x).all(axis=1) & (x[:, 2] > 0) & (x[:, 2] <= 8)
                     & (x[:, 3] >= dtype(.8)) & (x[:, 3] <= 1))
             expected = [np.where(keep, x[:, 2], dtype(0)), x[keep, :3].ravel()]

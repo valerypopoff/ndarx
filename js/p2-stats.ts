@@ -364,7 +364,7 @@ export function nanquantile(
   }
   if (typeof nativeKernelQuantileAxis === 'function' && axis !== undefined) {
     const nativeOut = nativeKernelQuantileAxis(toActiveBackend(a), qVals, axis, true) as NdArrayLike;
-    if (qVals.length === 1) {
+    if (!Array.isArray(q)) {
       const ax = normalizeAxis(axis, a.ndim);
       const shape = Array.from(a.shape);
       const outShape = shape.slice(0, ax).concat(shape.slice(ax + 1));
@@ -380,7 +380,7 @@ export function nanquantile(
   }
 
   const qCount = qVals.length;
-  if (qCount === 1) {
+  if (!Array.isArray(q)) {
     return reduceNaNAlongAxes(a, [normalizeAxis(axis, a.ndim)], false, (slice) => (
       nanQuantile1d(slice, qVals[0])
     ));

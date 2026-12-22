@@ -31,15 +31,49 @@ function leaf(x: Float64Array, i: number, step: number, count: number): number {
   return total;
 }
 
+// Apply each two-part center once per row and share it across a tile
+// of outputs. Reuse the leaf scratch for scores and Kahan corrections.
+function relativeEnergy(data: Float64Array, weights: Float64Array, means: Float64Array,
+    errors: Float64Array, scratch: Float64Array, out: Float64Array, size: number) {
+  const features = means.length, outputs = out.length;
+  // One row has zero residual, so this path always has at least two slots.
+  const stride = scratch.length >> 1;
+  for (let first = 0; first < outputs; first += stride) {
+    const count = Math.min(stride, outputs - first);
+    scratch.fill(0);
+    for (let i = 0; i < size; i += features) {
+      for (let j = 0, k = first; j < features; j++, k += outputs) {
+        const v = (data[i+j] - means[j]) - errors[j];
+        for (let c = 0; c < count; c++) scratch[c] += v * weights[k+c];
+      }
+      for (let c = 0; c < count; c++) {
+        const z = scratch[c], sum = out[first+c];
+        const term = z*z - scratch[stride+c];
+        const next = sum + term;
+        scratch[stride+c] = (next - sum) - term;
+        out[first+c] = next;
+        scratch[c] = 0;
+      }
+    }
+  }
+}
+
 /**
  * Column means of squared, centered linear projections. Both matrices are
  * nonempty row-major Float64 spans with shapes [rows, features] and
  * [features, outputs]. Reads synchronously and returns owned storage.
+ * Relative centering keeps the low part of tightly clustered means and
+ * rescales finite scores when their individual squares overflow.
  */
 export function projectionMeanSquareFloat64(
   data: Float64Array, features: number, weights: Float64Array,
+  options: { readonly centering: 'relative' } | undefined = undefined,
 ): Float64Array {
-  if (arguments.length !== 3) throw new TypeError('expected data, feature count and weights');
+  if (arguments.length < 3 || arguments.length > 4) throw new TypeError('expected data, feature count, weights and optional centering');
+  const relative = options !== undefined;
+  if (relative && (options?.centering !== 'relative' || Object.keys(options).some(k => k !== 'centering'))) {
+    throw new TypeError('expected { centering: "relative" }');
+  }
   const size = length(data), coefficients = length(weights);
   if (!Number.isSafeInteger(features) || features < 1 || size % features || coefficients % features) {
     throw new RangeError('expected complete data rows and one weight row per feature');
@@ -47,6 +81,7 @@ export function projectionMeanSquareFloat64(
   const rows = size / features, outputs = coefficients / features;
   const means = new Float64Array(features), out = new Float64Array(outputs);
   const squares = new Float64Array(Math.min(rows, 128));
+  let low: Float64Array | undefined;
 
   // Reduce both channels with the same tree, passing the second subtotal
   // through a local scalar so recursive calls never allocate tuples.
@@ -172,23 +207,33 @@ export function projectionMeanSquareFloat64(
   function finish(total: number, column: number, project: boolean): number {
     if (Number.isFinite(total)) return total / rows;
     const scale = 2 ** Math.ceil(Math.log2(rows));
+    // For representable energy, sum(score²) <= rows * MAX_VALUE.
+    // Divide scores by this power of two before squaring on the precision
+    // path. The default must still match multiply followed by mean.
+    const scaleScores = project && relative;
     let sum = 0, correction = 0, nonfinite = 0;
     for (let row = 0; row < rows; row++) {
       const i = row * features;
       let x = data[i + column];
       if (project) {
         let score = 0;
-        for (let j = 0; j < features; j++) score += (data[i+j] - means[j]) * weights[j*outputs + column];
+        for (let j = 0; j < features; j++) {
+          score += ((data[i+j] - means[j]) - (low?.[j] ?? 0)) * weights[j*outputs + column];
+        }
+        if (scaleScores) score /= scale;
         x = score * score;
       }
       if (!Number.isFinite(x)) { nonfinite += x; continue; }
-      x /= scale;
+      if (!scaleScores) x /= scale;
       const next = sum + x;
+      // Continue scanning so a later NaN still wins over genuine overflow.
+      if (scaleScores && !Number.isFinite(next)) { nonfinite += next; continue; }
       correction += Math.abs(sum) >= Math.abs(x) ? (sum - next) + x : (x - next) + sum;
       sum = next;
     }
     if (nonfinite !== 0) return nonfinite;
     const result = (sum + correction) / (rows / scale);
+    if (scaleScores) return result * scale;
     return Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, result));
   }
 
@@ -228,10 +273,23 @@ export function projectionMeanSquareFloat64(
       return sum;
     }
     const sum = total(1);
-    if (!Number.isNaN(sum)) return origin + (Number.isFinite(sum) ? sum / rows : total(rows));
+    if (Number.isNaN(sum)) return;
+    const delta = Number.isFinite(sum) ? sum / rows : total(rows);
+    const center = origin + delta;
+    if (relative && !project) {
+      // FastTwoSum: the radius check guarantees |delta| <= |origin|.
+      const error = delta - (center - origin);
+      if (error !== 0) (low ??= new Float64Array(features))[column] = error;
+    }
+    return center;
   }
 
   for (const dest of [means, out]) {
+    if (dest === out && low) {
+      relativeEnergy(data, weights, means, low, squares, out, size);
+      for (let c = 0; c < outputs; c++) out[c] = finish(out[c], c, true);
+      return out;
+    }
     if (dest === out && features === 4 && outputs === 2) {
       const other = new Float64Array(squares.length);
       for (let start = 0; start < rows; start += 8192) {

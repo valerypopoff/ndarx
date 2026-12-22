@@ -2,6 +2,52 @@ import { describe, expect, it } from 'vitest';
 import * as np from '../../js/index.js';
 
 describe('Raw channel reductions', () => {
+  it('distinguishes signed silence from underflow in every lane, tail and block', () => {
+    for (const rows of [7, 8, 9, 128, 129, 8192, 8195]) {
+      const x = new Float64Array(rows * 3).fill(-0);
+      const quiet = np.rmsColumns(x, 3);
+      expect(quiet).toEqual(Float64Array.of(0, 0, 0));
+      for (let pos = Math.max(0, rows - 16); pos < rows; pos++) {
+        x[pos * 3 + 1] = -1e-200; // its square rounds to zero
+        const axes = np.rmsColumns(x, 3);
+        expect(axes).toEqual(Float64Array.of(0, 1e-200 * Math.sqrt(1 / rows), 0));
+        x[pos * 3 + 1] = 0;
+      }
+      expect(quiet).toEqual(Float64Array.of(0, 0, 0));
+    }
+  });
+
+  it('keeps pairwise rounding for bursts across block boundaries', () => {
+    const rows = 16407;
+    for (const start of [133, 4097, 8191, 8192, 8201, 16384]) {
+      const x = new Float64Array(rows * 3);
+      for (let i = start; i < rows - 1; i++) {
+        const sample = Math.sin(i);
+        x[3 * i] = sample;
+        x[3 * i + 1] = sample * 1e-200;
+        x[3 * i + 2] = sample * 1e200;
+      }
+      const a = np.fromFloat64Array(x, [rows, 3]);
+      expect(np.rmsColumns(x, 3)).toEqual(np.toTypedArray(np.rms(a, { axis: 0 })));
+    }
+  });
+
+  it('recovers later larger readings without mixing quiet, exceptional and faulty channels', () => {
+    const x = new Float64Array(4096 * 4);
+    x[32] = Number.MIN_VALUE;
+    x[1024] = 3e-200;
+    x[x.length - 4] = -4e-200;
+    x[x.length - 3] = Number.MAX_VALUE;
+    x[x.length - 2] = NaN;
+    const held = np.rmsColumns(x, 4);
+    expect(held[0] / (5e-200 / 64)).toBeCloseTo(1, 14);
+    expect(held[1]).toBe(Number.MAX_VALUE / 64);
+    expect(held[2]).toBeNaN();
+    expect(held[3]).toBe(0);
+    x.fill(0);
+    expect(np.rmsColumns(x, 4)).toEqual(new Float64Array(4));
+  });
+
   for (const Type of [Float32Array, Float64Array]) {
     const single = Type === Float32Array;
     const max = single ? 3.4028234663852886e38 : Number.MAX_VALUE;

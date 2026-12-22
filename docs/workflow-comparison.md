@@ -1,148 +1,613 @@
 # Node application comparison
 
+This comparison records the build before the inspection and data exchange
+changes. See the [updated evaluation](developer-expectations.md#checkout-follow-up)
+for the nine-recipe build and [embedding measurements](development.md#batch-embedding-queries).
+
 ## Current workflow assessment
 
-The strongest case for ndarx is a Node service that keeps Float64 data
-in typed arrays and repeatedly cleans, fits, predicts or filters it.
-Wasm was the best ndarx tier for complete forecasts. Native was best
-for notch filtering. For short fixed calculations, specialized JavaScript
-still leads. The [next priorities](#priorities) target common operations
-where users currently write loops or need to know a special fast path.
+**22 December 2026, after the five local improvements.** Ready to evaluate
+locally on Windows. Hold npm publication. The strongest reasons to try
+ndarx are missing-data calibration, small regression pipelines and repeated
+real filtering. The [five follow-ups](../plan.md#execution-queue) now pass local
+checks. The frozen release evidence still covers only the earlier kit.
 
-Windows x64, Node 22.22.3 and 24.15.0, local development build.
-Each cell gives **median µs / p95 µs / peak process MiB**. Lower is
-better. Each metric is the median of four fresh processes, rounded half up, with alternating
-peer order, one Rayon thread, 32 warmups and 512 timed jobs. All 52
-combinations per runtime passed their ordinary fixtures, 416 processes
-in total. [Process measurements](perf-artifacts/workflows-windows.csv)
-include the separate extreme-value verdicts for vibration levels.
-The TensorFlow.js precision check and small numpy-ts fit are separate.
+### What would ship
 
-Jobs include input conversion and result export. Loading, one-time setup
-and reference checks are outside timing. Reuse modes have different
-ownership or return contracts. Peak RSS includes startup, fixtures,
-validation and GC. It cannot establish retention. These are warm local
-measurements. Treat small differences as ties. For example, the four
-Node 24 Wasm forecast medians spanned 216–244 µs and p95 spanned
-419–615 µs. No cold-start or cross-platform conclusions follow.
+The [previous qualification](../plan.md#p1-beta-preparation) belongs to
+the seven-recipe, 122-export kit at `6909566`. The current build has
+eight recipes and 127 exports, reports a null build identity and still
+uses the same version. The new checkout cannot inherit the kit's 21
+platform and Node results, blind integrations or recovery evidence.
 
-| Workflow | Implementation | Node 22 | Node 24 |
-| --- | --- | ---: | ---: |
-| Clean | native-direct | 77/134/71 | 75/111/62 |
-| Clean | wasm-direct | 77/144/71 | 76/145/63 |
-| Clean | js | 104/154/76 | 101/138/110 |
-| Clean | numpy-ts | 161/261/96 | 163/224/127 |
-| Clean | pyodide | 164/308/211 | 166/364/191 |
-| Clean | native | 203/314/127 | 194/287/157 |
-| Clean | wasm | 207/330/67 | 250/445/92 |
-| Fit | native | 174/288/116 | 170/250/122 |
-| Fit | wasm | 116/231/60 | 100/200/61 |
-| Fit | ml-matrix | 1070/1634/86 | 1089/1822/212 |
-| Fit | pyodide | 112/236/188 | 119/265/176 |
-| Fit | native-scoped | 143/225/74 | 134/230/69 |
-| Filter | native | 41/62/58 | 42/82/63 |
-| Filter | wasm | 90/173/59 | 78/176/63 |
-| Filter | numpy-ts | 64/90/85 | 60/105/88 |
-| Filter | fft.js | 58/81/53 | 55/72/58 |
-| Filter | pyodide | 98/224/188 | 86/197/177 |
-| Filter, reuse | native | 36/55/51 | 36/65/55 |
-| Filter, reuse | wasm | 43/56/53 | 41/92/57 |
-| Filter, reuse | fft.js | 43/66/44 | 41/59/49 |
-| Forecast | native | 357/690/116 | 324/516/120 |
-| Forecast | wasm | 248/485/71 | 228/498/72 |
-| Forecast | ml-matrix | 848/1416/91 | 825/1240/146 |
-| Forecast | pyodide | 557/853/180 | 564/841/174 |
-| Forecast | native-reuse | 341/552/123 | 337/544/120 |
-| Forecast | wasm-reuse | 233/413/71 | 211/436/72 |
-| Forecast | native-diagnostics | 346/516/115 | 340/517/136 |
-| Forecast | wasm-diagnostics | 246/451/71 | 225/433/71 |
-| Summary | fused | 19/27/48 | 19/36/52 |
-| Summary | native | 115/172/137 | 111/165/141 |
-| Summary | wasm | 81/186/83 | 72/187/81 |
-| Summary | numpy-ts | 146/240/104 | 148/270/121 |
-| Summary | ml-matrix | 240/373/60 | 360/743/113 |
-| Summary | pyodide | 148/224/187 | 145/216/173 |
-| Summary | js | 17/19/42 | 17/37/46 |
-| Summary | stdlib | 21/23/45 | 19/35/49 |
-| Summary | ndarray | 230/327/44 | 234/322/48 |
-| Summary | numjs | 229/478/99 | 227/427/105 |
-| Summary | mathjs | 1628/2558/189 | 1555/2395/219 |
-| Summary | native-scoped | 75/122/74 | 72/122/96 |
-| Depth | native | 136/201/56 | 141/224/60 |
-| Depth | wasm | 139/211/58 | 144/239/62 |
-| Depth | js | 111/153/77 | 113/161/111 |
-| Levels | native | 36/48/50 | 35/61/53 |
-| Levels | wasm | 35/61/50 | 31/79/55 |
-| Levels | js | 3/4/41 | 3/22/45 |
-| Levels | js-scaled | 18/21/41 | 17/19/45 |
-| Levels | numpy-ts | 25/37/63 | 21/37/72 |
-| Levels | ml-matrix | 113/213/58 | 153/391/78 |
-| Levels | pyodide | 62/114/179 | 63/117/172 |
-| Levels | pyodide-scaled | 155/209/179 | 158/220/172 |
-| Levels | js-guarded | 10/19/41 | 17/19/46 |
+On Windows x64 Node 24.15.0, both [standalone tests](../scripts/create-app.test.mjs)
+passed creation, relocation, offline locked reinstall, tier selection,
+eight TypeScript recipes and all four installed suites. Both scored
+2.421273 ms RMSE on 40 held-out worker observations. The initial offline
+install needed cached TypeScript, Node types and runtime dependencies.
+The successful run used the machine's existing npm cache entries. This
+exercise does not establish a zero-cache offline install.
+
+**Local follow-up on Node 22.22.3 and 24.15.0.** `npm run beta:preflight`
+passed on Windows x64. Both backends passed all eight installed recipes
+and 33 CSV, 68 batch, 73 array and 5 finance tests per Node version.
+The runner and validator now distinguish these from the seven recipes
+and 67 array tests at `6909566`. Tests reject swapped counts. The archive
+check passes after replacing three unshipped README links. Refreshing
+the inventory changed only dates and test totals. Historical timings
+are unchanged.
+
+A fresh release still requires one identified build,
+the [beta criteria](beta.md), and separate authorization. External feedback
+remains optional. This evaluation makes no adoption claim.
+
+### Application results after the fixes
+
+Windows x64 Node 24.15.0. Each cell reports **median µs / p95 µs / peak
+process MiB**, taking the median of four fresh processes per metric. RSS
+includes runtime, setup and validation. These warm runs exclude startup,
+GPU execution and contention. Small differences can reverse.
+
+| Complete job | Native | Wasm | Selected controls |
+|---|---:|---:|---|
+| Clean variable packets, owned | 70.9 / 200 / 77 | 71.4 / 198 / 75 | JS 74.5 / 211 / 105, numpy-ts 135 / 374 / 124, Pyodide 146 / 327 / 192 |
+| Same cleaning, reusable prefix | 17.8 / 47 / 60 | 16.9 / 46 / 60 | JS 18.0 / 43 / 52 |
+| Clean, fit, forecast and score | 287.5 / 559 / 117 | 194.5 / 442 / 75 | Pyodide 560 / 945 / 175, ml-matrix 905 / 1,283 / 143 |
+| Same forecast, relative centering | 274.7 / 525 / 115 | 180.6 / 454 / 74 | Same ordinary data as above |
+| Per-channel median, p99 and holdout alarm counts | 126.4 / 189 / 53 | 133.7 / 163 / 56 | Pyodide 933 / 1,748 / 181, numpy-ts 1,272 / 1,537 / 123, JS sort 1,472 / 1,700 / 47 |
+| Remove a tone from 4,096 samples, reused output | 23.0 / 36 / 54 | 29.4 / 45 / 57 | fft.js 40.9 / 60 / 49 |
+| Align 8,192 ticks and remove DC by FFT | 53.6 / 70 / 54 | 69.2 / 121 / 57 | JS + fft.js 110 / 165 / 49, Pyodide 138 / 233 / 172 |
+| Float64 sensor energy, four inputs and two outputs | 18.7 / 36 / 52 | 18.8 / 35 / 54 | JS 17.4 / 39 / 46, stdlib + JS 21.2 / 31 / 49 |
+| Float32 packet, scoped Float32 projection | 148 / 238 / 111 | 106 / 210 / 75 | TensorFlow.js CPU 1,020 / 1,294 / 83, Pyodide 149 / 243 / 172 |
+| Same packet, widen before projection and narrow result | 21.4 / 39 / 52 | 21.2 / 38 / 54 | Fixed JS 18.4 / 42 / 46 |
+| Top 32 of 8,192 fractional alerts | 18.3 / 26 / 53 | 20.4 / 26 / 55 | Bounded JS 18 / 42 / 49, Pyodide partition 122 / 273 / 177 |
+| Mixed depth frames, reusable XYZ buffers | 27.6 / 51 / 56 | 35 / 62 / 58 | JS 36 / 55 / 48 |
+
+**Where to choose each option.** Calibration was 7.0–7.4× faster than
+Pyodide with much lower process memory. Forecasting also beat both
+general solvers in this batch. Pyodide makes sense for existing Python
+pipelines and numpy-ts for broader ports. These comparisons include
+boundary conversions. The alarm-count loop is shared. Only DC removal
+can use the simpler [compensated mean](#complete-jobs) here.
+
+Specialized JS used less process memory for several fixed jobs and won
+the projection median. Cleaning and shortlisting already use JS on both
+tiers. A borrowed prefix changes lifetime. Only compare matching lifetimes.
+The Float32 widening route changes intermediate precision and cut median
+time by 5–7×. The [project recipe](../examples/recipes/project.ts) keeps the
+answer in Float64. For the small Float64 projection, numpy-ts, Pyodide,
+NumJS, ndarray-gemm, ml-matrix and mathjs took approximately 141, 149,
+239, 247, 359 and 1,557 µs. Several use JS for surrounding steps. These
+are packet timings, not general matrix-library rankings.
+
+**Accuracy.** Relative forecasts recovered both clock cases within
+1e-12 tick on both tiers and relative projection recovered the sparse
+spike exactly. Default projection still doubles the adjacent-clock
+energy and returns infinity for the spike. For the noisy 36-bit design,
+ndarx fit error below 6e-7 coexisted with shifted error of 78,508.
+ml-matrix and Pyodide reached 76,461 and 59,586. Keep rank, conditioning
+and independent holdout checks together. The fastest route alone cannot
+protect a model from a change in predictor relationships.
+
+**One large frame in a small stream.** The original
+[recipe](../examples/recipes/project.ts) kept its largest Float64 workspace.
+After 128 frames of 4,096 × 4,
+one frame of 1,048,576 × 4 and another 128 small frames, live JS buffer
+bytes rose by 31.875 MiB. This matches the change from 128 KiB to 32 MiB.
+The [12 Windows probes](perf-artifacts/readiness-dec22-retention.jsonl)
+covered Node 22 and 24 on both tiers. In the final harness Node 24
+reclaimed the workspace after the function returned. Node 22 still
+reported it at the last checkpoint. That result varied with probe layout.
+
+The [updated probes](benchmarking.md#projector-streams) check reclamation
+while the projector is still in use. The eighth consecutive small frame
+now replaces the large buffer. A paused stream can still hold it.
+
+**Replay.** With the [local comparison dependencies](benchmarking.md#dependency-setup)
+and cached NumPy wheel, run `node benchmarks/p0/workflow-review.mjs --readiness`.
+The [204 timed processes](perf-artifacts/readiness-dec22-windows.csv)
+cover 100,992 calls, 51 combinations, one Rayon thread and alternating
+order. The [121 numerical records](perf-artifacts/readiness-dec22-accuracy.json)
+come from 11 separate processes. See [versions and timing conventions](#current-replay).
+For the installed checks use `npm run test:app` with npm and Cargo
+offline, first native then with `NDARX_FORCE_WASM=1` and cached dependencies.
+
+## Earlier workflow assessment before the five improvements
+
+**22 December 2026 · Windows x64 · development checkout after the grid changes.**
+Use ndarx for sensor calibration with gaps, end-to-end forecasts, repeated
+filtering and full alert ranking. Fixed JavaScript formulas remain competitive
+on small projections. Selecting only a few alerts changes the ranking
+completely. The [execution queue](../plan.md#execution-queue) records
+[recipe compatibility](#developer-experience-and-build-boundaries), the [forecast fix](#relative-forecast-follow-up),
+[limited alert dispatch](#limited-alert-dispatch),
+[reusable cleaning](benchmarking.md#reusable-cleaning-buffers) and
+[projection fix](benchmarking.md#projection-square-overflow). No npm publication
+or beta requalification took place.
+
+### Complete jobs
+
+Node 24.15.0. Cells show **median µs / p95 µs / peak process MiB**.
+Each number is the median of four fresh processes. Time covers warm jobs
+from input through the requested result. RSS includes runtime, setup,
+fixtures and validation. Small timing differences can reverse. Compare
+within a row. The [556 timing runs](perf-artifacts/workflows-postgrid-windows.csv)
+cover 488,016 calls across both Node versions. See also the
+[numerical diagnostics](perf-artifacts/workflows-postgrid-accuracy.json).
+
+| Job | ndarx native | ndarx Wasm | Selected alternatives |
+|---|---:|---:|---|
+| Compact 4,096 × 8 readings, owned result | 80.0 / 118 / 74 | 79.5 / 115 / 70 | JS 100.7 / 122 / 108, numpy-ts 166.4 / 208 / 129, Pyodide 165.1 / 286 / 192 |
+| Same job, varying sizes and missingness | 62.3 / 174 / 77 | 63.1 / 184 / 76 | JS 63.3 / 200 / 105, numpy-ts 134.0 / 370 / 125, Pyodide 140.4 / 306 / 193 |
+| Fit and predict, including duplicated columns | 112.0 / 180 / 73 | 74.8 / 126 / 62 | Pyodide 116.5 / 251 / 177, ml-matrix 1,087 / 1,871 / 213 |
+| Clean, fit, forecast and score | 253.4 / 402 / 115 | 176.4 / 367 / 75 | Pyodide 546.9 / 682 / 175, ml-matrix 834.4 / 1,148 / 145 |
+| Per-channel median, p99 and holdout alarm counts | 120.9 / 147 / 53 | 131.5 / 165 / 56 | Pyodide 870.2 / 1,187 / 181, numpy-ts 1,257 / 1,466 / 123, JS sort 1,458 / 1,536 / 48 |
+| Remove a tone, fresh 4,096-sample output | 35.9 / 51 / 63 | 43.9 / 74 / 59 | fft.js 55.4 / 68 / 58, numpy-ts 60.2 / 88 / 88, Pyodide 89.2 / 169 / 176 |
+| Same filter, reuse destination | 23.0 / 33 / 54 | 28.9 / 44 / 57 | fft.js 40.6 / 46 / 49 |
+| Align 8,192 ticks and remove DC by FFT, reuse | 52.1 / 58 / 55 | 67.3 / 77 / 57 | JS + fft.js 101.0 / 106 / 49, Pyodide 135.7 / 167 / 173 |
+| Align and subtract compensated mean, reuse | 26.5 / 28 / 54 | 26.8 / 28 / 56 | Fixed JS grid with native demo 30.4 / 31 / 53, Wasm demo 24.7 / 27 / 55 |
+| Four Float64 sensors to two energies | 18.8 / 34 / 52 | 18.4 / 34 / 54 | JS 17.4 / 39 / 46, stdlib + JS 18.9 / 35 / 49 |
+| Same projection with Float32 arrays in a scope | 137.4 / 197 / 121 | 102.2 / 174 / 75 | Pyodide 147.0 / 213 / 172, numpy-ts 256.0 / 419 / 142, TensorFlow.js CPU 917.3 / 1,112 / 83 |
+| Float32 input, widen then return Float32 | 21.1 / 36 / 52 | 21.0 / 35 / 54 | JS 18.2 / 41 / 46 |
+| Reuse depth and XYZ buffers, mixed | 27.1 / 49 / 56 | 26.4 / 46 / 58 | JS 42.5 / 60 / 48 |
+| Same camera, irregular | 54.0 / 67 / 53 | 53.0 / 68 / 55 | JS 104.1 / 112 / 47 |
+| Same camera, dense | 45.0 / 55 / 56 | 29.8 / 40 / 57 | JS 60.6 / 67 / 47 |
+| Three-axis RMS and resultant, mixed | 6.5 / 21 / 55 | 6.5 / 21 / 57 | Scaled JS 16.3 / 35 / 48 |
+| Rank 8,192 alerts, tied integer scores | 197.0 / 263 / 94 | 237.3 / 380 / 74 | JS sort 1,217 / 1,355 / 54 |
+| Same queue, fractional scores | 878.7 / 1,067 / 94 | 1,057.7 / 1,219 / 72 | JS sort 1,404 / 1,599 / 66 |
+
+**Reading the results.** On calibration all peers include the same JS holdout
+count. The forecast job includes a chronological split, quality checks,
+training-only means, coefficients, intercept, predictions and MAE. ndarx
+also creates a reusable model. Adding the condition and holdout checks on
+a passing batch took 260.1 / 394 / 116 native and 181.3 / 381 / 75 Wasm.
+Rejection is exercised separately. Wasm did well at this size. Keep the
+[large native workload guidance](../README.md#install-and-run).
+
+The [stable filter](../examples/recipes/filter.ts) subtracts a compensated
+mean only for DC removal. Frequency-selective filtering still needs a
+frequency response. Grid setup is outside these timings. Both JS controls
+load the same compiled filter demo as their corresponding ndarx run.
+Neither fixed grid handles the general validation and extreme-value
+fallback. See [setup results](benchmarking.md#ordered-grid-storage).
+The [earlier sweep](perf-artifacts/workflows-dec22-windows.csv) had worse
+native dense camera p95 than JS. This reversal without a camera change
+is a reason to use [controlled load tests](benchmarking.md#dense-xyz-under-cpu-load)
+for dispatch decisions.
+
+For the 4 × 2 Float64 projection, other medians were 141.5 µs for numpy-ts,
+143.1 for Pyodide, 204.7 for ndarray-gemm, 231.9 for NumJS, 353.0 for
+ml-matrix and 1,571.6 for mathjs. The JS formula hardcodes weights.
+The stdlib control uses strided sums and JS projection. ndarray-gemm,
+NumJS and mathjs use JS centering and reduction. This small shape says
+little about general matrix multiplication. TensorFlow.js uses CPU
+Float32 only. Pyodide includes conversion to and from NumPy in Wasm.
+For broader ports see [functionality and boundaries](#functionality-and-boundaries).
+
+### Which numerical checks change the decision?
+
+- **Forecast timestamps.** The [offset probe](../benchmarks/p0/workflow-offsets.mjs)
+  fits 64 alternating adjacent timestamps at 1,700,000,000 seconds and
+  predicts the next two ticks. The midpoint rounds to one endpoint.
+  Before the fix, with time as the feature both ndarx tiers predicted about [1.5, 2]
+  instead of [2, 3] despite full rank and condition number 1. With time as
+  the target the result was [2, 2]. The 0.3-tick holdout limit correctly
+  rejected both. Centering around the first training observation before
+  fitting recovered both forecasts within 1e-12 tick in both row orders,
+  including ml-matrix and Pyodide. This isolates preprocessing. It does
+  not implicate the least-squares solver.
+- **Independent shifts.** On the [noisy 36-bit design](../benchmarks/p0/workflow-accuracy.mjs)
+  ndarx reported full rank and condition number 1.37e11. Maximum in-range
+  fit error was below 6e-7 but shifted prediction error reached 78,508.
+  ml-matrix and Pyodide reached 76,461 and 59,586. Keep both checks.
+  For 3,000- and 4,095-sample notch tests all three FFT paths stayed below
+  1.4e-13 absolute error.
+- **Projection.** The opt-in [relative center](development.md#relative-projection-centering)
+  recovered exact energy in all 20 clock cases. Ordinary composed rounding
+  doubled it. The Float32 offset fixture returned [2, 8] on scoped ndarx,
+  TensorFlow.js, numpy-ts and Pyodide. Widening before projection gave
+  [1, 4] and cut median time by 4.9–6.5× versus scoped Float32. The
+  benchmark includes narrowing the answer. The [recipe](../examples/recipes/project.ts)
+  leaves it in Float64.
+- **Sparse spikes.** Two opposite readings of magnitude 2^513 among
+  4,096 otherwise zero samples have mean square 2^1015. At review time both ndarx
+  projection modes and direct NumPy squaring returned infinity because
+  each square overflowed. Dividing inputs by 8 and multiplying energy by
+  64 recovered the exact finite answer. ndarx RMS squared agreed within
+  rounding for this zero-mean case. This differs from the existing
+  [range test](../benchmarks/p0/projection-range.mjs), where only the sum
+  overflows and ndarx already recovers. The [updated relative mode](benchmarking.md#projection-square-overflow)
+  now recovers the spike energy exactly without manual scaling.
+
+### Relative forecast follow-up
+
+The [forecast example](../examples/array-apps/README.md#forecast-safeguards)
+now offers relative centering. The offset probe enables it internally on
+both ndarx tiers. Its `shifted` flag describes extra external preprocessing.
+With raw input the feature error fell from 0.75 to 4.45e-16 tick or less
+and the target error fell from 0.5 tick to zero. The saved assessment
+JSON above predates this change. Ordinary centering is still the default.
+
+On Windows x64, each cell shows median µs / p95 µs / peak process MiB,
+using the median of [six fresh processes](perf-artifacts/forecast-relative-windows.csv)
+in balanced order. Each process timed 512 complete 4,096-row batches
+with one Rayon thread. The timing fixture uses ordinary readings so all
+three variants must produce the same coefficients, intercept and forecasts
+within 1e-9. Timestamp accuracy is tested separately.
+
+| Node and tier | Before | Current default | Relative |
+|---|---:|---:|---:|
+| 22.22.3 native | 283 / 461 / 111 | 286 / 446 / 116 | 265 / 387 / 111 |
+| 22.22.3 Wasm | 211 / 422 / 73 | 220 / 425 / 73 | 203 / 389 / 74 |
+| 24.15.0 native | 277 / 477 / 163 | 279 / 453 / 117 | 246 / 369 / 118 |
+| 24.15.0 Wasm | 185 / 392 / 75 | 194 / 375 / 74 | 177 / 388 / 73 |
+
+The packed relative path translates while filtering, keeps a private JS
+copy of held-out labels and scores the owned predictions in place. An
+earlier version importing and reading back those labels reached 490 µs
+p95 on Node 22 Wasm. Timing varies between runs. Default Wasm medians
+were about 4–5% higher here. The old Node 24 native peak ranged from
+114 to 166 MiB, so avoid inferring a repeatable memory saving.
+
+Run `node benchmarks/p0/forecast-comparison.mjs native-relative` and
+`node benchmarks/p0/workflow-offsets.mjs native`. Substitute `wasm` for
+`native` for the second tier. Omit `-relative` for the default timing.
+
+### Limited alert dispatch
+
+The [four-field example](../examples/array-apps/alerts.mjs) now accepts
+`rankAlerts(rows, 32)`. The small-limit algorithm is JavaScript on both
+tiers. The full control uses scoped ndarx ranking then copies the prefix.
+Each returns an exact, independent buffer with 32 of 8,192 incoming alerts.
+The [128 Windows x64 runs](perf-artifacts/alerts-top32-windows.csv) include
+stable ties, NaNs and input isolation checks. Each cell shows median µs
+for full sort → limited dispatch across four fresh processes, with
+256 timed calls per process and alternating order.
+
+| Node and backend | Integer | Fractional | Rising | Falling |
+|---|---:|---:|---:|---:|
+| 22.22.3 native | 201 → 17 | 881 → 18 | 482 → 237 | 438 → 14 |
+| 22.22.3 Wasm | 231 → 22 | 1,067 → 24 | 623 → 298 | 572 → 19 |
+| 24.15.0 native | 197 → 17 | 878 → 18 | 471 → 233 | 422 → 15 |
+| 24.15.0 Wasm | 233 → 19 | 1,048 → 22 | 600 → 237 | 562 → 17 |
+
+P95 improved in every pair. Peak process RSS fell from 91–96 to 49–53 MiB
+with native loaded and from 66–74 to 50–55 MiB with Wasm loaded.
+These measurements use private typed arrays. Shared input requires a copy.
+
+Rising scores force the most shifts. Before setting the cutoff, a Node 22
+sweep measured 235 µs at 32 and 500 µs at 64 on rising scores against
+472 µs for native full ranking. Random scores still favored selection at
+larger limits. The example conservatively falls back above 32.
+
+Replay with `node benchmarks/p0/alert-shortlist.mjs native-auto integer 32 8192`.
+Use `native-full` as the control and substitute `wasm` for `native` on
+the other tier. Also try `fractional`, `rising` and `falling`. Use one
+Rayon thread. The earlier trial below predates automatic selection.
+
+### Initial shortlist and cleaning trials
+
+**Only dispatch the first 32 alerts.** The [new job](../benchmarks/p0/alert-shortlist.mjs)
+returns 32 owned four-field rows with stable ties and NaNs last.
+The full path sorts and exports every row before slicing. The prefix
+path sorts indices, gathers the first 32 indices with `take` and exports
+only the matching rows. Int32 indices lack the floating array's
+`getItem`. The JS trial keeps just 32 indices. Pyodide uses a partition,
+sorts better scores and resolves ties at the cutoff by arrival order.
+
+| Node 24 scores | Native full / prefix | Wasm full / prefix | JS full sort / bounded | Pyodide partition |
+|---|---:|---:|---:|---:|
+| Tied integers | 201.7 / 152.6 | 238.8 / 223.6 | 1,116.5 / 16.9 | 136.0 |
+| Fractional | 872.4 / 828.2 | 1,048.6 / 1,022.5 | 1,312.2 / 17.7 | 112.9 |
+| Rising | 466.1 / — | 611.2 / — | 282.1 / 183.0 | 174.7 |
+| Falling | 424.5 / — | 552.1 / — | 265.0 / 15.0 | 251.9 |
+
+All figures in this table are medians in µs. On Node 22, bounded JS took
+16.9 and 17.7 µs on the two random cases. Native prefix took 157.6 and
+833.5 µs. Prefix gathering kept a full sort and raised peak RSS on both
+tiers. On Node 24 fractional data native prefix peaked at 118 MiB versus
+107 for full export and 49 for standalone bounded JS. Rising scores
+force repeated insertions, so keep this approach limited to small queues
+and measure the crossover. The shortlist JS controls run standalone.
+The full-ranking JS control in the first table loads ndarx at startup,
+so its peak RSS includes that cost.
+
+**Consume a cleaned packet before the next call.** Over 2,048 fixed
+and 1,536 mixed packets, the [JS destination trial](../benchmarks/p0/clean-comparison.mjs)
+returned a borrowed prefix in 17.6–19.0 µs median on Node 22 and 24.
+The existing owned helper took 61–79 µs. On mixed Node 24 input, p95
+was 39.6 µs borrowed versus 170–175 owned. Copying the scratch prefix
+to a fresh result instead took 55.5 µs median and 122 MiB peak versus
+76–77 MiB for ndarx. This control assumes known maximum capacity and
+disjoint buffers. Keep owned output for retained data and aligned masks
+for features with labels. The [checkout helper](getting-started.md#clean-sensor-readings)
+now accepts a destination. The frozen kit retains the original signature.
+
+### Developer experience and build boundaries
+
+The local root has 127 runtime exports. The frozen kit at `6909566` has
+122, with the same beta version string. The five additions are
+`selectFloat32Rows`, `interp`, `prepareInterp`, `nanmedian` and
+`nanpercentile`. Signature changes also matter. The current clean and
+project recipes use new arguments on existing exports.
+
+The [strict TypeScript check](development.md#check-recipe-compatibility-offline)
+verified eight checkout examples and seven frozen originals against their
+own declarations. Current align, fit and rank also compile against the
+kit. All three sets ran on Windows Node 22 and 24, native and Wasm.
+The [task index](api-reference.md#find-a-working-example) links the
+matching files. Search now finds `conditioning`, `filterFiniteFloat64`,
+`argsort`, `prepareInterp` and `np.linalg.lstsq`. No external users participated.
+
+### Current replay
+
+Run [workflow-review.mjs](../benchmarks/p0/workflow-review.mjs) from a
+built checkout with [local dependencies](benchmarking.md#dependency-setup)
+and a cached NumPy wheel. The runner launches one process per case,
+sets one Rayon thread and reverses order on alternate passes. It emits
+JSON lines with per-process µs and MiB, plus separate accuracy records.
+A blank error field means the harness checked output without reporting a
+maximum. Use the middle two of four sorted values per metric, averaged.
+These are warm Windows x64 results on an Intel Core Ultra 5 245KF.
+They exclude startup time, GPU execution, sustained service load and
+cross-platform or adoption claims.
+
+```sh
+node examples/recipes/run.cjs filter
+# Node 24.15.0, full suite
+node benchmarks/p0/workflow-review.mjs
+# Node 22.22.3, focused repeats
+node benchmarks/p0/workflow-review.mjs storage storage-mixed shortlist-integer shortlist-fractional offsets
+```
+
+The saved runs used separate groups for the main jobs, shortlist,
+arrival trends and storage. Compare peers within the same group.
+Versions were Pyodide 314.0.8 with NumPy 2.4.6, numpy-ts 1.8.0,
+ml-matrix 6.15.1, fft.js 4.0.4, TensorFlow.js 4.22.0, ndarray 1.1.1
+with ndarray-gemm 1.0.0, stdlib dsum 0.3.1, NumJS 0.16.1 via its
+[numeric adapter](../benchmarks/numjs-numeric.cjs) and mathjs 15.2.0.
+Wasm loaded relaxed SIMD. The previous [timing](perf-artifacts/workflows-dec22-windows.csv)
+and [accuracy](perf-artifacts/workflows-dec22-accuracy.json) files predate
+the grid work. The [frozen beta](#frozen-beta-assessment-21-december-2026)
+remains a separate reference.
+
+### Earlier replay before the grid changes
+
+Use the [local dependencies and harness settings](#reproduction) on
+Node 24.15.0. Run the modes in the [earlier CSV](perf-artifacts/workflows-dec22-windows.csv)
+serially, reversing order on alternate passes. The main sweep covers
+63 combinations, followed by
+three separate groups (stable, forecast-options and stable-grid).
+Each group ran four passes. Time 512 jobs per process unless specified below.
+
+- Run `clean-comparison`, `forecast-comparison`, `channel-calibration`
+  (128 jobs), and `applications` for fit, signal, summary and summary32
+  with the listed peers. Use `fused` with Wasm forced for fused-wasm.
+- Run `node benchmarks/p0/depth.mjs . reuse 19200 512 mixed` on both
+  tiers and `js-reuse` for JS. Repeat with dense and irregular.
+- Run [mixed vibration](benchmarking.md#mixed-vibration-latency) with
+  native, wasm and scaled for 8,192 calls.
+- Run `node benchmarks/p0/packet-filter.mjs native prepared-into` and
+  repeat with wasm, fft.js, pyodide and js-mean. Use `prepared-mean` on
+  native and wasm for the hybrid controls. Each process checks all 8,192
+  samples after each of 64 warmups and 1,024 timed calls against the
+  analytic waveform at absolute tolerance 1e-12.
+- Run `node benchmarks/p0/workflow-accuracy.mjs <native|wasm|ml-matrix|pyodide>`
+  once per peer. Empty error fields in the timing CSV indicate that
+  the harness checks results without reporting a numerical maximum.
+- For stable, compile with `npm run recipes -- filter` and run
+  `node benchmarks/p0/packet-filter.mjs native recipe-prepared-into . 4096`
+  for native and wasm, repeating with suffixes `stable` and `mean`.
+  For stable-grid repeat the stable suffix with native, wasm and js-stable.
+  Use the final JSON line. The JS grid control shares the compiled demo
+  and its startup RSS with ndarx.
+- For forecast-options use `forecast-comparison.mjs` with native,
+  native-guard, native-diagnostics and the same wasm variants.
+- Run `node benchmarks/p0/projection-range.mjs native` and repeat for
+  wasm and pyodide. Ratios compare std, nanstd and both energies with
+  analytic values. Clock rows compare absolute and relative timestamps.
+  For the discovery check run `node examples/recipes/run.cjs --find depth camera`
+  and repeat with `selectFloat32Rows`. Both searches now find the
+  [camera recipe](../examples/recipes/camera.ts). Discovery tests measure
+  search coverage. Independent adoption remains unmeasured.
+
+### Earlier single-channel interpolation
+
+The preceding development sweep measured raw ordered resampling and RMS
+at 94 µs on either tier versus 83 µs in JS. Shuffled ticks took 546–549 µs
+versus 409 µs in JS and 415 µs in Pyodide. Only ndarx passed both
+extreme interpolation midpoint probes (±1e308 on either axis). For
+shared grids see [prepared interpolation](benchmarking.md#prepared-interpolation-grids).
+
+### Reusing interpolation searches
+
+A [benchmark-only control](../benchmarks/p0/resampling-reuse.mjs)
+alternates two irregular grids every 1, 8 or 64 channels. Each channel
+gets fresh output and RMS. The finite loop assumes valid in-range data.
+The indexed variant stores one Uint32 left endpoint per tick (32 KiB).
+Storing Float64 fractions as well costs 96 KiB total. Both reuse
+preallocated storage and charge each rebuild to the first channel.
+
+| Grid and channels | Public interp | Finite loop | Indexed | Indexed with fractions |
+| --- | ---: | ---: | ---: | ---: |
+| Ordered × 8 | 103 / 1,066 | 92 / 963 | 82 / 839 | 82 / 899 |
+| Shuffled × 1 | 567 / 666 | 414 / 499 | 403 / 457 | 414 / 484 |
+| Shuffled × 8 | 565 / 5,137 | 418 / 3,827 | 115 / 1,127 | 118 / 1,229 |
+| Shuffled × 64 | 569 / 40,357 | 415 / 28,899 | 92 / 7,549 | 83 / 6,916 |
+
+Cells show **mean µs per channel / p95 µs per group**. Group time sums
+timed calls including rebuilds. The 64-channel p95 is the maximum of
+only 16 groups per process. Median peak RSS stayed within 53–55 MiB.
+The clearest gain is sharing searches across shuffled channels. Indexing
+alone cut the eight-channel finite loop's mean by 73%. One-off grids
+show little benefit. The prototype checks every triangle sample exactly
+but omits general validation, coordinate snapshots and extreme arithmetic.
+See [all 96 control processes](perf-artifacts/resampling-reuse-windows.csv)
+and the [subsequent public API measurements](benchmarking.md#prepared-interpolation-grids)
+including validation and snapshots.
+
+### Earlier development replay
+
+Use the local development build and the [commands below](#reproduction)
+with Node 24.15.0, omitting the extra RMS warmup and beta scope pilot.
+Use default calibration (128 jobs). Run serially in alternating order.
+Two overlapping batches were replaced with serial runs for cleaning
+pass three and resampling pass four. Add these commands from the root,
+choosing one argument per position.
+
+- `node benchmarks/p0/resampling.mjs <native|wasm|js|numpy-ts|pyodide> . <time|shuffled> raw`.
+  Repeat ordered native and Wasm with `resident` and `array`. Each
+  job includes fresh JS output and RMS after 32 warmups, with 512 timed
+  calls. Pyodide includes conversion in both directions.
+- `node benchmarks/p0/resampling-reuse.mjs <direct|finite|indexed|weighted> <time|shuffled> <1|8|64>`.
+  Use native, rotating mode order over four processes per case, 64
+  warmups and 1,024 measured channels each.
+- `node benchmarks/p0/workflow-accuracy.mjs <native|wasm|ml-matrix|pyodide>`
+  for separate numerical probes.
+
+## Frozen beta assessment (21 December 2026)
+
+The following recommendations and measurements refer to the
+[earlier beta comparison](perf-artifacts/workflows-beta-windows.csv)
+across Node 22, 24 and 26. Later experiments are dated separately.
 
 ### What to use
 
-- **Cleaning.** `filterFiniteFloat64` leads for a flat owned vector
-  of finite readings. The same JS helper runs on both tiers. The
-  general scoped mask chain costs 2.6–3.3× as much on Node 24 and
-  is useful when other operations need the mask. All paths preserve
-  order and signed zero on alternating 4,096 × 8 packets.
-- **Fit and forecast.** Wasm fit is close to Pyodide at about a third
-  of its peak RSS. Scoping native fit on Node 24 cut peak RSS from
-  122 to 69 MiB. The complete [forecast](#historical-preparation-controls)
-  cleans, centers, fits, predicts and scores. Wasm returned a reusable
-  model in 228 µs against 564 µs for Pyodide and 825 µs for ml-matrix
-  returning flat results. The ndarx `-reuse` controls omit the model.
-  `-diagnostics` includes the model and checks its conditioning report.
-  The Node 24 Wasm medians with and without it were within 3 µs.
-- **Filter.** Native led on median with fresh and reused outputs.
-  fft.js used less memory and had lower Node 24 p95. Wasm fresh
-  outputs trailed fft.js and numpy-ts. Reuse matched fft.js median
-  on Node 24 with p95 of 92 versus 59 µs. In a separate single-process
-  check alternating fit, filtering and summary with failed imports,
-  Node 24 Wasm filtering improved from 89/201 to 45/79 µs with reuse.
-  All retained outputs and recovery checks passed.
-- **Summary.** The table predates [automatic 4x2 composition](benchmarking.md#automatic-sensor-projection). The fused helper accepts arbitrary weights. It is close
-  to fixed-weight JS and stdlib-assisted JS. Using a native scope
-  reduced Node 24 median from 111 to 72 µs, still 3.8× the fused 19 µs.
-  stdlib supplies strided sums. ndarray, NumJS and math.js use JS
-  centering and reduction. See [other widths](#native-projection-sums)
-  before extrapolating.
-- **Depth.** The [Float32 selector](benchmarking.md#fused-float32-row-selection)
-  trails fixed JS by 22–29% on median, down from a roughly fivefold gap.
-  Both tiers use less peak RSS. The largest remaining difference is
-  Node 24 p95 at 224–239 µs versus 161 µs.
-- **Levels.** These results use the scoped path. See the [raw update](benchmarking.md#raw-channel-reductions).
-  The [three-axis monitor](../benchmarks/p0/levels-comparison.mjs)
-  takes 4,096 interleaved triples and exports three RMS values and
-  their Euclidean norm. On Node 24, scaled JS took 17 µs and 45 MiB,
-  ndarx Wasm 31 µs and 55 MiB, scaled Pyodide 158 µs and 172 MiB.
-  The benchmark alternates nonzero channels and a silent channel.
-  Guarded JS rescales the latter frame, making its median sensitive
-  to the 50/50 split. Its Node 24 process medians ranged from 9 to
-  17 µs. Use always-scaled JS as the more repeatable control.
+- **Cleaning and projection.** `filterFiniteFloat64` and the 4×2
+  `projectionMeanSquareFloat64` use shared JS paths on both tiers.
+  Scoped general formulas took 212 / 246 µs for cleaning and 34 / 39 µs
+  for projection on native / Wasm. Preserve the mask if labels must
+  stay aligned. Fixed JS hardcodes the projection weights. The helper
+  accepts them at runtime.
+- **Regression.** The small fit uses scopes on both tiers. The complete
+  [forecast](#historical-preparation-controls) also creates a reusable
+  model on ndarx. Peers return the flat coefficients, predictions and error.
+  The model-free ndarx controls took 353 / 231 µs on native / Wasm.
+  Across Node versions the ordinary Wasm forecast took 199–253 µs and
+  72–75 MiB against Pyodide's 561–581 µs and 174–186 MiB. Always test
+  [shifted predictors](#numerical-and-comparison-limits) before trusting a fit.
+- **Streaming.** Use a [separate reusable output](../examples/recipes/filter.ts)
+  when the caller can consume each frame immediately. In one mixed Wasm
+  run per Node version with intermittent bad imports, reuse cut median
+  filtering from 91 / 87 / 71 to 48 / 43 / 33 µs. All retained outputs
+  and recovery checks passed. Node 22 fit p95 rose from 205 to 290 µs
+  in that same control. Measure the entire mix.
+- **Depth and RMS.** JS beat the depth selector on median and p95 while
+  ndarx used less peak memory on each major. The RMS helper is close to
+  scaled JS on Node 22 and 24. Node 26 behaved differently even after
+  4,096 warmups, with 10 µs for ndarx versus 57 µs for scaled JS.
+  The faster unscaled formula on older Node versions failed every
+  [extreme-value check](#numerical-and-comparison-limits).
+
+### Float32 sensor packets
+
+The largest easy gain was changing how an application computes with a
+Float32 input. For a fixed 4,096 × 4 feed, keep 128 KiB of private scratch
+per synchronous processor, then round the two energies at the boundary.
+This uses the [existing helper](../js/projection.ts). Weights have shape
+4 × 2 in row-major order. The caller receives fresh storage.
+
+```js
+import { projectionMeanSquareFloat64 } from 'ndarx';
+
+const work = new Float64Array(4096 * 4);
+const weights = Float64Array.of(1, 2, -1, 3, .5, -1, 2, 0);
+function energy(frame) {
+  if (!(frame instanceof Float32Array) || frame.length !== work.length) {
+    throw new RangeError('Expected 4096 four-channel readings');
+  }
+  work.set(frame);
+  return new Float32Array(projectionMeanSquareFloat64(work, 4, weights));
+}
+```
+
+On both tiers across all three majors the median fell from 92–158 to
+21–32 µs, a **3.7–6.6×** speedup comparing medians within each tier
+and Node version. P95 fell from
+161–262 to 36–45 µs and peak RSS from 73–116 to 48–54 MiB. This combines
+wider arithmetic with the fused algorithm and scratch reuse. It does
+not isolate a benefit from widening alone.
+
+Precision is a choice. With only the first channel active and alternating
+16,777,216 and 16,777,218, the mean lies halfway between Float32 values.
+The exact energies are `[1, 4]`. The ndarx Float32 scope on both tiers, numpy-ts,
+TensorFlow.js CPU and Pyodide NumPy returned `[2, 8]`. The widened helper
+and the JS loop returned `[1, 4]` on all three majors. Preserve existing
+Float32 semantics. Keep the Float64 result when narrowing could overflow.
+
+### Missing channels
+
+This section records the frozen beta. The [development version](benchmarking.md#missing-channel-calibration)
+now supports NaN-aware percentiles and corrects the singleton list shape.
+
+Every training row in [the calibration case](../benchmarks/p0/channel-calibration.mjs)
+lacks at least one sensor. Dropping incomplete rows leaves zero observations.
+We keep each sensor's usable values, compute its median and 99th percentile
+and count strict exceedances in 256 held-out frames. An entirely absent
+channel has NaN thresholds and zero alarms. JS counts alarms for all peers.
+The stable ndarx workaround packs each column into one reused 32 KiB buffer
+and calls `percentile` once per available channel. JS sorts the packed
+columns. numpy-ts and [NumPy via Pyodide](https://numpy.org/doc/stable/reference/generated/numpy.nanpercentile.html)
+can omit NaNs by axis directly. The measured gap for ndarx is the need for
+manual packing, especially when callers already have a table.
+
+Keep `ndarx/experimental` separate. On both installed backends
+`nanpercentile(a, [50], 0)` returned shape `[2]` for a 3 × 2 table.
+A one-item list should retain the leading dimension `[1, 2]`. The current
+[implementation](../js/p2-stats.ts) handles a scalar and a one-element list
+alike in this case. Fix this before exposing a supported equivalent.
 
 ### Functionality and boundaries
 
-The [supported root](../js/index.ts) now includes `diff`, `cumsum`,
-`argsort`, `takeAlongAxis`, `isclose`, `allclose` and axis-aware
-Boolean reductions. See the [generated API reference](api-reference.md)
-for dtype and layout limits. Model training requires Float64. Installation
-is local while publication is deferred.
+- For broad NumPy ports, check [numpy-ts](https://numpyts.dev/) first.
+  For existing Python logic, [Pyodide](https://pyodide.org/en/stable/usage/type-conversions.html)
+  keeps NumPy available at the cost of a runtime and conversions. The
+  numbers here include typed packet transfer and readback, exclude loading
+  and say nothing about native Python. [ml-matrix](https://github.com/mljs/matrix)
+  remains a useful focused JS matrix option. ndarx solvers require Float64.
+  Its least-squares cutoff is fixed. [NumPy](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html)
+  lets callers vary it.
+- [ndarray](https://github.com/scijs/ndarray) supports strided views,
+  [math.js](https://mathjs.org/docs/datatypes/matrices.html) supports sparse
+  data and [TensorFlow.js](https://www.tensorflow.org/js/guide/platform_environment)
+  offers other backends. The dense Float64 summary took 228 / 337 / 47
+  with ndarray-gemm, 237 / 495 / 106 with NumJS and 1,579 / 2,470 / 220
+  with math.js, with JS centering and reduction. The CPU tensor test
+  excludes native TensorFlow and GPU execution. [fft.js](https://github.com/indutny/fft.js)
+  requires power-of-two lengths.
+- The frozen beta [supported API](api-reference.md) omits `sort`, `unique`, `interp`,
+  `convolve` and NaN-aware percentiles. Treat experimental functions as
+  leads to test. For example, experimental `interp` gave infinity at zero
+  between `(-1, -1e308)` and `(1, 1e308)`, and −1 with the two axes exchanged.
+  The analytical answer is zero in both cases on both tiers. The local
+  [supported interpolation API](development.md#linear-resampling)
+  now returns zero and accepts raw Float64 packets. The development
+  root also gained NaN-aware percentiles after the beta.
+- The [installed checks](../plan.md#p1-beta-preparation) cover more hosts
+  than these measurements. The [older Windows sweep](perf-artifacts/workflows-windows.csv)
+  and implementation studies below describe earlier builds unless marked
+  as a beta replay. Neither benchmarks nor blind AI sessions establish
+  demand, operational reliability or adoption by independent developers.
 
-Other operations found in [numpy-ts](https://www.npmjs.com/package/numpy-ts)
-1.8.0 include `sort`, `unique`, `nanmedian`, `nanpercentile`, `convolve`,
-`interp` and `linalg.eigh`. These remain outside the supported ndarx root.
-Several exist under ndarx experimental. Presence alone says nothing
-about precision or large-input cost. For broad ports, compare the
-required operations with numpy-ts and NumPy through Pyodide. NumPy
-supports [least-squares residuals and cutoff control](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html).
-ndarx exposes [rank and conditioning](development.md#least-squares-diagnostics)
-with a fixed cutoff. [math.js](https://mathjs.org/docs/datatypes/matrices.html)
-covers sparse matrices. [TensorFlow.js](https://www.tensorflow.org/js/guide/platform_environment)
-offers other backends. These runs do not measure sparse or GPU work.
-[fft.js](https://github.com/indutny/fft.js) requires power-of-two lengths.
+### Native forecast scope pilot
+
+In a disposable copy of [the forecast example](../examples/array-apps/forecast.mjs),
+skip only the early native return in `trainAndScoreBatch`. This sends
+native through the same scope as Wasm, keeping the fitted model and
+exporting predictions. Compare against the unmodified example on the same
+installed beta. Alternate the two versions within each of four passes.
+
+- For `pilot-small` use `forecast-comparison.mjs native`. On Node 22 / 24 / 26
+  the median changed from 348 / 336 / 264 to 339 / 346 / 282 µs. Small
+  batches showed no consistent gain.
+- For `pilot-independent` and `pilot-duplicate` run
+  `node benchmarks/p0/least-squares.mjs batch . sustained independent`
+  and substitute `duplicate`. Each process ran 10 warmups and 50 timed
+  100,000-row jobs, checking coefficients, intercept, MAE and 16,000
+  predictions. Across six comparisons p95 fell from 8.5–9.7 to
+  6.8–7.8 ms, but peak RSS rose from 134–138 to 157–183 MiB.
+  Keep the existing native route. This reproduces the
+  [earlier memory trade-off](benchmarking.md#scoped-forecast-training).
 
 ### Historical preparation controls
 
@@ -304,24 +769,28 @@ original modes on each runtime and backend.
 
 ### Numerical and comparison limits
 
-All 320 full-size cleaning, fit, filter, forecast and summary runs passed the 1e-9 absolute tolerance
-with maximum observed error 3.70e-13 or less. JS summary hybrids share
-reference code. The TensorFlow.js CPU Float32 probe reached 2.75e-6
-on both runtimes, so it is excluded from Float64 rankings. numpy-ts
-passed the two 256-row fit cases on each runtime. No full-size
-numpy-ts regression timing is inferred.
+The beta replay passed the ordinary fixtures in all nine jobs. In the
+established cleaning, fit, filter, forecast and summary cases the largest
+absolute error was 3.70e-13 or less under a 1e-9 limit. All 36 depth
+processes produced both expected arrays exactly. Calibration alarm counts
+matched exactly and threshold errors stayed below 1.8e-15. The ordinary
+Float32 comparison checked Float32 input and owned Float32 output against
+a double-precision reference on the rounded input, with a fixture-specific
+1e-3 absolute limit. Maximum error was 1.36e-4 or less. The independent
+[offset case](#float32-sensor-packets) exposes a much larger relative error.
+The TensorFlow.js CPU Float32 probe missed the strict Float64 target by
+returning errors up to 2.75e-6. We scored it only on the Float32 task.
 
-The 72 levels runs passed the ordinary 1e-12 relative check. Three
-additional frames outside timing tested simultaneous 1e200 and 1e-200
-channels, the smallest subnormal and the largest finite Float64. ndarx,
-scaled JS, guarded JS and scaled NumPy through Pyodide passed all three.
-Direct square-then-mean implementations in JS, numpy-ts, ml-matrix and
-Pyodide missed all three. The result applies to the tested formulas only.
+All 120 ordinary RMS processes passed a 1e-12 relative check. Three
+additional frames tested simultaneous 1e200 and 1e-200 channels, the
+smallest subnormal and the largest finite Float64. Both ndarx paths,
+scaled JS and scaled Pyodide NumPy passed all three. Direct squaring
+in JS, numpy-ts, ml-matrix and Pyodide missed all three. This applies
+only to the tested formulas.
 
-Separate 1,024-job forecast runs with and without diagnostics sampled
-memory after forced collection. Across checkpoints 128–896, external
-and ArrayBuffer byte counts each varied by at most 7 KiB on both
-backends and Node versions. This short control cannot rule out leaks.
+Separate 1,024-job forecast runs with forced collection showed unchanged
+external and ArrayBuffer byte counts at checkpoints 128–896 on both
+tiers and all three runtimes. That short check cannot rule out leaks.
 
 The [accuracy probes](../benchmarks/p0/workflow-accuracy.mjs) are separate.
 Both ndarx backends and Pyodide reconstructed 3,000- and 4,095-sample
@@ -345,25 +814,25 @@ NumPy through Pyodide. ndarx reported full rank and condition 5.37 × 10⁸.
 This adversarial case tests sensitivity to extrapolation. It does not
 estimate typical forecast error or justify a universal rejection cutoff.
 
-Both Node versions gave identical probe results. At separation 2⁻³⁶ the
-noisy coefficient errors exceeded 29,000 across all three implementations.
-Small in-sample prediction error can hide unstable coefficients. There
-is no consistent solver winner here. Test out-of-distribution predictions
-before using the coefficients where the predictors vary independently.
+All three Node versions gave identical probe results for each peer.
+At separation 2⁻³⁶ the noisy coefficient errors exceeded 29,000 across
+all three implementations. Small in-sample prediction error can hide
+unstable coefficients. No solver consistently won. Test independent
+predictor changes before deploying a model outside its training range.
 
 ## What each job proves
 
 - **Depth** takes 19,200 interleaved Float32 pixels and returns a depth
-  map and a compact XYZ cloud. All 24 processes matched both reference
-  arrays exactly on every frame. The JS control assumes a valid shape
-  and fixed thresholds. ndarx also validates arguments. JS runs without
-  loading ndarx.
+  map and compact XYZ cloud. The JS control assumes a valid shape and
+  fixed thresholds. ndarx also validates arguments. The JS process runs
+  without loading ndarx.
 - **Fit** trains on 4,096 rows with four predictors including an intercept,
   then predicts 128 independent rows. Alternating full rank and duplicate
   columns tests minimum-norm behavior because the prediction columns vary
   independently. ml-matrix uses its SVD solve. NumPy uses least squares.
-  The numpy-ts two-case probe was stopped after 94 CPU seconds at full size.
-  Both 256-row cases passed. No comparable latency or memory claim follows.
+  An earlier full-size numpy-ts probe stopped after 94 CPU seconds.
+  The beta replay used only the two 256-row cases, which passed on all
+  three runtimes. Exclude this probe from timing and memory rankings.
 - **Signal** removes bins 49 through 51 from a 4,096-sample periodic
   vibration frame and reconstructs the waveform. Two phases exercise both
   quadratures. The reference retains DC and the 120 Hz tone. fft.js reuses
@@ -496,10 +965,11 @@ the input length. A failed transform leaves the destination unchanged.
 
 The fused path covers ordinary-scale frames through 65,536 samples and
 contiguous one-sided gains. Extreme inputs, full spectra, strided gains
-and older bindings retain the composed path. Native also fuses fresh
-outputs. Wasm keeps its previous fresh-output path because a fused version
-allocating one new JS array per call raised Node 24 peak RSS from about
-72 to 126 MiB. Select reuse explicitly for sustained Wasm filtering.
+and older bindings retain the composed path. Both tiers now fuse fresh
+outputs. In the historical comparison below, Wasm kept the composed
+fresh path because the first fusion trial raised Node 24 peak RSS from
+about 72 to 126 MiB. The [new comparison](benchmarking.md#fresh-wasm-filter-results)
+includes the revised input scan.
 
 Windows x64, Node 22.22.3 and 24.15.0, relaxed SIMD Wasm, fft.js 4.0.4.
 Each cell is the median of four fresh-process measurements of 4,096
@@ -839,84 +1309,65 @@ fallback for 64 features. The previous Windows binary passed that check.
 
 ## Priorities
 
-The previous cycle delivered forecast diagnostics, Boolean reductions,
-missing-data statistics, Float32 selection and stable norms. Prioritize
-the following by measured user cost, reuse across workflows and effort.
-These are proposals.
-
-| Order | Change | Evidence and acceptance check |
-| --- | --- | --- |
-| 1 | Automatic composition (4×2 implemented) | Scoped fit and summary recipes are in the getting started guide. [Paired trials](benchmarking.md#automatic-sensor-projection) cut scoped summary time roughly in half. Require application evidence before extending to other shapes. |
-| 2 | Forecast safeguards (implemented) | [Opt-in warnings](#forecast-safeguards) cover rank and conditioning without changing predictions. Evaluate configurable solver cutoffs separately. |
-| 3 | Close frequent porting gaps (small to medium) | [isclose/allclose](benchmarking.md#close-comparisons) are available for comparing predictions. [diff/cumsum](benchmarking.md#interval-energy-costs) cover time series. [Stable argsort and aligned gathers](benchmarking.md#alert-ranking) now rank alerts with ties and missing scores. |
-| 4 | [Raw channel reductions](benchmarking.md#raw-channel-reductions) implemented | RMS approached scaled JS. Track Node 24 sustained latency and Wasm Float32 sensor spread separately. |
-| 5 | [Fresh Wasm filter copies](benchmarking.md#wasm-filter-copies) reduced | Gain application and inverse reconstruction borrow ordinary inputs. Fresh outputs still trail fft.js. Use a destination for streaming when ownership permits. |
-
-Defer further depth-specific tuning and new solver families until a
-second application demonstrates demand. The [Linux and Apple Silicon
-comparisons](benchmarking.md#channel-and-filter-platform-checks) confirm
-the raw channel gains. Wasm filter latency varied across independent
-processes, especially on Apple Silicon with Node 22.
+Use the [current development queue](../plan.md#execution-queue). The
+previous cycle delivered [automatic composition](benchmarking.md#automatic-sensor-projection),
+[forecast safeguards](#forecast-safeguards), [ranking](benchmarking.md#alert-ranking),
+[raw channel reductions](benchmarking.md#raw-channel-reductions)
+and [Wasm filter changes](benchmarking.md#wasm-filter-copies).
 
 ## Reproduction
 
-Use a built checkout with the P0 and benchmarks dependencies and cached
-Pyodide wheel. Run each Node version four times, reversing peer order
-on alternate passes. Set one Rayon thread and 512 measured jobs.
-The commands below show one forward pass. Repeat the accuracy,
-TensorFlow.js and small numpy-ts fit probes only once per Node version. Run the preparation controls
-and supplemental peers as separate groups. Add `--expose-gc` before
-the forecast script for the separate memory check.
+Windows x64, Intel Core Ultra 5 245KF, Node 22.22.3, 24.15.0 and
+26.15.1. The [root and Windows archives](../plan.md#p1-beta-preparation) for source
+`6909566` were verified against the manifest, then extracted under
+`node_modules` of a private consumer. Check `showRuntime()` for
+that full identity, native or forced relaxed SIMD Wasm. Copy the matching
+`examples/array-apps` directory and the comparison scripts below into
+the consumer with their relative paths intact. Run ndarx cases there.
+Run peer cases from the source checkout with the [comparison dependencies](benchmarking.md#dependency-setup),
+the locked `benchmarks/p0` dependencies and the cached Pyodide wheel.
+Use the updated `applications.mjs` for `summary32` and the new
+`channel-calibration.mjs`. Those two diagnostics postdate the archives.
 
-```powershell
-$env:RAYON_NUM_THREADS = '1'
-$env:NDARX_APP_ROUNDS = '512'
-$savedTier = $env:NDARX_FORCE_WASM
-node benchmarks/p0/depth.mjs . js 19200 512
-foreach ($flag in '0','1') {
-  $env:NDARX_FORCE_WASM = $flag
-  node benchmarks/p0/depth.mjs . direct 19200 512
-}
-$env:NDARX_FORCE_WASM = $savedTier
-node benchmarks/p0/applications.mjs all
-foreach ($peer in 'native','wasm','js','js-scaled','js-guarded',
-  'numpy-ts','ml-matrix','pyodide','pyodide-scaled') {
-  node benchmarks/p0/levels-comparison.mjs $peer
-}
-foreach ($task in 'fit','summary') {
-  node benchmarks/p0/applications.mjs native-scoped $task
-}
-foreach ($peer in 'native-diagnostics','wasm-diagnostics') {
-  node benchmarks/p0/forecast-comparison.mjs $peer
-}
-# Supplemental mixed-job checks, once per runtime
-node benchmarks/p0/applications.mjs wasm mixed
-node benchmarks/p0/applications.mjs wasm mixed reuse
-foreach ($peer in 'native-direct','wasm-direct','js','numpy-ts','pyodide','native','wasm') {
-  node benchmarks/p0/clean-comparison.mjs $peer
-}
-foreach ($peer in 'native','wasm','ml-matrix','pyodide') {
-  node benchmarks/p0/workflow-accuracy.mjs $peer
-}
-foreach ($peer in 'native','wasm','fft.js') {
-  node benchmarks/p0/applications.mjs $peer signal reuse
-}
-foreach ($peer in 'native','wasm','ml-matrix','pyodide',
-  'native-reuse','wasm-reuse') {
-  node benchmarks/p0/forecast-comparison.mjs $peer
-}
-foreach ($peer in 'numjs','mathjs') {
-  node benchmarks/p0/applications.mjs $peer summary
-}
-```
+For each Node version set `RAYON_NUM_THREADS=1` and `NDARX_APP_ROUNDS=512`.
+Run each row and mode in a fresh process four times, alternating forward
+and reverse order. Clear `NDARX_WASM_TIER`. Set `NDARX_FORCE_WASM` to
+`1` for Wasm and `0` otherwise. Use `node benchmarks/p0/<script>.mjs`
+with one choice per invocation. The CSV labels identify the script inputs.
 
-Use `all reverse` for the reverse sweep. Run `node benchmarks/p0/applications.mjs tfjs summary`
-separately to check the strict Float64 limit. Expect a nonzero exit on
-the tested CPU backend. Supplemental versions were NumJS 0.16.1 via
-the numeric adapter, math.js 15.2.0 and TensorFlow.js 4.22.0.
+| Script | Arguments |
+| --- | --- |
+| `clean-comparison` | `native-direct`, `wasm-direct`, `js`, `numpy-ts`, `pyodide`, `native`, `wasm` |
+| `applications` | `<peer> fit` for native, wasm, native-scoped, ml-matrix, pyodide |
+| `applications` | `<peer> signal` for native, wasm, numpy-ts, fft.js, pyodide. Append `reuse` separately for native, wasm and fft.js. |
+| `forecast-comparison` | native, wasm, ml-matrix, pyodide, native-guard, wasm-guard, native-reuse, wasm-reuse |
+| `applications` | `<peer> summary` for fused on both tiers, native, native-scoped, wasm, numpy-ts, ml-matrix, pyodide, js, stdlib, ndarray, numjs, mathjs. `fused-wasm` is `fused` with Wasm forced. |
+| `depth` | `. direct 19200 512` on each tier or `. js 19200 512` |
+| `levels-comparison` | native, wasm, native-scoped, wasm-scoped, js, js-scaled, numpy-ts, ml-matrix, pyodide, pyodide-scaled. Repeat native, wasm, js and js-scaled with `NDARX_LEVEL_WARMUP=4096` for `levels-warm`. |
+| `applications` | `<peer> summary32` for native, wasm, native-wide, wasm-wide, tfjs, js, pyodide, numpy-ts. Check `offset` separately from `pass`. |
+| `channel-calibration` | native, wasm, js, numpy-ts, pyodide. For the beta use the original harness or select `<tier> . packed` with the newer harness, which also checks for saturation. |
 
-The [harness](../benchmarks/p0/applications.mjs) also accepts a peer and
-job individually. The optional `full` flag in `numpy-ts fit full`
-selects the slow 4,096-row probe. The comparison used numpy-ts 1.8.0,
-ml-matrix 6.15.1, fft.js 4.0.4, ndarray 1.1.1 with ndarray-gemm 1.0.0,
-@stdlib/blas-ext-base-dsum 0.3.1 and Pyodide 314.0.8 with NumPy 2.4.6.
+The CSV contains 648 processes in the seven established jobs, 96 in the
+matched Float32 projection, 60 in calibration, 48 extra RMS warmup
+controls and 72 in the [scope pilot](#native-forecast-scope-pilot).
+Each process uses 32 warmups and 512 timed requests unless noted.
+Calibration uses 128 timed requests. The scripts time conversion through
+result delivery. Setup and reference checks are outside timing. Peak RSS
+includes the runtime, fixtures, collection and validation. CSV errors
+are blank where the harness only asserts a tolerance or checks exact
+counts. These are local diagnostics with uncontrolled background load.
+For example, Node 24 Wasm forecast p95 ranged from 436 to 837 µs.
+Do not infer a public speed claim, cold start, retention or a win from
+a small timing difference.
+
+Once per Node version run `applications.mjs tfjs summary` (expected
+exit 1 for the strict Float64 test), `applications.mjs numpy-ts fit`
+(256-row probe), `applications.mjs wasm mixed` with and without `reuse`,
+and `workflow-accuracy.mjs` for native, wasm, ml-matrix and pyodide.
+For the separate collection check use `node --expose-gc` on
+`forecast-comparison.mjs` for native and wasm.
+
+Pinned versions were numpy-ts 1.8.0, ml-matrix 6.15.1, fft.js 4.0.4,
+ndarray 1.1.1 with ndarray-gemm 1.0.0, @stdlib/blas-ext-base-dsum 0.3.1,
+Pyodide 314.0.8 with NumPy 2.4.6, NumJS 0.16.1 via the numeric adapter,
+math.js 15.2.0 and TensorFlow.js 4.22.0 on the JS CPU backend.

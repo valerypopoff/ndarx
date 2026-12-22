@@ -1,6 +1,27 @@
 import { expect, it } from 'vitest';
 import * as np from '../../js/index.js';
 
+it('recovers across bad packets and alternating clocks with reusable filter storage', () => {
+  const ticks = Float64Array.of(0, 1, 2, 3, 4, 5, 6);
+  const times = Float64Array.of(0, 2, 3, 6);
+  const align = np.prepareInterp(ticks, times);
+  const frame = new Float64Array(7), output = new Float64Array(7).fill(42);
+  const gain = np.array([0, 1, 1, 1], 'float64');
+  align(Float64Array.of(1, NaN, 3, 4), frame);
+  expect(() => np.filterFloat64Frame(frame, gain, true, output)).toThrow();
+  expect(output).toEqual(new Float64Array(7).fill(42));
+  for (const scale of [1, 2 ** -500, 2 ** 500, -1]) {
+    const samples = times.map(t => scale * t);
+    align(samples, frame);
+    expect(np.filterFloat64Frame(frame, gain, true, output)).toBe(output);
+    output.forEach((x, i) => expect(x / scale).toBeCloseTo(i - 3, 12));
+    const other = Float64Array.of(0, 1, 5, 6);
+    np.interp(ticks, other, other.map(t => scale * (6 - t)), frame);
+    np.filterFloat64Frame(frame, gain, true, output);
+    output.forEach((x, i) => expect(x / scale).toBeCloseTo(3 - i, 12));
+  }
+});
+
 it('composes scoped projection and caller-owned transfers', () => {
   const x = new Float64Array(8);
   const a = Float64Array.of(1, 3, 5, 7);
@@ -153,6 +174,31 @@ it('matches whole GEMM rounding across the centered projection dispatch boundary
         `rows=${rows} width=${width} columns=${columns} output=${i}`).toBe(true);
     }
   }
+});
+
+it('checks the entire original span across filter block boundaries and recovers after errors', () => {
+  const n = 65;
+  const storage = new Float64Array(n + 2).fill(NaN);
+  const input = storage.subarray(1, n + 1).fill(0);
+  const gain = np.ones([33]);
+  // Neither the validation scan nor the binding may use caller-supplied views.
+  for (const key of ['buffer', 'byteOffset', 'length', 'subarray']) {
+    Object.defineProperty(input, key, { get() { throw new Error('unexpected property access'); } });
+  }
+  for (const i of [0, 31, 32, 63, 64]) {
+    input[i] = Infinity;
+    expect(() => np.filterFloat64Frame(input, gain)).toThrow(/finite samples/);
+    input[i] = 0;
+  }
+  input[64] = 1;
+  const held = np.filterFloat64Frame(input, gain);
+  const saved = held.slice();
+  expect(held[64]).toBeCloseTo(1, 12);
+  input[64] = -1;
+  expect(np.filterFloat64Frame(input, gain)[64]).toBeCloseTo(-1, 12);
+  expect(held).toEqual(saved);
+  expect(storage[0]).toBeNaN();
+  expect(storage[n + 1]).toBeNaN();
 });
 
 it('matches split FFT filtering on offset inputs and owns each fresh frame', () => {

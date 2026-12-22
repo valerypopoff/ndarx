@@ -2,7 +2,10 @@
 
 ## Supported versions
 
-No public ndarx version is supported yet. During the alpha line, only the newest published `0.1.0-alpha.N` will receive security fixes. Beta and stable support ranges will be stated before those channels open.
+No public ndarx version is supported yet. The first planned release is
+an evaluation beta. See the [beta support scope](docs/beta.md#supported-scope)
+for covered runtimes and limitations. Include the exact source revision
+when reporting a problem in a local build.
 
 ## Reporting a vulnerability
 

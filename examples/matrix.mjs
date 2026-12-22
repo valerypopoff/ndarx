@@ -23,6 +23,5 @@ const projected = matmul(observations, weights);
 
 console.log('projected:', tolist(projected));
 console.log('column means:', tolist(mean(projected, { axis: 0 })));
-// Transpose is a strided view; copy it before the alpha tolist conversion,
-// whose recorded input layout is C-contiguous.
-console.log('transposed:', tolist(projected.T.copy()));
+// Read the transposed view directly in its logical order.
+console.log('transposed:', tolist(projected.T));

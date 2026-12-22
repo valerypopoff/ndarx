@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## Unreleased
 
+- Array inspection now shows bounded previews. Read strided views, masks
+  and indices with `tolist()` or return small finite results with `toJSON()`.
+- Added TypedArray construction, Float32 Buffer exchange, Float32 vector
+  products, `eye`, `zerosLike`, `onesLike`, `fullLike` and numeric NPY exchange.
+- Added shape and dtype hints and a [worker example](examples/recipes/embeddings.ts)
+  for batched similarity search. These changes require the development build.
+
 ## [0.1.0-beta.1] - 2026-12-21
 
 **Candidate review date. No npm release yet.** This first planned beta
