@@ -1,6 +1,6 @@
 # ndarx product plan
 
-Reconciled 2026-12-22. This is the **only current execution queue**.
+Reconciled 2026-12-23. This is the **only current execution queue**.
 [PRODUCT](PRODUCT.md) defines the release contract. The
 [implementation guides](docs/implementation/README.md) give commands and test
 cases, the [competitive plan](docs/competitive-improvement-plan.md) explains
@@ -18,41 +18,88 @@ than the alternatives. Use the [current workflow comparison](docs/workflow-compa
 for product decisions and the [earlier assessment](docs/node-readiness-2026-12-14.md)
 for the original goals and candidate history.
 
-**npm publication stays on hold.** The verified `0.1.0-beta.1` bundle
-is a reference for local evaluation. No release dispatch, registry writes,
+**npm publication stays on hold.** The `0.1.0-beta.1` archives
+are for evaluation only. No release dispatch, registry writes,
 signing or tag changes. Keep Float64 as the default, Float32 explicit and
 repeated large workloads native. Development changes do not inherit beta
 qualification.
 
 ## Execution queue
 
-### Linux Node 24 Wasm follow-up, 22 December
+### Beta decision, 23 December 2026
 
-The [CPU-pinned and fixed-size checks](docs/testing.md#cpu-affinity-and-fixed-sizes)
-now use the OS peak as well as sampled RSS. Across four workers per build,
-mixed peaks on CPU 4 narrowed from 408–439 to 379–381 MiB. The median
-peak for unpinned million-row batches fell from 457.5 to 396.7 MiB, with
-about one matrix of run-to-run variation still visible. Keep the
-250,000-row unpinned control and repeat all schedules on the next local
-package. These development measurements do not qualify a release.
+**Ready for evaluation. Hold npm publication.** The remaining work is
+release qualification and safe first publication. No new numerical,
+memory or installation defect surfaced with the complete package set.
+Keep broad API expansion and further tuning off the beta critical path.
 
-### Local CSV qualification follow-up, 22 December
+#### Evidence for the current build
 
-The updated Wasm CSV worker passed [ten million-row iterations](docs/testing.md#node-26-csv-memory)
-in Float64 and Float32 on Windows and Linux x64 with Node 26. Each pass
-owns its temporaries and borrows the transpose for correlation. Retain
-the 100,000 row-visit preview limit and use native for large repeated
-jobs. This checkout needs fresh package qualification before release.
+- Local commit `98e155de038467042e622eec94e54812ebf5a9b6` matched all
+  1,047 normalized checkout files before this documentation update.
+  The eight-package inventory SHA-256 is
+  `fcd531454bf20910dd82525055cfa5c792d23040c990960155d4b0a7836bfdd2`.
+  The archives are unsigned. This inventory is distinct from a release
+  manifest and the [older P1 evidence](#p1-beta-preparation).
+- **Installation passed across 21 target and Node pairs.** Both native and
+  Wasm ran on Windows x64, Linux GNU and musl x64 and ARM64, and macOS
+  Intel and Apple Silicon on Node 22, 24 and 26. Linux ARM64 used
+  emulation. Its six pairs covered installation, clean restore and
+  computation. The other 15 also covered the seven lifecycle steps.
+- **Mac execution confirmed.** [Intel and ARM64 Node 26](https://github.com/valerypopoff/ndarx/actions/runs/51147527178)
+  and [ARM64 Node 22 and 24](https://github.com/valerypopoff/ndarx/actions/runs/51157597406)
+  completed the macOS 15.8.3 matrix. The first run includes runner
+  capacity cancellations. Use the successful job receipts across runs.
+  Each verified the matching native addon, all three Wasm variants,
+  numerical smoke checks and recovery. [Two extra ARM64 cases](https://github.com/valerypopoff/ndarx/actions/runs/51164235400)
+  passed on macOS 26.7.3.
+- **Memory controls passed.** Windows and Linux x64 completed 246,000
+  requests with 2,460 recoveries, including six additional Linux Node 22
+  native regression runs. All 28 Linux Node 24 Wasm peak checks passed,
+  as did the Windows Node 26 composition controls. Two Windows Wasm
+  build-identity timeouts passed on full reruns with unchanged limits.
+  These concurrent checks establish no new speed claim.
+- **npm 11.19 depends on a complete registry.** Withholding only the
+  Apple Silicon archive during lock generation reproduced the clean
+  restore failure on Windows and Debian even with optional installs
+  disabled. Fresh locks passed with all eight packages. Keep the offline
+  workaround and verify every native sibling before exposing the root.
+- Local records are `target/qmem/qualification.json`,
+  `target/qmatrix/QUALIFICATION.md` and `target/qmatrix/mac-receipts.json`.
+  The [Mac supplement](https://github.com/valerypopoff/ndarx/tree/codex/mac-beta-matrix)
+  contains test inputs. The complete source candidate is separate.
 
-### Local signal qualification follow-up, 22 December
+#### Remaining blockers in execution order
 
-The 5,000-frame Node 26 Wasm monitor exceeded the RSS limit on Windows
-and Linux at `7a53a67`. The working checkout now releases private arrays
-per frame. [Both output widths](docs/testing.md#node-26-wasm-monitor-lifetime)
-passed through 50,000 frames with unchanged accuracy and faster median
-and p95 times in the paired 5,000-frame comparisons. Rebuild and qualify
-the updated source before any release decision. Keep the original
-qualification record separate.
+1. **Freeze the release source and onboarding together.** Review the
+   candidate against main, reconcile the unpublished README and links
+   pinned to `6909566` with the shipping API, and verify live destinations.
+   Finish the [source checks](docs/beta.md#acceptance-before-launch)
+   on the exact revision, including Rust, security audits, safety,
+   numerical and memory gates. The package runs cover only part of this.
+2. **Run the full non-publishing [beta rehearsal](docs/development.md#beta-rehearsal).**
+   Retain one manifest and eight archives from that source. Validate all
+   21 reports against the same SHA and manifest digest. Require both tiers,
+   README examples, nine TypeScript recipes, 179 installed tests, 40
+   held-out predictions and the complete recovery sequence per pair.
+   The current cross-platform smoke checks and earlier three-package
+   application runs cannot be combined into these reports. Repeat both
+   independent blind sessions on the exact archives. Human recruitment
+   remains optional. Replacing a package invalidates its set's acceptance.
+3. **Qualify a protected beta publication path without enabling writes.**
+   The current publisher rejects beta, and the GitHub environment allows
+   only `v0.1.0-alpha.1` with self-review permitted. Require independent
+   approval, verified provenance, signing and an interruption drill tied
+   to the final bundle. Preserve the alpha guards. See the
+   [first-publication rules](docs/beta.md#first-publication-and-interruption-rules).
+4. **Stop before publication.** At 20:48 UTC on 22 December, all eight
+   public npm lookups and the beta Git tag returned 404. Public absence
+   does not establish write access or reserve a name. Before any launch
+   decision, reconcile the old session, recheck owner access, 2FA,
+   recovery and names, and obtain explicit approval for the exact source,
+   digest, version and `next` tag. No previous approval carries forward.
+
+## Local implementation record
 
 ### Developer expectations, 22 December
 
@@ -69,11 +116,6 @@ See the [reassessment](docs/developer-expectations.md#checkout-follow-up).
   installed application checks on native and Wasm. The checkout now requires
   nine recipes and 179 application tests per backend. The verified `6909566`
   kit still requires its original seven recipes and 173 tests.
-
-The next release decision needs a reviewed clean source revision, one set
-of archives and [qualification](docs/beta.md#acceptance-before-launch) on
-all 21 target and Node pairs. The current working build has no source
-identity. Keep the earlier evidence separate.
 
 ### Local readiness follow-up, 22 December
 
@@ -96,24 +138,17 @@ identity. Keep the earlier evidence separate.
    links runnable clock forecasting and sparse spike checks. The same
    three current recipes still compile against the frozen declarations.
 
-Before a release decision, review the uncommitted source and untracked
-files, capture a clean reproducible revision and rerun the required
-[qualification](docs/beta.md) on one matching set of packages. This is
-separate from the small fixes. The current build reports no source identity.
-
 For each runtime change rerun the [affected jobs](docs/workflow-comparison.md#application-results-after-the-fixes)
 on Node 22 and 24, native and Wasm. Compare median, p95 and peak RSS
 independently, plus input isolation, output lifetime and recovery. Confirm
-promising changes on local Linux before generalizing. Apple Silicon is
-deferred. **Keep all work local and npm publication on hold.**
+promising changes on local Linux before generalizing. Mac installation
+checks do not establish performance parity.
 
 Retain the [frozen beta baseline](docs/perf-artifacts/workflows-beta-windows.csv).
 Defer further interpolation and depth tuning, broad API expansion and GPU
 work. The [native forecast scope pilot](docs/workflow-comparison.md#native-forecast-scope-pilot)
 cost 22–46 MiB of peak memory and [forcing fresh fused filter results](docs/workflow-comparison.md#reusable-real-fft-filter)
 also raised peak RSS. Preserve the current routes.
-
-## Local implementation record
 
 ### Recipe compatibility and discovery
 
@@ -410,7 +445,7 @@ the [16 December attempts](docs/alpha-candidate-evidence.md#a6-on-run-4979842141
 has passed [npm's two-hour expiry](https://github.blog/changelog/2025-12-09-npm-classic-tokens-revoked-session-based-auth-and-cli-token-management-now-available/).
 There is no receipt for explicit revocation.
 
-**Protected beta signing remains blocked.** The live `npm-publication`
+**Protected beta signing was blocked at this preflight.** The `npm-publication`
 environment allows only the `v0.1.0-alpha.1` tag. One reviewer is
 configured, administrator bypass is disabled and self-review is allowed.
 The [beta snapshot](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/.github/workflows/publish-candidate.yml)

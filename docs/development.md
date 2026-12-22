@@ -2275,7 +2275,21 @@ loader and standalone application checks. This tests the script only.
 ## Release progress
 
 **npm publication is on hold.** Follow the [product queue](../plan.md#execution-queue).
-The [beta rehearsal](#beta-rehearsal) covers the unpublished archives.
+The installation matrix for `98e155d` passed on all seven targets across
+Node 22, 24 and 26. Keep those receipts separate from the full
+[beta rehearsal](#beta-rehearsal) for a final build. The older `6909566`
+rehearsal and blind sessions apply only to its original archives.
+
+To review the local records, run `python target/qmem/qualify.py --check`
+and `python target/qmatrix/verify.py` where those kits are retained.
+The latter covers Mac package selection only. Check the six macOS 15
+runtime results in `target/qmatrix/mac-receipts.json` against the same
+inventory digest. For the two additional macOS 26 cases, use the logged
+OS version because their artifact names retained the macOS 15 label.
+Recheck every platform package before the root. With npm 11.19 a single
+missing sibling during lock generation broke later clean restores even
+on an unrelated platform.
+
 The [archived alpha campaign](../plan.md#archived-alpha-campaign)
 records unresolved operator questions. Past approvals apply only to
 the original attempts.
@@ -2284,8 +2298,10 @@ the original attempts.
 
 Use repository URLs for examples and documentation outside the package.
 `node scripts/check-doc-links.mjs` resolves root README links under
-`https://github.com/valerypopoff/ndarx/blob/codex/beta1-rehearsal/` against the local source
-and checks case and headings. Run `npm run package:verify` after the
+`codex/beta1-rehearsal` and the pinned `6909566` revision against the
+local source and checks case and headings. This does not verify live
+content. Update the checker's repository link list when repinning the
+README to the shipping documentation. Run `npm run package:verify` after the
 native, Wasm and TypeScript builds to catch unpacked relative links.
 Before public distribution, verify the links on GitHub after the source
 and generated documentation are available on the beta test branch.
