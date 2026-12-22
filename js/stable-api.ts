@@ -239,7 +239,26 @@ function writeAffine(p: ScalarVector, out: Float64Array): Float64Array {
   return out;
 }
 
+// Linux Node 22 can retain several batches of native scalar temporaries.
+// Only defer prefixes of the measured chain on fresh owned Float64 vectors.
+const nativeAffine = tier === 'native' && process.platform === 'linux' && process.arch === 'x64'
+  && process.versions.node.startsWith('22.');
+
+function writeAffinePrefix(p: ScalarVector, out: Float64Array): Float64Array {
+  if (p.ops === '--*++') return writeAffine(p, out);
+  const [origin, center, slope, offset] = p.scalars;
+  for (let i = 0; i < out.length; i++) {
+    let x = p.data[i] - origin;
+    if (p.ops.length >= 2) x -= center;
+    if (p.ops.length >= 3) x *= slope;
+    if (p.ops.length >= 4) x += offset;
+    out[i] = x;
+  }
+  return out;
+}
+
 function evaluateVector(p: ScalarVector): Float64Array {
+  if (nativeAffine) return writeAffinePrefix(p, new Float64Array(p.data.length));
   if (p.ops === '--*++' && process.platform === 'win32') {
     // Fully overwritten, unpooled, and independently transferable.
     return writeAffine(p, new Float64Array(Buffer.allocUnsafeSlow(p.data.byteLength).buffer));
@@ -1004,7 +1023,7 @@ for (const name of SUPPORTED_ARRAY_PROPERTIES) {
     configurable: false,
     enumerable: false,
     get(this: unknown): unknown {
-      if (wasmDense) {
+      if (wasmDense || nativeAffine) {
         const state = stateByStableProxy.get(this as object);
         if (state?.pending?.kind === 'vector') {
           const { length } = state.pending.data;
@@ -2018,6 +2037,20 @@ const binaryUfunc = (
       ));
     }
     requireArrayDtype(operation, left, FLOAT_DTYPES);
+    if (nativeAffine && typeof right === 'number' && operation !== 'power') {
+      const state = stateByStableProxy.get(left);
+      const p = state?.pending;
+      if (p?.kind === 'vector' && '--*++'[p.ops.length] === scalarOps[operation]) {
+        return pendingMatrix({ kind: 'vector', data: p.data, ops: p.ops + scalarOps[operation],
+          scalars: [...p.scalars, right] });
+      }
+      if (operation === 'subtract' && state?.privateVector && state.metadata && state.metadata.size >= 65536) {
+        // Freeze the values now so later writes through the input or a
+        // materialized intermediate cannot affect another branch.
+        const data = invokeInternalMethod<Float64Array>(state.array, 'toF64TypedArray');
+        return pendingMatrix({ kind: 'vector', data, ops: '-', scalars: [right] });
+      }
+    }
     const vector = wasmDense?.vector && stateByStableProxy.get(left)?.pending;
     if (vector?.kind === 'vector' && operation !== 'power' && typeof right === 'number') {
       // Each branch owns its operation list. Only the immutable bytes are
@@ -2152,6 +2185,10 @@ export function copyToFloat64Array(
     const offset = typedOffset.call(output);
     if (vector) {
       const view = new Float64Array(buffer, offset, size);
+      if (nativeAffine) {
+        writeAffinePrefix(vector, view);
+        return output;
+      }
       const into = wasmDense!.vector!.into;
       if (!vector.ops) setFloat64.call(view, vector.data);
       else if (vector.ops === '--*++') writeAffine(vector, view);

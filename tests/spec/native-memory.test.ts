@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { tier } from '../../js/index.js';
 import {
-  NATIVE_MEMORY_FIELDS, readNativeMemorySnapshot, SOAK_ROWS, validateSoak, validateSynchronousSoak,
+  compositionGrowth, NATIVE_MEMORY_FIELDS, readNativeMemorySnapshot, SOAK_ROWS, validateSoak, validateSynchronousSoak,
 } from '../support/native-memory-soak.mjs';
 import { diagnosticPairs, retentionWindows, summarizeDiagnostics } from '../support/mixed-diagnostics.mjs';
 import { EXPORT_LENGTHS, finishExportReport, validateExportSamples, verifyValues } from '../support/native-export-soak.mjs';
@@ -231,6 +231,29 @@ describe('manual native soak contract', () => {
       expect(() => readNativeMemorySnapshot(raw({ ...valid, ...change }))).toThrow();
     }
     expect(() => readNativeMemorySnapshot(raw({ ...valid, liveBytes: 2 ** 53 }))).toThrow();
+  });
+
+  it('distinguishes a single finalizer dip from retained batches at either boundary', () => {
+    const mb = 1024 ** 2;
+    const samples = Array.from({ length: 10 }, () => ({ rss: 358 * mb, computeRss: 602 * mb }));
+    samples[2].rss = 114 * mb;
+    expect(compositionGrowth(samples)).toMatchObject({
+      passes: true, dip: true, afterYield: 244 * mb, afterCompute: 0, retained: 0,
+    });
+    samples[5].computeRss += 128 * mb;
+    expect(compositionGrowth(samples).passes).toBe(false);
+    samples[5].computeRss -= 128 * mb;
+    samples[6].rss += 128 * mb;
+    expect(compositionGrowth(samples).passes).toBe(false);
+    samples[6].rss -= 128 * mb;
+    samples[1].rss = samples[2].rss;
+    expect(compositionGrowth(samples)).toMatchObject({ passes: false, dip: false });
+    samples[2].rss = 358 * mb;
+    samples[9].rss += 128 * mb;
+    expect(compositionGrowth(samples).passes).toBe(false);
+    samples[9].computeRss = 768 * mb;
+    expect(() => compositionGrowth(samples)).toThrow();
+    expect(() => compositionGrowth(samples.slice(1))).toThrow();
   });
 
   const validSamples = () => SOAK_ROWS.map((rows: number, i: number) => ({

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { Worker, parentPort } from 'node:worker_threads';
 import { runBoundedWorker } from '../../examples/preview-consumer/run-worker.mjs';
-import { analyticComposition, readNativeMemorySnapshot, SOAK_ROWS, validateSoak } from './native-memory-soak.mjs';
+import { analyticComposition, compositionGrowth, readNativeMemorySnapshot, SOAK_ROWS, validateSoak } from './native-memory-soak.mjs';
 
 const require = createRequire(import.meta.url);
 const mode = process.argv[2];
@@ -169,6 +169,8 @@ if (mode === 'ledger-worker') {
   const traceBatch = process.argv[3] === '--ledger';
   const diagnostic = traceBatch ? require(join(packageRoot, 'index.js')) : undefined;
   const copyBurst = mode === 'copy-burst';
+  const paired = mode === 'composition' && process.platform === 'win32' && process.arch === 'x64'
+    && process.versions.node.startsWith('26.') && process.execArgv.includes('--no-concurrent-marking');
   if (copyBurst || mode === 'composition-marking') {
     assert.ok(process.execArgv.includes('--no-concurrent-marking'));
   }
@@ -215,13 +217,20 @@ if (mode === 'ledger-worker') {
   };
   for (let i = 0; i < 10; i++) {
     batch();
+    const computeRss = paired ? process.memoryUsage.rss() : undefined;
     await turn(); await turn(); await turn();
     samples.push(process.memoryUsage());
+    if (paired) {
+      samples.at(-1).computeRss = computeRss;
+      checkMemory(computeRss < 768 * MIB, 'composed compute RSS reached 768 MiB');
+    }
     if (traceBatch) samples.at(-1).ledger = readNativeMemorySnapshot(diagnostic);
     checkMemory(samples.at(-1).rss < 768 * MIB, 'composed allocation RSS reached 768 MiB');
   }
-  checkMemory(samples.at(-1).rss - samples[2].rss < 128 * MIB, 'composed allocation retains old batches');
-  console.log(JSON.stringify({ mode, samples }));
+  const growth = paired ? compositionGrowth(samples) : undefined;
+  checkMemory(growth ? growth.passes : samples.at(-1).rss - samples[2].rss < 128 * MIB,
+    'composed allocation retains old batches');
+  console.log(JSON.stringify({ mode, samples, growth }));
 } else if (soakParent) {
   assert.equal(typeof globalThis.gc, gcControlParent ? 'function' : 'undefined', 'invalid soak GC policy');
   assert.equal(process.argv.length, traceParent ? 4 : 3, 'soak accepts no workload or budget overrides');

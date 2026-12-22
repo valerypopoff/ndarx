@@ -66,6 +66,29 @@ export function analyticComposition(np, rows, onPhase) {
   return { maximumError, checkedValues };
 }
 
+// On Windows Node 26 serial marking can finalize all four matrices at
+// the third yield alone. Check the same batch boundaries before yielding
+// and retain the raw post-yield delta even when that baseline dips.
+export function compositionGrowth(samples) {
+  assert.equal(samples.length, 10);
+  for (const { rss, computeRss } of samples) {
+    assert.ok(Number.isSafeInteger(rss) && rss > 0 && rss < 768 * 1024 ** 2);
+    assert.ok(Number.isSafeInteger(computeRss) && computeRss > 0 && computeRss < 768 * 1024 ** 2);
+  }
+  const limit = 128 * 1024 ** 2;
+  const warm = samples[2];
+  const earlier = Math.min(samples[0].rss, samples[1].rss);
+  const dip = earlier - warm.rss >= limit;
+  // Both earlier observations must corroborate a drop. Check every
+  // later sample against the lower of them, never against a later peak.
+  const baseline = dip ? earlier : warm.rss;
+  const afterYield = samples[9].rss - warm.rss;
+  const later = samples.slice(3);
+  const afterCompute = Math.max(...later.map(s => s.computeRss)) - warm.computeRss;
+  const retained = Math.max(...later.map(s => s.rss)) - baseline;
+  return { afterCompute, afterYield, dip, retained, passes: afterCompute < limit && retained < limit };
+}
+
 export function validateSoak(samples) {
   return validateBatches(samples, 'afterYield');
 }

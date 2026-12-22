@@ -475,16 +475,46 @@ axis-reduction/broadcast/transpose-copy/matmul iterations with analytically
 known means, scales and all 64 correlations. It uses the same RSS ceiling and
 requires less than 128 MiB growth from iteration three to ten, without exposed
 GC or special V8 flags. This catches facade retention missed by the simple loop.
-Run the ordinary gate first. A separate regression repeats the exact profile
+Run the ordinary gate first. A separate regression repeats the workload
 in a fresh process with background marking disabled. A third process
 keeps 1.2 million small JS objects reachable to exercise serial marking
 with more work per cycle. All three runs retain the
-same inputs, three event-loop turns, ten samples, numerical assertions,
+same inputs, three event-loop turns, ten batches, numerical assertions,
 768 MiB absolute RSS and 128 MiB growth limits. A fourth process copies
 a 900,000-by-8 Float64 input three times after import. Four logical owners
 arrive in rapid succession without the time spent computing statistics.
 Apply the same ten batches, event-loop turns, peak and warm-growth checks.
 The error includes the runtime, batch number and samples up to the failure.
+
+#### Windows Node 26 serial marking
+
+On Windows x64 Node 26 the serial `composition` child also samples RSS
+immediately after computation, before the three turns. Both readings must
+stay below 768 MiB. Compare every batch from 4 through 10 to batch 3 at
+each boundary. Growth of 128 MiB or more fails. The only baseline
+adjustment applies after the turns. If batch 3 is at least 128 MiB below
+**both** earlier readings, use the lower of those two readings for that
+boundary. Keep the unadjusted batch 10 minus batch 3 delta in
+`growth.afterYield`. The pre-turn baseline never changes. The ordinary,
+live-object, copy-burst and 100-batch checks keep their existing rules.
+
+On Node 26.8.1 the original diagnostic failed in six of ten fresh
+processes. In each failure the native ledger showed zero live backing
+bytes at batch 3 and 256,001,152 at batch 10. The 244 MiB swing matched
+one batch of four matrices released early by the collector. The ledger
+does not establish a growing live set. The regression tests exercise this
+dip, missing corroboration, the absolute ceiling and a rise at either
+boundary that disappears before batch 10.
+
+Local retest in `target/mem26` used 40 serial runs, ten ordinary runs
+and ten additional serial runs with the ledger. All passed. The largest
+pre-turn growth was 0.25 MiB. No paired run needed the baseline adjustment.
+Both 100-batch schedules grew about 2 MiB, with 8,000 exact comparisons
+each. Six fresh processes per timing variant alternated the original
+and paired sampler on the same library build. Across 60 batches per
+variant, median compute time was 109.9 and 111.1 ms respectively, with
+p95 of 122.6 and 119.5 ms. Timers exclude memory sampling. This change
+affects test diagnostics only. Collection timing can still vary.
 
 ```sh
 node tests/support/native-memory-child.mjs composition
@@ -876,6 +906,44 @@ builds gave exact results and recovered after every failure. Each request
 still imports and exports 800,000 bytes per direction. Deferred work is
 included in the export timer, so compare complete requests. These local
 results do not qualify a release or change the preview worker limits.
+
+### Linux Node 22 native regression memory
+
+The local x64 qualification of `42f1453` saw 133.1 MiB growth from
+request 1 to 5,000. One of four repeats exceeded 128 MiB on each of
+`7a53a67` and `42f1453`. Use the native regression command above with
+`--long`. Retain each process exit and its JSON, including failed runs.
+
+The two shifts, multiplication and two additions previously created five
+native output vectors per request. On Linux x64 Node 22, a scalar
+subtraction on a fresh private Float64 vector of at least 65,536 elements
+now snapshots the values once. Matching operations share those immutable
+bytes. Each export evaluates its own prefix in order. Other operations
+materialize their operand first. Avoid rewriting this as slope times input
+plus intercept, which loses precision on shifted data.
+
+Local Ubuntu WSL2, Node 22.22.2, 100,000 rows per call. The installed
+control and development copy used the same native binary and client.
+Only the compiled stable API differed. Six fresh processes per version
+ran in ABBA, BAAB, BAAB order, with A as the control. These are medians
+of the per-process measurements after the original 100-call warm-up.
+
+| Metric | Control | Fused |
+| --- | ---: | ---: |
+| Median request, ms | 0.716 | 0.385 |
+| p95 request, ms | 1.103 | 0.879 |
+| Process peak RSS, MiB | 207.9 | 179.4 |
+| RSS growth from request 1, MiB | 92.1 | 82.6 |
+| RSS growth from request 100, MiB | 14.5 | 10.9 |
+
+All six controls passed in this series. An earlier control reached
+132.3 MiB growth. Across the six paired and six additional fused runs,
+growth from request 1 stayed at 77.1–88.3 MiB. All 60,000 revised calls
+returned exact predictions and residuals with 600 successful recoveries.
+The separate diagnostic retaining all intermediate results counted 100
+native scalar calls for 20 control chains and zero for the fused chains.
+Local logs are in `target/reg22`. Repeat on rebuilt packages before
+release. The earlier qualification evidence remains tied to its commit.
 
 ### Linux and macOS regression comparison
 

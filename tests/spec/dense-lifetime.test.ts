@@ -152,6 +152,33 @@ it('centered affine chains round every operation before independent export', () 
   expect(np.toTypedArray(scaled)[2]).toBe(1);
 });
 
+it('keeps centered vector branches independent through partial reads, writes and fallback', () => {
+  const n = 100000;
+  const values = new Float64Array(n + 2).fill(12).subarray(1, n + 1);
+  const input = np.fromFloat64Array(values, [n]);
+  const shifted = np.subtract(input, 8);
+  const centered = np.subtract(shifted, 1);
+  const scaled = np.multiply(centered, 2);
+  const offset = np.add(scaled, 0.5);
+  const result = np.add(offset, 100);
+  values.fill(0);
+  write(input, [0], 9);
+  write(centered, [1], 15);
+  const target = new Float64Array(n + 2).fill(-1);
+  const view = target.subarray(1, n + 1);
+  for (const [branch, value] of [[shifted, 4], [scaled, 6], [offset, 6.5], [result, 106.5]] as const) {
+    expect(np.copyToFloat64Array(branch, view)).toBe(view);
+    expect(view.every(x => x === value)).toBe(true);
+    np.toTypedArray(branch).fill(NaN);
+    expect(branch.item([0])).toBe(value);
+  }
+  expect(target[0]).toBe(-1);
+  expect(target[n + 1]).toBe(-1);
+  expect(centered.item([1])).toBe(15);
+  expect(np.divide(np.subtract(input, 1), 2).item([0])).toBe(4);
+  expect(np.subtract(20, np.subtract(input, 1)).item([1])).toBe(9);
+});
+
 it('handles offset scalar operations in both orders with independent exports', () => {
   const data = Float64Array.of(99, -0, 3, -7, Infinity, -Infinity, NaN, Number.MIN_VALUE, 9, 2);
   const a = np.fromFloat64Array(data, [data.length]).getItem('1:');
