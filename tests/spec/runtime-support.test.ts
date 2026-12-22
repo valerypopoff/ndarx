@@ -268,6 +268,7 @@ describe('runtime support contract', () => {
         'npm run typecheck:public', 'npm run typecheck:harness', 'npm run runtime:check',
         'npm run test:ci', 'node examples/preprocess.mjs', 'node examples/preprocess-worker.mjs',
         'node examples/interop.mjs', 'node examples/matrix.mjs',
+        'npm run package:loader', 'npm run test:app',
       ] : [
         'npm run package:loader', 'npm run build:ts', 'npm run package:verify',
         'cargo --version', 'cargo fetch --locked', 'npm run test:ci',

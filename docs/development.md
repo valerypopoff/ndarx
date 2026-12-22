@@ -272,7 +272,7 @@ coverage toolchain's transitive `semver` to 7.8.6.
 
 The native and Wasm smoke checks and `npm run test:app` share
 `scripts/packed-consumer.mjs`. Each install exercises 33 CSV, 68 batch,
-67 array workflow and 5 financial tests. The array suite includes the
+73 array workflow and 5 financial tests. The array suite includes the
 camera and regression controls from `tests/support`, plus ranking, meter
 costs, channel spread, depth selection, fallback readings and fault repair.
 Update the explicit file list when adding an application. The preview test
@@ -2168,8 +2168,12 @@ remains on hold. Run `npm ci`, `npm run beta:check` and
 `npm run release:check-tag -- v0.1.0-beta.1` on the clean candidate.
 The last command checks a proposed name without creating a tag.
 `release:check-channel` and the assisted operator remain closed to beta.
-Keep alpha-only record fixtures on an explicit alpha version and require
-rejection of beta records in `tests/spec/candidate-record.test.ts`.
+Keep the synthetic retained archives in `tests/support/retained-archive-fixture.mjs`
+on an explicit alpha version. Run `npm run bench:diagnostic:test` for the
+three collector integrations and keep the beta rejection checks in
+`tests/spec/candidate-record.test.ts`. On Linux, run the runtime support
+tests with Bash to exercise the macOS runner script through the final
+loader and standalone application checks. This tests the script only.
 
 1. The [beta workflow](../.github/workflows/beta.yml) runs on a push to
    `codex/beta1-rehearsal`. Retain the run URL, source SHA, `beta-archives`

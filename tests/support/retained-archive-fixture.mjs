@@ -90,6 +90,8 @@ export async function writeRetainedArchiveFixture({
   const releaseDirectory = join(root, 'release-packages');
   await mkdir(releaseDirectory, { recursive: true });
   const rootManifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+  // These synthetic archives exercise the alpha-only candidate recorder, even on a beta checkout.
+  rootManifest.version = '0.1.0-alpha.1';
   rootManifest.dependencies = {};
   delete rootManifest.devDependencies;
   rootManifest.optionalDependencies = platformOptionalDependencies(
