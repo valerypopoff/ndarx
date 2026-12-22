@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   packages:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     name: Apple Silicon Node 22 and 24
     steps:
@@ -16,8 +16,12 @@ jobs:
       - name: Verify runner and archives
         run: |
           sw_vers
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
           test "$(uname -m)" = arm64
           shasum -a 256 -c SHA256SUMS
+          tar xf input/cli.tar -C "$RUNNER_TEMP"
+          echo "npm_execpath=$RUNNER_TEMP/npm/bin/npm-cli.js" >> "$GITHUB_ENV"
+          echo "INVENTORY=fcd531454bf20910dd82525055cfa5c792d23040c990960155d4b0a7836bfdd2" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           architecture: arm64
@@ -28,7 +32,8 @@ jobs:
           set -euo pipefail
           test "$(node -p process.arch)" = arm64
           test "$(node -p "process.versions.node.split('.')[0]")" = 22
-          sh run-mac.sh | tee receipt-22.json
+          test "$(node "$npm_execpath" --version)" = 11.19.1
+          node input/test.mjs darwin-arm64 22 lifecycle | tee receipt-22.json
           node -e "const r=require('./receipt-22.json');require('node:assert/strict').equal(r.checks.length,2)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -46,7 +51,8 @@ jobs:
           set -euo pipefail
           test "$(node -p process.arch)" = arm64
           test "$(node -p "process.versions.node.split('.')[0]")" = 24
-          sh run-mac.sh | tee receipt-24.json
+          test "$(node "$npm_execpath" --version)" = 11.19.1
+          node input/test.mjs darwin-arm64 24 lifecycle | tee receipt-24.json
           node -e "const r=require('./receipt-24.json');require('node:assert/strict').equal(r.checks.length,2)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
