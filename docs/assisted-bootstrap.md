@@ -77,7 +77,11 @@ high severity entries. The direct advisories were in tar 7.5.22, glob 13.0.6
 and minimatch 10.2.5. The remaining ten were dependency chains. Those versions
 come inside the npm distribution. The [assembler](../tools/assisted-bootstrap/cli/install.mjs)
 verifies its original SHA-512 before parsing, extracts only CLI code, metadata
-and license, and excludes the entire bundled dependency tree. The separate
+and license, and excludes the entire bundled dependency tree. It omits
+the unused `npm init` command and its `init-package-json` dependency to
+keep [the promzard advisory](https://github.com/advisories/GHSA-fc4x-77cm-c82f)
+out of the maintainer CLI. The assembler checks all other dependencies
+against the pinned upstream manifest. Keep both lock audits enabled. The separate
 [lock](../tools/assisted-bootstrap/cli/package-lock.json) supplies the runtime,
 including tar 8.1.9, glob 15.0.5 and minimatch 11.0.13. The protected signing
 job uses its own Sigstore lock and never installs this release CLI.

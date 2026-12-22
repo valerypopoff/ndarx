@@ -16,7 +16,7 @@ export function verifySource(bytes) {
 }
 
 export function includeSource(path, entry) {
-  return entry.type === 'File' &&
+  return entry.type === 'File' && path !== 'package/lib/commands/init.js' &&
     /^package\/(?:LICENSE|package\.json|bin\/npm-cli\.js|lib\/(?:[\w-]+\/)*[\w.-]+\.js)$/.test(path) &&
     !path.split('/').includes('node_modules');
 }
@@ -61,7 +61,10 @@ async function install() {
     const { dependencies, overrides } = JSON.parse(await readFile(join(root, 'package.json')));
     assert.equal(manifest.name, 'npm');
     assert.equal(manifest.version, version);
-    assert.deepEqual(dependencies, { ...manifest.dependencies, ...overrides });
+    // npm init is the only command that uses init-package-json and promzard.
+    const { 'init-package-json': initializer, ...commands } = manifest.dependencies;
+    assert.equal(initializer, '^9.0.0');
+    assert.deepEqual(dependencies, { ...commands, ...overrides });
     await readFile(join(dir, 'bin/npm-cli.js'));
     await rename(dir, join(modules, '.ndarx-cli'));
   } finally {

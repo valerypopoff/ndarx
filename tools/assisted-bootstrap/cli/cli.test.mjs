@@ -22,7 +22,7 @@ test('pin source and exclude bundled dependencies and links', () => {
   assert.throws(() => verifySource(Buffer.from('different source')), /integrity/);
   const file = {type:'File'};
   assert.ok(includeSource('package/lib/commands/publish.js',file));
-  for (const path of ['package/node_modules/tar/index.js','package/lib/node_modules/a.js',
+  for (const path of ['package/lib/commands/init.js','package/node_modules/tar/index.js','package/lib/node_modules/a.js',
     'package/lib/../a.js','package/lib/x/../../a.js','package/bin/npx-cli.js']) {
     assert.equal(includeSource(path,file),false);
   }
@@ -34,7 +34,11 @@ test('release commands load against the patched lock without bundled modules', a
   const lock = JSON.parse(await readFile(new URL('./package-lock.json',import.meta.url)));
   const upstream = require('../package.json');
   assert.equal(upstream.version,'12.2.3');
-  assert.deepEqual(metadata.dependencies,{...upstream.dependencies,...metadata.overrides});
+  const { 'init-package-json': initializer, ...commands } = upstream.dependencies;
+  assert.equal(initializer, '^9.0.0');
+  assert.deepEqual(metadata.dependencies,{...commands,...metadata.overrides});
+  assert.ok(!Object.keys(lock.packages).some(name => /\/(?:init-package-json|promzard)$/.test(name)));
+  await assert.rejects(readFile(new URL('./node_modules/.ndarx-cli/lib/commands/init.js',import.meta.url)),{code:'ENOENT'});
   for (const [name,version] of Object.entries(metadata.overrides)) {
     assert.equal(require.resolve(name),createRequire(import.meta.url).resolve(name));
     assert.equal(lock.packages['node_modules/'+name].version,version);
