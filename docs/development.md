@@ -288,6 +288,14 @@ and a populated cache. See [standalone installation](getting-started.md#run-outs
 
 ## Required local checks
 
+Run `npm run adapter:check` on freshly built bindings and
+`node scripts/check-alpha-backend-parity.mjs` with both runtimes present.
+Both backends must expose the percentile functions that accept a missing-data
+policy. `selectDenseXYZ` is an optional Wasm accelerator. Keep the randomized
+fixture limit at 16 KiB per record so the complete corpus and the 4 MiB
+allowance for direct cases and metadata fit the 16 MiB process output cap.
+Regenerate fixtures in a separate clean checkout when checking identity.
+
 After building both backends, run `npm run beta:preflight` from the checkout
 with npm dependencies cached, including TypeScript, Node types and fft.js.
 It runs offline and checks policy, inventory, API reference, docs and archive
@@ -318,6 +326,7 @@ cargo check --locked -p ndarx-core --no-default-features --features faer-backend
 npm run build:ts
 npm run api:check
 npm run adapter:check
+node scripts/check-alpha-backend-parity.mjs
 npm run typecheck:public
 npm run typecheck:harness
 npm run runtime:check

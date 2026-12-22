@@ -18,7 +18,7 @@
     "totalCases": 462,
     "maxOperandElements": 256,
     "maxRank": 3,
-    "maxRecordBytes": 32768,
+    "maxRecordBytes": 16384,
     "families": [
       {
         "id": "construction",
