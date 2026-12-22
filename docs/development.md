@@ -2298,7 +2298,7 @@ the original attempts.
 
 Use repository URLs for examples and documentation outside the package.
 `node scripts/check-doc-links.mjs` resolves root README links under
-`codex/beta1-rehearsal` and the pinned `6909566` revision against the
+`codex/beta1-rehearsal` and the pinned `ade0652` candidate and `6909566` kit revisions against the
 local source and checks case and headings. This does not verify live
 content. Update the checker's repository link list when repinning the
 README to the shipping documentation. Run `npm run package:verify` after the

@@ -18,10 +18,10 @@ for local evaluation. Publication remains on hold.
   [future npm install](#install-and-run) is unavailable today.
 
 Run `node -p "require('ndarx').showRuntime().package"` after setup.
-The linked GitHub guides and examples describe the verified `6909566`
-kit. A modified checkout can report the same version with a null build
-identity. For that build use its own `docs/getting-started.md`,
-`docs/api-reference.md` and `docs/compatibility.md`.
+The linked guides and nine recipes use the candidate's source snapshot.
+The earlier evaluation kit (`6909566`) shares the version string. Use its
+[original guide](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/getting-started.md#install-the-beta)
+and the frozen kit column in the API reference for that build.
 
 ## Try it from this checkout
 
@@ -36,7 +36,7 @@ npm run recipes -- --find np.linalg.lstsq
 ```
 
 **Run your first example.**
-With Node.js 22, 24 or 26, npm, rustup and a [native build toolchain](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/getting-started.md#prerequisites),
+With Node.js 22, 24 or 26, npm, rustup and a [native build toolchain](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/getting-started.md#prerequisites),
 run these commands in the repository root.
 
 ```sh
@@ -100,12 +100,12 @@ Use `showRuntime()` to inspect the selected backend, version and fallback
 reason. For repeated large workloads, require `tier === 'native'` at startup.
 For bounded fallback, install with `--omit=optional` in a fresh project.
 
-The [installation guide](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/getting-started.md#install-the-beta) covers
-failure recovery and local archives. The [API reference](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/api-reference.md)
+The [installation guide](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/getting-started.md#install-the-beta) covers
+failure recovery and local archives. The [API reference](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/api-reference.md)
 lists supported operations. `ndarx/experimental` can change without notice.
 Float64 is the default. Float32 support depends on the operation. Numerical
 checks include fixtures generated with NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim -->.
-See [support and limitations](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/beta.md) before deploying.
+See [support and limitations](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/beta.md) before deploying.
 
 ## Start a standalone TypeScript app
 
@@ -123,7 +123,7 @@ lockfile and local package archives in `vendor/`. Keep those archives
 when moving it to another folder on the same platform. A native build
 needs both the library and its platform package. Packing only the root
 after `build:debug` leaves the app without a runtime.
-See [Wasm and reinstall instructions](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/getting-started.md#run-outside-the-checkout).
+See [Wasm and reinstall instructions](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/getting-started.md#run-outside-the-checkout).
 
 ## Choose a TypeScript recipe
 
@@ -133,13 +133,9 @@ or run `npm run recipes -- --find conditioning` before building. Replace
 `npm run recipes -- --list`. After building, run `npm run recipes -- fit`
 for one example or `npm run recipes` for all nine.
 
-**With the frozen kit**, use the seven links below, pinned to `6909566`.
-Both builds report `0.1.0-beta.1`. The current `align`, `rank` and `fit`
-files also run with that kit. For `clean`, `filter`, `project` and `repair`,
-choose the matching file below. Run `npm run recipes -- camera` and
-`npm run recipes -- embeddings` only in the checkout. The latter keeps
-a matrix in a Node worker, scores a batch of queries and returns matching
-IDs. These distinctions apply to both native and Wasm.
+**With the candidate archives**, use the nine TypeScript files below.
+They support native and Wasm. The earlier kit runs the current `align`,
+`rank` and `fit` examples. Use the original files for its other four recipes.
 
 The checkout adds depth selection with `selectFloat32Rows`, reusable
 `filterFiniteFloat64` output, relative projection centering and per-channel
@@ -150,17 +146,19 @@ alignment and `filterFloat64Frame`. Prepare again when either clock changes.
 
 | I need to | Recipe | What saves work |
 | --- | --- | --- |
-| Repair a sensor stream and count faults | [`repair`](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/repair.ts) | `nanToNumWithCounts` writes into reusable storage. `rmsColumns` reads that buffer directly. |
-| Drop incomplete rows without shifting labels | [`align`](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/align.ts) | Reuse one row mask and select the model columns while filtering Float32 data. |
-| Substitute backup readings and keep targets and IDs aligned | [`clean`](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/clean.ts) | `readFiniteColumns` reads a resident table into one reusable buffer per output column. |
-| Rank alerts without separating IDs and scores | [`rank`](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/rank.ts) | Scoped `argsort` chooses the key layout. `readRows` exports the ordered rows. |
-| Summarize projected sensor energy | [`project`](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/project.ts) | `projectionMeanSquareFloat64` avoids storing a full score matrix. |
-| Filter successive real signal frames | [`filter`](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/filter.ts) | Reuse the frequency response and output of `filterFloat64Frame`. |
-| Fit a line with an intercept and predict batches | [`fit`](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/examples/recipes/fit.ts) | Check rank and conditioning, then read two coefficients once for raw predictions. |
+| Repair a sensor stream and count faults | [`repair`](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/examples/recipes/repair.ts) | `nanToNumWithCounts` writes into reusable storage. `rmsColumns` reads that buffer directly. |
+| Drop incomplete rows without shifting labels | [`align`](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/examples/recipes/align.ts) | Reuse one row mask and select the model columns while filtering Float32 data. |
+| Substitute backup readings and keep targets and IDs aligned | [`clean`](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/examples/recipes/clean.ts) | `readFiniteColumns` reads a resident table into one reusable buffer per output column. |
+| Rank alerts without separating IDs and scores | [`rank`](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/examples/recipes/rank.ts) | Scoped `argsort` chooses the key layout. `readRows` exports the ordered rows. |
+| Summarize projected sensor energy | [`project`](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/examples/recipes/project.ts) | `projectionMeanSquareFloat64` avoids storing a full score matrix. |
+| Filter successive real signal frames | [`filter`](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/examples/recipes/filter.ts) | Reuse the frequency response and output of `filterFloat64Frame`. |
+| Fit a line with an intercept and predict batches | [`fit`](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/examples/recipes/fit.ts) | Check rank and conditioning, then read two coefficients once for raw predictions. |
+| Select depth-camera samples | [`camera`](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/examples/recipes/camera.ts) | `selectFloat32Rows` keeps the selected rows in Float32. |
+| Search embeddings in batches | [`embeddings`](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/examples/recipes/embeddings.ts) | Keep the matrix in a worker and send only the queries and matching IDs. |
 
-See [how to choose storage](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/getting-started.md#choose-an-execution-path),
-[NumPy equivalents](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/getting-started.md#port-a-numpy-workflow) and
-the [API reference](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/api-reference.md). For a larger application,
+See [how to choose storage](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/getting-started.md#choose-an-execution-path),
+[NumPy equivalents](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/getting-started.md#port-a-numpy-workflow) and
+the [API reference](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/api-reference.md). For a larger application,
 run `node examples/array-apps/run.mjs signal 1` to find a 60 Hz vibration.
 Use `npm run build` for performance measurements.
 
@@ -178,13 +176,13 @@ const weights = Float64Array.of(1, -1);
 const energy = projectionMeanSquareFloat64(samples, 2, weights);
 ```
 
-See [Float64 workflows](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/development.md#float64-workflows)
+See [Float64 workflows](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/development.md#float64-workflows)
 for filtering, caller-owned output and temporary array lifetimes.
 
 ## Development
 
-See the [build and test guide](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/development.md#clean-setup) and
-[the development plan](https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/plan.md#execution-queue). Report a small reproducer
+See the [build and test guide](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/docs/development.md#clean-setup) and
+[the development plan](https://github.com/valerypopoff/ndarx/blob/ade065211d6e251abce4ca34f889d126acd4059e/plan.md#execution-queue). Report a small reproducer
 with the backend, Node version, input dtype and shape.
 
 ## License
