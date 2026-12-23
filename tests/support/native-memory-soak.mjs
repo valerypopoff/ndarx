@@ -66,7 +66,7 @@ export function analyticComposition(np, rows, onPhase) {
   return { maximumError, checkedValues };
 }
 
-// On Windows Node 26 serial marking can finalize all four matrices at
+// On Windows Node 24 and 26 serial marking can finalize all four matrices at
 // the third yield alone. Check the same batch boundaries before yielding
 // and retain the raw post-yield delta even when that baseline dips.
 export function compositionGrowth(samples) {

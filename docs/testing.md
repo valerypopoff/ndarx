@@ -486,9 +486,9 @@ arrive in rapid succession without the time spent computing statistics.
 Apply the same ten batches, event-loop turns, peak and warm-growth checks.
 The error includes the runtime, batch number and samples up to the failure.
 
-#### Windows Node 26 serial marking
+#### Windows Node 24 and 26 serial marking
 
-On Windows x64 Node 26 the serial `composition` child also samples RSS
+On Windows x64 Node 24 and 26 the serial `composition` child also samples RSS
 immediately after computation, before the three turns. Both readings must
 stay below 768 MiB. Compare every batch from 4 through 10 to batch 3 at
 each boundary. Growth of 128 MiB or more fails. The only baseline
@@ -497,6 +497,12 @@ adjustment applies after the turns. If batch 3 is at least 128 MiB below
 boundary. Keep the unadjusted batch 10 minus batch 3 delta in
 `growth.afterYield`. The pre-turn baseline never changes. The ordinary,
 live-object, copy-burst and 100-batch checks keep their existing rules.
+
+On Windows Node 24.15.0 the first two post-turn samples were about 368 MiB,
+batch 3 fell to 124 MiB and batches 4 through 10 returned to about 368 MiB.
+The original post-turn check reported 244 MiB growth. It did not sample
+before yielding, so only a new paired run can verify that boundary.
+The child integration test now verifies the paired report on both versions.
 
 On Node 26.8.1 the original diagnostic failed in six of ten fresh
 processes. In each failure the native ledger showed zero live backing

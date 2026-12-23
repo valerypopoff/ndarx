@@ -170,7 +170,7 @@ if (mode === 'ledger-worker') {
   const diagnostic = traceBatch ? require(join(packageRoot, 'index.js')) : undefined;
   const copyBurst = mode === 'copy-burst';
   const paired = mode === 'composition' && process.platform === 'win32' && process.arch === 'x64'
-    && process.versions.node.startsWith('26.') && process.execArgv.includes('--no-concurrent-marking');
+    && /^(24|26)\./.test(process.versions.node) && process.execArgv.includes('--no-concurrent-marking');
   if (copyBurst || mode === 'composition-marking') {
     assert.ok(process.execArgv.includes('--no-concurrent-marking'));
   }

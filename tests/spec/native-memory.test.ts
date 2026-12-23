@@ -139,7 +139,12 @@ describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', ()
   }, 65_000);
 
   it('bounds the same composition when V8 cannot mark on background threads', () => {
-    expect(run('composition', '--no-concurrent-marking').samples).toHaveLength(10);
+    const report = run('composition', '--no-concurrent-marking');
+    expect(report.samples).toHaveLength(10);
+    if (process.platform === 'win32' && process.arch === 'x64' && /^(24|26)\./.test(process.versions.node)) {
+      expect(report.growth).toEqual(compositionGrowth(report.samples));
+      expect(report.growth.passes).toBe(true);
+    }
   }, 65_000);
 
   it('reclaims old native batches during serial marking of a live JS object graph', () => {
