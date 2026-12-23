@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -80,8 +81,19 @@ test('only npm 10 may retain a same-architecture alternate Linux libc on restore
 
 test('beta rehearsal stays on a test branch without publishing authority', () => {
   const workflow = readFileSync(new URL('../.github/workflows/beta.yml', import.meta.url),'utf8').replaceAll('\r\n','\n');
-  assert.match(workflow, /on:\n  push:\n    branches: \[codex\/beta1-rehearsal\]\n\npermissions:\n  contents: read\n\n/);
-  assert.doesNotMatch(workflow, /: write\b|secrets\.|id-token:|npm publish|npm dist-tag|environment:|git push/);
+  assert.match(workflow, /on:\n  push:\n    branches: \[codex\/beta-attest\]\n\npermissions:\n  contents: read\n\n/);
+  const [build, protectedJobs, extra] = workflow.split('\n  attest:\n');
+  assert.equal(extra, undefined);
+  const [signing, verification] = protectedJobs.split('\n  verify-provenance:\n');
+  assert.doesNotMatch(build + verification, /: write\b|id-token:|environment:/);
+  assert.doesNotMatch(workflow, /secrets\.|npm (publish|dist-tag|stage|login)|git push|NODE_AUTH_TOKEN|NPM_TOKEN/i);
+  assert.match(signing, /needs: \[assemble-packages, verify\]/);
+  assert.match(signing, /environment: beta-attestation-rehearsal\n    permissions:\n      contents: read\n      id-token: write\n      attestations: write\n/);
+  assert.doesNotMatch(signing, /checkout@|npm |node |uses: \.\//);
+  // Pin all privileged steps, including subject validation, for explicit review.
+  assert.equal(createHash('sha256').update(signing).digest('hex'), 'cc2b58be64a975302e6b5f71da7e04988cd458aa8b7268f89d2b34fa37a7ec25');
+  assert.match(verification, /gh attestation verify/);
+  assert.match(verification, /--source-digest "\$GITHUB_SHA" --source-ref "\$GITHUB_REF" --deny-self-hosted-runners/);
   assert.equal(workflow.match(/npm run release:pack /g)?.length, 1);
   assert.match(workflow, /node scripts\/check-beta\.mjs results "\$GITHUB_SHA" "\$DIGEST"/);
 });

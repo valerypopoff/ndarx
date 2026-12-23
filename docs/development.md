@@ -2484,3 +2484,4 @@ without running them. A separate read-only job verifies each subject against
 the signed bundle, workflow, source revision and ref on GitHub-hosted runners.
 Retain beta-archives, beta-reports, beta-provenance and beta-attestation-checks.
 This exercise grants no npm approval. Never reuse an older candidate receipt.
+Run `npm run beta:check` before dispatch. Review every privileged step before updating the signing job digest pinned in the policy test.
