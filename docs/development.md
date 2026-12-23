@@ -2473,3 +2473,14 @@ upgrade testing and bootstrap with the maintainer. The
 and [campaign controls](qualification-campaign.md) apply to a specific
 reviewed revision. Workflow changes affecting runner counts or time limits
 require updated cost estimates and workflow policy tests.
+
+## Protected build attestation rehearsal
+
+On `codex/beta-attest`, review the exact source and manifest in the run summary
+after all 21 installation checks. Only the owner may approve the dedicated
+`beta-attestation-rehearsal` environment. Limit it to this branch and disable
+administrator bypass. The signing job checks the eight retained tarballs
+without running them. A separate read-only job verifies each subject against
+the signed bundle, workflow, source revision and ref on GitHub-hosted runners.
+Retain beta-archives, beta-reports, beta-provenance and beta-attestation-checks.
+This exercise grants no npm approval. Never reuse an older candidate receipt.
