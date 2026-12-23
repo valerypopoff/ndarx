@@ -258,6 +258,40 @@ materialization the facade drops its pending state. A failed conversion
 leaves its inputs usable. Other operations, unsupported layouts and older
 adapters use the existing eager kernels.
 
+### Native regression vectors on Linux x64
+
+On Node 22 and 26, a right-hand scalar subtraction can start a deferred
+sequence on a fresh private Float64 vector of at least 65,536 elements.
+Only prefixes of `--*++` qualify. Each step has its own scalar list.
+Preserve both shifts and the two additions in order, including the
+rounding of every intermediate. An unsupported operation materializes
+the observed branch.
+
+Node 26 with native `copyF64Into` can keep the original owner private
+outside an experimental arena. No backend handle or view may have
+escaped. A branch keeps that owner alive. Full predictions and writes into
+caller-provided buffers copy the input into the final independent destination
+and apply the operations in place. A direct typed export of the original
+is also a copy. Any access to the original through its internal array
+getter ends eligibility for sharing. If a branch
+already captured it, the getter first copies the owner, even when called
+through a borrowed method. This keeps later writes through aliases out of
+existing predictions. The ordinary private vector path on Node 22 and the
+fallback on Node 26 snapshot the values in JavaScript at subtraction.
+
+For the first fresh export after one or two subtractions, Node 26 can
+instead copy the private native source into unpooled scratch of at most
+1 MiB. The loop writes every element of a separate unpooled result in
+order. The two-shift path detaches only its scratch after use. A single
+shift leaves scratch to ordinary GC because early detachment increased
+peak RSS in that workload. Repeated exports, larger vectors and runtimes
+without buffer transfer use native materialization. Caller-owned output,
+the source and any sibling branches are never detached.
+
+Exercise both alias orders, prefix exports and transfers with
+`tests/spec/dense-lifetime.test.ts`. Check memory with the
+[installed regression workload](testing.md#full-size-signal-and-regression-soaks).
+
 ### Large Wasm Float64 vectors
 
 For rank-one `fromFloat64Array` inputs of at least 65,536 elements,

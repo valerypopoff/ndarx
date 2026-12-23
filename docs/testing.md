@@ -945,6 +945,85 @@ native scalar calls for 20 control chains and zero for the fused chains.
 Local logs are in `target/reg22`. Repeat on rebuilt packages before
 release. The earlier qualification evidence remains tied to its commit.
 
+### Linux Node 26 native regression memory
+
+On Ubuntu WSL2 x64 with Node 26.15.1, local qualification of `db47ac4`
+saw 140.64 MiB growth over 1,000 requests. All 12 immediate repeats passed.
+Reproduce with the [full-size regression workload](#full-size-signal-and-regression-soaks)
+and keep failed processes in the comparison. Extending the Node 22 host
+snapshot approach still exceeded the limit once in 30 concurrent processes.
+The [private native owner](storage-invariants.md#native-regression-vectors-on-linux-x64)
+avoids the extra snapshot without delaying unrelated native imports.
+
+The control and revised consumer differed only in compiled `stable-api.js`.
+Both used the same installed native binary, 100,000 rows per request,
+default allocator and ordinary GC. Run four fresh processes per side in
+balanced order for each sequential case. For contention pin both the
+worker process and a CPU-bound Node process to CPU 4. For concurrency
+run 12 waves with three controls and three revised processes together,
+alternating launch order. Values are medians of per-process measurements
+in control / revised order. Growth is the **maximum** from request 1.
+
+| Schedule | Median ms | p95 ms | Peak RSS MiB | Max growth MiB | Failures |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 0.716 / 0.329 | 1.120 / 0.710 | 240.6 / 200.6 | 129.7 / 93.0 | 1 / 0 |
+| 5,000 | 0.723 / 0.337 | 1.141 / 0.974 | 240.5 / 176.7 | 122.7 / 87.0 | 0 / 0 |
+| 1,000 contended | 0.710 / 0.331 | 4.670 / 0.804 | 181.7 / 180.5 | 82.3 / 89.4 | 0 / 0 |
+| 1,000 concurrent | 0.807 / 0.428 | 2.519 / 1.456 | 237.8 / 190.0 | 131.2 / 96.2 | 3 / 0 |
+
+All 64,000 revised requests returned exact predictions, residuals, fit
+and RMSE, including 640 recoveries. Maximum growth from request 100 was
+16.0 MiB. A separate 24-request diagnostic kept all 120 intermediates
+alive. Native scalar calls fell from 120 to zero and RSS growth from
+114.4 to 42.3 MiB. This isolates allocation pressure. It does not establish
+a leak or bound RSS on other systems.
+
+### Linux Node 26 standalone subtraction
+
+The preceding revision materialized one or two native subtractions for
+fresh exports. Compare it with the [bounded scratch path](storage-invariants.md#native-regression-vectors-on-linux-x64)
+using installed consumers with the same native binary. Time import through
+fresh export of 100,000 Float64 values. Use separate processes with ordinary
+GC, 100 warm-up requests, then 500 measurements. The mixed control alternates
+the two lengths for 1,800 total requests and verifies every value after timing.
+
+```sh
+node tests/support/regression-shifts.mjs "$consumer" 1
+node tests/support/regression-shifts.mjs "$consumer" 2
+node tests/support/regression-shifts.mjs "$consumer" mixed
+```
+
+Repeat with `taskset -c 4` on a host with CPU 4 available. On Ubuntu WSL2 x64
+Node 26.15.1, eight processes per side in balanced order gave these medians
+of per-process results. Each cell shows previous / revised.
+
+| Subtractions | CPU | Median ms | p95 ms | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: |
+| One | Unrestricted | 0.228 / 0.213 | 0.578 / 0.569 | 160.1 / 157.2 |
+| Two | Unrestricted | 0.324 / 0.167 | 0.813 / 0.374 | 175.8 / 172.5 |
+| One | Pinned | 0.230 / 0.203 | 0.597 / 0.450 | 142.9 / 139.9 |
+| Two | Pinned | 0.313 / 0.160 | 1.071 / 0.332 | 144.7 / 136.3 |
+
+The small unrestricted one-step p95 difference varied across trials.
+Treat that case as comparable. Early detachment of single-shift scratch
+raised peak RSS in exploratory runs. In-place JS subtraction alone raised
+the pinned peak to about 170 MiB.
+
+A separate run of the mixed control used four processes per side on each
+schedule. All 14,400 revised batches matched at every position. Unrestricted
+p95 fell from 0.684 to 0.538 ms and median peak RSS from 168.4 to 160.6 MiB.
+Pinned p95 fell from 0.610 to 0.371 ms while median peak RSS rose from
+150.9 to 154.0 MiB. These runs include verification outside the timer.
+
+The complete model still uses its existing direct output path. All 30
+revised application processes passed across short, sustained, contended
+and concurrent schedules, with 46,000 exact batches and 460 recoveries.
+Maximum growth was 102.1 MiB. The 5,000-batch median / p95 changed from
+0.327 / 0.717 to 0.334 / 0.664 ms. Short-run p95 moved from 0.766 to
+0.811 ms. Local logs under `target/reg26` use `accepted*` for the earlier
+regression comparison and `shift*` for this follow-up. Repeat on rebuilt
+archives before using the results for a release.
+
 ### Linux and macOS regression comparison
 
 The [comparison snapshot](https://github.com/valerypopoff/ndarx/tree/408beecf62d8bf2c1a74fc0f9135bd4bcd028ae6)

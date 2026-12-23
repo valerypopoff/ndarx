@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as loader from '../../js/loader.js';
 import * as np from '../../js/index.js';
 import { unwrapSupportedArray } from '../../js/supported-facade-internal.js';
 
@@ -150,6 +151,117 @@ it('centered affine chains round every operation before independent export', () 
   actual.fill(42);
   expect(np.toTypedArray(output)[2]).toBe(0);
   expect(np.toTypedArray(scaled)[2]).toBe(1);
+});
+
+it('avoids native scalar temporaries for large Linux regression batches', () => {
+  if (np.tier !== 'native' || process.platform !== 'linux' || process.arch !== 'x64'
+      || !['22', '26'].includes(process.versions.node.split('.')[0])) return;
+  const kernel = vi.spyOn(loader, 'invokeStableScalarBinaryKernel');
+  const method = vi.spyOn(loader, 'invokeStableBackendMethod');
+  try {
+    const predict = (n: number) => {
+      const x = np.fromFloat64Array(new Float64Array(n).fill(10), [n]);
+      const centered = np.subtract(np.subtract(x, 8), 1);
+      return np.toTypedArray(np.add(np.add(np.multiply(centered, 3), 0.5), 100));
+    };
+    expect(predict(65535)[0]).toBe(103.5);
+    expect(kernel).toHaveBeenCalled();
+    kernel.mockClear();
+    method.mockClear();
+    expect(predict(65536)[0]).toBe(103.5);
+    expect(kernel).not.toHaveBeenCalled();
+    // Node 26 copies the private input straight into the final export.
+    if (loader.nativeCopyInto && process.versions.node.startsWith('26.')) {
+      expect(method.mock.calls.filter(call => call[1] === 'toF64TypedArray')).toHaveLength(1);
+    }
+  } finally {
+    method.mockRestore();
+    kernel.mockRestore();
+  }
+});
+
+it('exports short shifts independently before reuse, branching and materialization', () => {
+  const fast = np.tier === 'native' && process.platform === 'linux' && process.arch === 'x64'
+    && process.versions.node.startsWith('26.') && loader.nativeCopyInto;
+  const kernel = vi.spyOn(loader, 'invokeStableScalarBinaryKernel');
+  try {
+    for (const n of [65536, 100000, 131072, 131073]) {
+      const values = new Float64Array(n).fill(2 ** 53);
+      values.set([-0, 0, Number.MIN_VALUE, -Infinity, Infinity, NaN]);
+      const input = np.fromFloat64Array(values, [n]);
+      kernel.mockClear();
+      const a = np.subtract(input, 0);
+      const b = np.subtract(a, 0.25);
+      const first = np.toTypedArray(a);
+      const second = np.toTypedArray(b);
+      if (fast && n <= 131072) expect(kernel).not.toHaveBeenCalled();
+      expect(first.every((v, i) => Object.is(v, values[i] - 0))).toBe(true);
+      expect(second.every((v, i) => Object.is(v, values[i] - 0 - 0.25))).toBe(true);
+      expect(first.buffer).not.toBe(second.buffer);
+      first.fill(17);
+      const moved = structuredClone(second, { transfer: [second.buffer] });
+      expect(second.byteLength).toBe(0);
+      moved.fill(18);
+      const branch = np.multiply(b, 2);
+      expect(np.toTypedArray(a).every((v, i) => Object.is(v, values[i] - 0))).toBe(true);
+      expect(np.toTypedArray(b).every((v, i) => Object.is(v, values[i] - 0 - 0.25))).toBe(true);
+      write(b, [0], 9);
+      expect(np.toTypedArray(branch)[0]).toBe(-0.5);
+      expect(np.toTypedArray(input)[0]).toBe(-0);
+    }
+  } finally {
+    kernel.mockRestore();
+  }
+});
+
+it('isolates regression branches from views obtained before and after capture', () => {
+  const n = 100000;
+  const reshape = np.fromFloat64Array(Float64Array.of(1), [1]).reshape;
+  for (const before of [true, false]) {
+    const source = np.fromFloat64Array(new Float64Array(n).fill(12), [n]);
+    // A borrowed method bypasses the original facade's property getter.
+    const alias = before ? reshape.call(source, [n]) : undefined;
+    const a = np.subtract(source, 2);
+    const b = np.subtract(source, 4);
+    expect(np.toTypedArray(source)[0]).toBe(12);
+    write(alias ?? reshape.call(source, [n]), [0], 99);
+    expect(source.item([0])).toBe(99);
+    expect(np.toTypedArray(a)[0]).toBe(10);
+    expect(np.toTypedArray(b)[0]).toBe(8);
+    expect(np.toTypedArray(np.subtract(source, 4))[0]).toBe(95);
+  }
+});
+
+it('exports every shifted regression prefix into independent storage across the size threshold', () => {
+  const origin = 2 ** 52;
+  for (const n of [65535, 65536, 65537]) {
+    const x = Float64Array.from({ length: n }, (_, i) => origin + i % 31 - 15);
+    x.set([NaN, Infinity, -Infinity, -Number.MAX_VALUE, origin]);
+    const shifted = np.subtract(np.fromFloat64Array(x, [n]), origin);
+    const centered = np.subtract(shifted, 0.25);
+    const scaled = np.multiply(centered, -1.5);
+    const offset = np.add(scaled, 0.125);
+    const result = np.add(offset, 2 ** 40);
+    const expected = x.slice();
+    const scratch = new Float64Array(n);
+    for (const [branch, step] of [
+      [shifted, (v: number) => v - origin],
+      [centered, (v: number) => v - 0.25],
+      [scaled, (v: number) => v * -1.5],
+      [offset, (v: number) => v + 0.125],
+      [result, (v: number) => v + 2 ** 40],
+    ] as const) {
+      for (let i = 0; i < n; ++i) expected[i] = step(expected[i]);
+      const fresh = np.toTypedArray(branch);
+      expect(fresh.buffer.byteLength).toBe(n * 8);
+      const moved = structuredClone(fresh, { transfer: [fresh.buffer] });
+      expect(fresh.byteLength).toBe(0);
+      expect(moved.every((v, i) => Object.is(v, expected[i]))).toBe(true);
+      moved.fill(42);
+      np.copyToFloat64Array(branch, scratch);
+      expect(scratch.every((v, i) => Object.is(v, expected[i]))).toBe(true);
+    }
+  }
 });
 
 it('keeps centered vector branches independent through partial reads, writes and fallback', () => {

@@ -6,6 +6,7 @@ import type {
   SupportedRangeDType,
 } from './dtypes.js';
 import { Buffer } from 'node:buffer';
+import { activeArenaDepth } from './arena.js';
 import { interpolateArrays, interpolatePacket, preparePacketGrid } from './interpolation.js';
 import { inspect, types as nodeTypes } from 'node:util';
 import type { INdArray as InternalNdArray } from './ndarray.js';
@@ -213,10 +214,12 @@ type StableArrayMetadata = Readonly<{
 type StableArrayState = {
   readonly array: InternalNdArray;
   privateVector?: boolean;
+  vectorOwner?: { raw: InternalNdArray; shared: boolean };
   metadata?: StableArrayMetadata;
   pending?: PendingMatrix;
   usedForAdd?: boolean;
   firstBatchExport?: boolean;
+  shortExported?: boolean;
 };
 type DenseMatrix = {
   kind: 'dense';
@@ -228,6 +231,7 @@ type DenseMatrix = {
   statistics?: Map<string, InternalNdArray>;
 };
 type ScalarVector = { kind: 'vector'; data: Float64Array; ops: string; scalars: number[]; filtered?: boolean };
+type NativeAffine = { kind: 'affine'; data: { raw: InternalNdArray; length: number }; ops: string; scalars: number[] };
 const scalarOps = { add: '+', subtract: '-', multiply: '*', divide: '/' } as const;
 // A deferred vector already has a private JS snapshot. Evaluate the
 // centered affine chain directly into its final storage, with the same
@@ -241,22 +245,38 @@ function writeAffine(p: ScalarVector, out: Float64Array): Float64Array {
   return out;
 }
 
-// Linux Node 22 can retain several batches of native scalar temporaries.
+// Linux Node 22 and 26 can retain several batches of native scalar temporaries.
 // Only defer prefixes of the measured chain on fresh owned Float64 vectors.
 const nativeAffine = tier === 'native' && process.platform === 'linux' && process.arch === 'x64'
-  && process.versions.node.startsWith('22.');
+  && (process.versions.node.startsWith('22.') || process.versions.node.startsWith('26.'));
 
-function writeAffinePrefix(p: ScalarVector, out: Float64Array): Float64Array {
+function writeAffinePrefix(p: ScalarVector, out: Float64Array, length = p.data.length): Float64Array {
   if (p.ops === '--*++') return writeAffine(p, out);
-  const [origin, center, slope, offset] = p.scalars;
-  for (let i = 0; i < out.length; i++) {
-    let x = p.data[i] - origin;
-    if (p.ops.length >= 2) x -= center;
-    if (p.ops.length >= 3) x *= slope;
-    if (p.ops.length >= 4) x += offset;
-    out[i] = x;
+  // Select the observed prefix once, including a standalone subtraction.
+  const { data, scalars, ops } = p;
+  const [origin, center, slope, offset] = scalars;
+  if (ops.length === 1) {
+    for (let i = 0; i < length; i++) out[i] = data[i] - origin;
+  } else if (ops.length === 2) {
+    for (let i = 0; i < length; i++) out[i] = data[i] - origin - center;
+  } else if (ops.length === 3) {
+    for (let i = 0; i < data.length; i++) out[i] = (data[i] - origin - center) * slope;
+  } else {
+    for (let i = 0; i < data.length; i++) out[i] = (data[i] - origin - center) * slope + offset;
   }
   return out;
+}
+
+// Capture the intrinsic before exporting any arrays. Node 26 supports
+// transfer, but the ES2022 type declarations predate it.
+const transferScratch = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'transfer')?.value;
+
+// The destination is independent of the private native input. Apply the
+// operations in place only after the complete copy succeeds.
+function readNativeAffine(p: NativeAffine, destination?: Float64Array): Float64Array {
+  if (destination) invokeInternalMethod(p.data.raw, 'copyF64Into', [destination.buffer, destination.byteOffset]);
+  const data = destination ?? invokeInternalMethod<Float64Array>(p.data.raw, 'toF64TypedArray');
+  return writeAffinePrefix({ kind: 'vector', data, ops: p.ops, scalars: p.scalars }, data);
 }
 
 function evaluateVector(p: ScalarVector): Float64Array {
@@ -275,6 +295,7 @@ type PendingMatrix =
   | { kind: 'means'; data: Float64Array }
   | { kind: 'add'; left: InternalNdArray; right: InternalNdArray }
   | ScalarVector
+  | NativeAffine
   | DenseMatrix
   | { kind: 'transpose'; root: StableArrayState }
   | { kind: 'transposeCopy'; source: DenseMatrix }
@@ -408,7 +429,8 @@ function requireArrayDtype(
     return;
   }
   if (state?.pending?.kind === 'projection' || state?.pending?.kind === 'scores' || state?.pending?.kind === 'columns' || state?.pending?.kind === 'means'
-      || state?.pending?.kind === 'dense' || state?.pending?.kind === 'vector' || state?.pending?.kind === 'add') {
+      || state?.pending?.kind === 'dense' || state?.pending?.kind === 'vector'
+      || state?.pending?.kind === 'affine' || state?.pending?.kind === 'add') {
     if (!supported.includes('float64')) dtypeFailure(operation, 'float64', supported);
     return;
   }
@@ -1043,7 +1065,7 @@ function displayShape(state: StableArrayState): readonly number[] {
   const p = state.pending;
   if (!p) return readStableArrayMetadata(state.array).shape;
   switch (p.kind) {
-    case 'vector': case 'means': return [p.data.length];
+    case 'affine': case 'vector': case 'means': return [p.data.length];
     case 'columns': return getArrayShape(p.data);
     case 'projection': return [getArrayShape(p.data)[0], p.weights.length / p.center.length];
     case 'scores': return [p.data.length / p.width, p.width];
@@ -1125,7 +1147,7 @@ for (const name of SUPPORTED_ARRAY_PROPERTIES) {
     get(this: unknown): unknown {
       if (wasmDense || nativeAffine) {
         const state = stateByStableProxy.get(this as object);
-        if (state?.pending?.kind === 'vector') {
+        if (state?.pending?.kind === 'vector' || state?.pending?.kind === 'affine') {
           const { length } = state.pending.data;
           if (name === 'dtype') return 'float64';
           if (name === 'shape') return Object.freeze([length]);
@@ -1318,6 +1340,16 @@ const pendingMatrix = (pending: PendingMatrix, metadata?: StableArrayMetadata): 
           }
         } else if (p.squared) raw = invokeStableBinaryKernel('multiply', p.data, p.data);
         else raw = p.shared ? invokeInternalMethod<InternalNdArray>(p.data, 'copy') : p.data;
+      } else if (p.kind === 'affine') {
+        // Native consumers can use the ordinary subtraction kernels
+        // without an intermediate trip through a JS buffer.
+        if (p.ops.length <= 2) {
+          let value = p.data.raw;
+          for (const scalar of p.scalars) value = invokeStableScalarBinaryKernel('subtract', scalar, value, false);
+          raw = value;
+        } else {
+          raw = internalFromFloat64Array(readNativeAffine(p), [p.data.length]);
+        }
       } else if (p.kind === 'vector') {
         raw = internalFromFloat64Array(p.ops ? evaluateVector(p) : p.data, [p.data.length]);
       } else if (p.kind === 'dense') raw = runDense(p, 'matrix');
@@ -1817,6 +1849,21 @@ function freshVector(raw: InternalNdArray, length: number): SupportedNdArray<'fl
   if (!isTrustedNdArray(raw)) {
     throw new NdarxError('NDARX_E_INTERNAL', '[NDARX_E_INTERNAL] expected a trusted vector owner');
   }
+  if (nativeAffine && nativeCopyInto && process.versions.node.startsWith('26.')
+      && length >= 65536 && activeArenaDepth === 0) {
+    // Only a fresh, unexposed owner may be captured. Once a branch has
+    // captured it, detach the original facade before any backend operation
+    // can expose its storage (including a borrowed prototype method).
+    const state: StableArrayState = {
+      privateVector: true, metadata: vectorMetadata(length), vectorOwner: { raw, shared: false },
+      get array() {
+        if (this.vectorOwner?.shared) raw = invokeInternalMethod<InternalNdArray>(raw, 'copy');
+        this.vectorOwner = undefined;
+        return raw;
+      },
+    };
+    return makeFacade(state) as SupportedNdArray<'float64'>;
+  }
   return makeFacade({ array: raw, privateVector: true, metadata: vectorMetadata(length) }) as SupportedNdArray<'float64'>;
 }
 
@@ -2007,10 +2054,33 @@ export function toTypedArray(
     requireCallArity('toTypedArray', arguments.length, 1);
     requireArrayDtype('toTypedArray', array, EXPORT_DTYPES);
     const state = stateByStableProxy.get(array);
-    if (state?.privateVector) return invokeInternalMethod<Float64Array>(state.array, 'toF64TypedArray');
+    if (state?.privateVector) return invokeInternalMethod<Float64Array>(state.vectorOwner?.raw ?? state.array, 'toF64TypedArray');
     const pending = state?.pending;
     if (pending?.kind === 'means') return new Float64Array(pending.data);
     if (pending?.kind === 'add') return invokeInternalMethod<Float64Array>(pending.left, 'addToF64', [pending.right]);
+    if (state && pending?.kind === 'affine') {
+      if (pending.ops.length <= 2) {
+        // Read a short prefix once without creating native intermediates.
+        // Bound scratch to 1 MiB and materialize on repeated reads.
+        if (state.shortExported || pending.data.length > 131072 || typeof transferScratch !== 'function') {
+          return invokeInternalMethod<Float64Array>(toInternal(array), 'toF64TypedArray');
+        }
+        // Both unpooled buffers are fully overwritten using the trusted
+        // vector size. Neither aliases caller storage or a retained branch.
+        const { raw, length } = pending.data;
+        const scratch = Buffer.allocUnsafeSlow(length * 8).buffer;
+        invokeInternalMethod(raw, 'copyF64Into', [scratch, 0]);
+        const data = new Float64Array(scratch);
+        const out = new Float64Array(Buffer.allocUnsafeSlow(length * 8).buffer);
+        writeAffinePrefix({ kind: 'vector', data, ops: pending.ops, scalars: pending.scalars }, out, length);
+        // Only the private copy can be detached. Early release reduced
+        // paired-shift peaks but raised them for a single shift.
+        if (pending.ops.length === 2) Reflect.apply(transferScratch, scratch, [0]);
+        state.shortExported = true;
+        return out;
+      }
+      return readNativeAffine(pending);
+    }
     if (pending?.kind === 'vector') return pending.ops ? evaluateVector(pending) : wasmDense!.vector!.copy(pending.data);
     const internal = toInternal(array);
     const { dtype, size, nbytes } = readStableArrayMetadata(internal);
@@ -2347,11 +2417,16 @@ const binaryUfunc = (
     if (nativeAffine && typeof right === 'number' && operation !== 'power') {
       const state = stateByStableProxy.get(left);
       const p = state?.pending;
-      if (p?.kind === 'vector' && '--*++'[p.ops.length] === scalarOps[operation]) {
-        return pendingMatrix({ kind: 'vector', data: p.data, ops: p.ops + scalarOps[operation],
+      if ((p?.kind === 'vector' || p?.kind === 'affine') && '--*++'[p.ops.length] === scalarOps[operation]) {
+        return pendingMatrix({ ...p, ops: p.ops + scalarOps[operation],
           scalars: [...p.scalars, right] });
       }
       if (operation === 'subtract' && state?.privateVector && state.metadata && state.metadata.size >= 65536) {
+        if (state.vectorOwner) {
+          state.vectorOwner.shared = true;
+          const data = { raw: state.vectorOwner.raw, length: state.metadata.size };
+          return pendingMatrix({ kind: 'affine', data, ops: '-', scalars: [right] });
+        }
         // Freeze the values now so later writes through the input or a
         // materialized intermediate cannot affect another branch.
         const data = invokeInternalMethod<Float64Array>(state.array, 'toF64TypedArray');
@@ -2476,7 +2551,7 @@ export function copyToFloat64Array(
     requireCallArity('copyToFloat64Array', arguments.length, 2);
     requireArrayDtype('copyToFloat64Array', array, FLOAT64_ONLY);
     const pending = stateByStableProxy.get(array)?.pending;
-    const vector = pending?.kind === 'vector' ? pending : undefined;
+    const vector = pending?.kind === 'vector' || pending?.kind === 'affine' ? pending : undefined;
     const size = vector ? vector.data.length : readStableArrayMetadata(toInternal(array)).size;
     if (!ArrayBuffer.isView(output) || intrinsicTypedArrayName(output) !== 'Float64Array'
         || intrinsicTypedArrayLength(output) !== size || isSharedArrayBuffer(intrinsicTypedArrayBuffer(output))) {
@@ -2492,6 +2567,10 @@ export function copyToFloat64Array(
     const offset = typedOffset.call(output);
     if (vector) {
       const view = new Float64Array(buffer, offset, size);
+      if (vector.kind === 'affine') {
+        readNativeAffine(vector, view);
+        return output;
+      }
       if (nativeAffine) {
         writeAffinePrefix(vector, view);
         return output;

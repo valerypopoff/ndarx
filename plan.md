@@ -71,6 +71,21 @@ and further tuning off the beta critical path.
 
 ## Local implementation record
 
+### Linux x64 Node 26 native regression, 23 December
+
+Local qualification of `db47ac4` exceeded the 128 MiB RSS growth limit
+in one 1,000-batch run. A private native input now supplies the final
+prediction buffer directly. The [paired follow-up](docs/testing.md#linux-node-26-native-regression-memory)
+had four failures in 48 controls and none in 48 revised processes.
+All 64,000 revised batches and 640 recoveries were exact. The 5,000-batch
+median / p95 improved from 0.723 / 1.141 to 0.337 / 0.974 ms.
+The [standalone subtraction follow-up](docs/testing.md#linux-node-26-standalone-subtraction)
+reduced pinned p95 from 0.597 to 0.450 ms for one shift and from 1.071 to
+0.332 ms for two. Unrestricted single-shift latency remained comparable.
+All 30 follow-up model processes passed. Rebuild and requalify before
+promoting these local changes. The frozen beta and publication hold are
+unchanged.
+
 ### Local application trials, 23 December
 
 Six independent AI sessions started from separate preinstalled TypeScript
