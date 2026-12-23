@@ -843,13 +843,19 @@ fn column_moments_rows(
         for i in 0..p {
             centered[i] = out[i * p + i].sqrt();
         }
-        for i in 0..p {
+        // Visit the diagonal last in each row, from bottom to top, so both
+        // original sums of squares are still available for every pair.
+        for i in (0..p).rev() {
             for j in 0..=i {
                 let (x, y) = (centered[i], centered[j]);
                 let r = if x == 0.0 || y == 0.0 {
                     f64::NAN
                 } else if i == j {
                     1.0
+                } else if out[i * p + i] == out[j * p + j] {
+                    // Equal norms need no rounded square roots. In particular,
+                    // identical and opposite channels stay exactly +1 and -1.
+                    (out[i * p + j] / out[i * p + i]).clamp(-1.0, 1.0)
                 } else {
                     (out[i * p + j] / x.min(y) / x.max(y)).clamp(-1.0, 1.0)
                 };
@@ -1531,6 +1537,21 @@ mod tests {
         assert_eq!(r[0], 1.);
         assert_eq!(r[1], r[2]);
         assert!((r[1] + 1.).abs() <= 2. * f64::EPSILON);
+    }
+
+    #[test]
+    fn equal_norm_correlations_preserve_exact_endpoints() {
+        let a = NdArray::from_f64_vec(
+            &[-1., -1., 1., 0., 1., 1., -1., 0.],
+            &[2, 4],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = corrcoef(&a).unwrap().to_f64_vec().unwrap();
+        assert_eq!(&r[..3], &[1., 1., -1.]);
+        assert_eq!(r[6], -1.);
+        assert_eq!(r[9], -1.);
+        assert!(r[3].is_nan() && r[12].is_nan() && r[15].is_nan());
     }
 
     #[test]

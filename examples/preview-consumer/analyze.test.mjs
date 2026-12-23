@@ -243,7 +243,8 @@ for (const scenario of ['constant', 'one constant', 'varying']) {
       lines.push(`${i},${cells.join(',')}`);
     }
     const input = fixture(t, lines.join('\r\n') + '\r\n');
-    const result = runBoundedWorker(new URL('./analyze.mjs', import.meta.url), { argv: [input, '1', tier] });
+    const repeats = tier === 'native' && scenario === 'varying' ? '2' : '1';
+    const result = runBoundedWorker(new URL('./analyze.mjs', import.meta.url), { argv: [input, repeats, tier] });
     if (scenario !== 'varying') {
       const column = scenario === 'constant' ? columns[0] : columns[2];
       await assert.rejects(result, new RegExp(`${column} must have finite, nonzero variation`));
@@ -251,6 +252,10 @@ for (const scenario of ['constant', 'one constant', 'varying']) {
     }
     const report = await result;
     assert.equal(report.runtime.tier, tier);
+    if (tier === 'native') {
+      assert.equal(report.runs[1].stagesMs.inputCopy, 0);
+      assert.ok(report.runs.every(run => run.stagesMs.corrcoef >= 0 && run.maximumBudgetFraction < 1));
+    }
     for (const [j, stats] of report.statistics.entries()) {
       assert.equal(stats.mean, 1e16);
       assert.equal(stats.populationStd, 1);
@@ -324,7 +329,13 @@ test('installed CSV worker preserves Float32 through normalization and enforces 
     lines.push(`${i},${cells.join(',')}`);
   }
   const path = fixture(t, lines.slice(0, -1).join('\n'));
-  const report = await run(path, '1', '--dtype', 'float32');
+  const report = await run(path, tier === 'native' ? '2' : '1', '--dtype', 'float32');
+  if (tier === 'native') {
+    // 100,000 rows leave 1,696 in the last block. Check the cached pass too.
+    assert.equal(report.runs[1].stagesMs.inputCopy, 0);
+    assert.equal(report.runs[1].stagesMs.statisticsCopy, 0);
+    assert.ok(report.runs.every(run => run.stagesMs.blockCorrelation >= 0 && run.maximumBudgetFraction < 1));
+  }
   assert.equal(report.runtime.tier, tier);
   assert.equal(report.runtime.wasmFlavor, wasmTierFlavor);
   assert.equal(report.dtype, 'float32');

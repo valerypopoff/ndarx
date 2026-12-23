@@ -12,6 +12,18 @@ in TypeScript syntax, including one declaration per `each`, `runIf` or
 `skipIf` table. Method calls such as `RegExp.test` do not count. Refresh
 with `npm run compat:matrix` and verify with `npm run compat:check`.
 
+For the [CSV worker](../examples/preview-consumer/README.md), compare a
+single native pass with repeated passes over the same large file in each
+precision. Above 32,768 rows, repeated native Float64 uses `corrcoef` and
+Float32 uses block cross products. The installed 100,000-row cases check
+input reuse and a partial final block. Check all 80 outputs against the
+independent oracle on every pass. For the million-row control, retain
+the 1 GiB sampled ceiling and 128 MiB growth limit from pass 3 to 10.
+The equal-norm correlation test also checks exact positive and negative
+unit correlations and undefined correlations with a constant channel.
+The kernel divides by the common sum of squares directly when the two
+sums agree, avoiding rounding twice through a square root.
+
 | Change | Checks |
 | --- | --- |
 | Facade or adapter | [Supported contract](#supported-alpha-contract-gates), [experimental boundaries](#experimental-boundaries) |

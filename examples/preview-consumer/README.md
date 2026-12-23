@@ -71,6 +71,14 @@ and keeps the numerical input for all iterations. On Wasm each pass runs in
 releases its temporary arrays before the next pass. Use a matching build
 that includes `scope.transpose` in both precisions.
 
+For repeated native jobs above 32,768 rows the worker keeps one statistics
+input per file. Later passes report zero copy time for that input. Float64
+uses `corrcoef` directly. Float32 normalizes blocks of up to 32,768 rows,
+sums their cross products and divides once by the total number of rows.
+`blockCorrelation` includes block imports, normalization and matrix products.
+Every pass recalculates the statistics and correlations. Block boundaries
+can change the last bits of a Float32 result.
+
 Keep the explicit `native` expected-tier argument for heavy native
 experiments so an automatic fallback cannot be mistaken for a native result.
 Run one bounded job per worker and limit concurrency.

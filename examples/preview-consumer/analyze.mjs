@@ -209,7 +209,26 @@ export function referenceStatistics(values, rows) {
   return { means, anchors, residualMeans, deviations, correlation };
 }
 
-function calculate(ndarx, values, rows, { units, origins, moments }, reference, trace, iteration, scope) {
+// One Float32 block occupies 1 MiB for the eight CSV channels. Keep
+// normalization and cross products in the requested precision.
+const blockRows = 32_768;
+
+function blockedCorrelation(ops, typed, values, rows, means, scales) {
+  let sum;
+  for (let start = 0; start < rows; start += blockRows) {
+    const count = Math.min(blockRows, rows - start);
+    const slice = values.subarray(start * width, (start + count) * width);
+    const block = typed(ops.fromFloat32Array(slice, [count, width]));
+    const centered = typed(ops.subtract(block, means));
+    const normalized = typed(ops.divide(centered, scales));
+    const product = typed(ops.matmul(normalized.T, normalized));
+    sum = sum ? typed(ops.add(sum, product)) : product;
+  }
+  // The final block can be shorter. Divide the accumulated products once.
+  return typed(ops.divide(sum, rows));
+}
+
+function calculate(ndarx, values, rows, { units, origins, moments }, reference, trace, iteration, scope, workspace) {
   const stagesMs = {};
   const timed = (name, operation) => {
     const started = performance.now();
@@ -233,26 +252,42 @@ function calculate(ndarx, values, rows, { units, origins, moments }, reference, 
     return result;
   };
   const from = scope?.from ?? (single ? ndarx.fromFloat32Array : ndarx.fromFloat64Array);
-  const samples = timed('inputCopy', () => typed(from(values, [rows, width])));
-  // Retain the contiguous fast axis for Float32 statistics in both tiers.
-  const lines = single ? timed('statisticsCopy', () =>
-    scope ? scope.copy(scope.transpose(samples)) : typed(samples.T.copy())) : samples;
+  let samples;
+  let lines = workspace?.lines;
+  if (lines) {
+    stagesMs.inputCopy = 0;
+    if (single) stagesMs.statisticsCopy = 0;
+  } else {
+    samples = timed('inputCopy', () => typed(from(values, [rows, width])));
+    // Retain only the contiguous statistics input across native iterations.
+    lines = single ? timed('statisticsCopy', () =>
+      scope ? scope.copy(scope.transpose(samples)) : typed(samples.T.copy())) : samples;
+    if (workspace) workspace.lines = lines;
+  }
   const axis = single ? 1 : 0;
   const columnMeans = timed('mean', () => scope ? scope.meanAlong(lines, axis) : typed(ndarx.mean(lines, { axis })));
   const columnScales = timed('std', () => scope ? scope.stdAlong(lines, axis) : typed(ndarx.std(lines, { axis })));
   const deviations = exportValues(columnScales);
   assert.ok(deviations.every(scale => Number.isFinite(scale) && scale > 0), 'invalid population scale');
-  const standardized = timed('standardize', () => {
-    const centered = typed(ops.subtract(samples, columnMeans));
-    trace?.capture('standardize.subtract', iteration);
-    return typed(ops.divide(centered, columnScales));
-  });
-  // Wasm releases the view and its owner together at iteration exit.
-  // Keep the native copy, which had lower peak RSS than a native view.
-  if (scope) stagesMs.transposeCopy = 0;
-  const transposed = scope ? timed('transposeView', () => scope.transpose(standardized))
-    : timed('transposeCopy', () => typed(standardized.T.copy()));
-  const actual = timed('correlationMatmul', () => ops.divide(typed(ops.matmul(transposed, standardized)), rows));
+  let actual;
+  if (workspace) {
+    stagesMs.transposeCopy = 0;
+    actual = single
+      ? timed('blockCorrelation', () => blockedCorrelation(ops, typed, values, rows, columnMeans, columnScales))
+      : timed('corrcoef', () => typed(ndarx.corrcoef(lines)));
+  } else {
+    const standardized = timed('standardize', () => {
+      const centered = typed(ops.subtract(samples, columnMeans));
+      trace?.capture('standardize.subtract', iteration);
+      return typed(ops.divide(centered, columnScales));
+    });
+    // Wasm releases the view and its owner together at iteration exit.
+    // Keep the native copy, which had lower peak RSS than a native view.
+    if (scope) stagesMs.transposeCopy = 0;
+    const transposed = scope ? timed('transposeView', () => scope.transpose(standardized))
+      : timed('transposeCopy', () => typed(standardized.T.copy()));
+    actual = timed('correlationMatmul', () => ops.divide(typed(ops.matmul(transposed, standardized)), rows));
+  }
   const means = exportValues(columnMeans);
   const correlation = exportValues(actual);
   assert.equal(means.length, width);
@@ -382,9 +417,10 @@ export async function analyzeCsv(input, iterations = 3, expectedTier, { dtype = 
   const runs = [];
   let result;
   const withScope = ndarx.tier === 'wasm' && (dtype === 'float32' ? ndarx.withFloat32Scope : ndarx.withFloat64Scope);
+  const workspace = ndarx.tier === 'native' && iterations > 1 && rows > blockRows ? {} : undefined;
   for (let iteration = 0; iteration < iterations; iteration += 1) {
     const numericStarted = performance.now();
-    const run = scope => calculate(ndarx, values, rows, transform, reference, trace, iteration + 1, scope);
+    const run = scope => calculate(ndarx, values, rows, transform, reference, trace, iteration + 1, scope, workspace);
     result = withScope ? withScope(run) : run();
     const numericMs = performance.now() - numericStarted;
     runs.push({
