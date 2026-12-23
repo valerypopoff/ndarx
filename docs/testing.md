@@ -3,6 +3,15 @@
 [Development and CI](development.md#required-local-checks) lists the
 ordinary checks. Use this guide for focused investigations.
 
+Run one full Windows suite at a time. Parallel suites can exhaust the
+five-second Git fixture timeout even in separate clones. Keep the limits
+unchanged and isolate any failure before accepting the run.
+
+The compatibility inventory counts direct `it` and `test` declarations
+in TypeScript syntax, including one declaration per `each`, `runIf` or
+`skipIf` table. Method calls such as `RegExp.test` do not count. Refresh
+with `npm run compat:matrix` and verify with `npm run compat:check`.
+
 | Change | Checks |
 | --- | --- |
 | Facade or adapter | [Supported contract](#supported-alpha-contract-gates), [experimental boundaries](#experimental-boundaries) |

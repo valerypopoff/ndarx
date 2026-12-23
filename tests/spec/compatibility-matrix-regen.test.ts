@@ -1,6 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test, expect } from 'vitest';
+import { countTestDefinitions } from '../../scripts/count-test-definitions.mjs';
+
+test('counts static test declarations without counting methods, comments or source strings', () => {
+  expect(countTestDefinitions(`
+    // test('ignored', fn)
+    const source = "it('ignored', fn)";
+    if (/x/.test(source)) obj.test(source);
+    it('simple', fn);
+    test('another', fn);
+    it.each([1, 2])('table', fn);
+    it.runIf(enabled)('conditional', fn);
+    test.skipIf(!enabled)('conditional', fn);
+  `)).toBe(5);
+});
 
 type CompatEntry = {
   numpy: string;

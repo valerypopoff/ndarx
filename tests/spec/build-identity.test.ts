@@ -212,7 +212,13 @@ describe('build identity generation', () => {
     await writeFile(join(root, 'benchmarks', 'baselines', 'README.md'), 'edited\n');
     expect(readCheckoutGitState(root, { statusPathspec }))
       .toEqual({ gitRevision: currentRevision, worktreeDirty: true });
-    await writeFile(join(root, 'benchmarks', 'baselines', 'README.md'), 'tracked\n');
+  });
+
+  it('keeps tracked JSON and unrelated source visible alongside an excluded report', async () => {
+    const root = await cleanRepository();
+    const statusPathspec = ['.', ':(exclude,glob)benchmarks/baselines/*.json'];
+    await mkdir(join(root, 'benchmarks', 'baselines'), { recursive: true });
+    await writeFile(join(root, 'benchmarks', 'baselines', 'report.json'), '{}\n');
     await writeFile(join(root, 'benchmarks', 'baselines', 'tracked.json'), '{}\n');
     runGit(root, ['add', 'benchmarks/baselines/tracked.json']);
     runGit(root, ['commit', '--quiet', '-m', 'track baseline JSON']);
@@ -233,23 +239,21 @@ describe('build identity generation', () => {
       .toEqual({ gitRevision: null, worktreeDirty: true });
   });
 
-  it('rejects index flags that conceal tracked changes from Git status', async () => {
+  it.each([
+    ['--assume-unchanged', '--no-assume-unchanged'],
+    ['--skip-worktree', '--no-skip-worktree'],
+  ])('rejects %s when it conceals tracked changes from Git status', async (set, clear) => {
     const root = await cleanRepository();
     const revision = runGit(root, ['rev-parse', 'HEAD']);
-    for (const [set, clear] of [
-      ['--assume-unchanged', '--no-assume-unchanged'],
-      ['--skip-worktree', '--no-skip-worktree'],
-    ]) {
-      runGit(root, ['update-index', set, 'tracked.txt']);
-      expect(readCheckoutGitState(root))
-        .toEqual({ gitRevision: revision, worktreeDirty: true });
-      await writeFile(join(root, 'tracked.txt'), 'hidden edit\n');
-      expect(runGit(root, ['status', '--porcelain=v1'])).toBe('');
-      expect(cleanGitBuildIdentity(root)).toBeNull();
-      runGit(root, ['update-index', clear, 'tracked.txt']);
-      await writeFile(join(root, 'tracked.txt'), 'tracked\n');
-      expect(cleanGitBuildIdentity(root)).toBe(revision);
-    }
+    runGit(root, ['update-index', set, 'tracked.txt']);
+    expect(readCheckoutGitState(root))
+      .toEqual({ gitRevision: revision, worktreeDirty: true });
+    await writeFile(join(root, 'tracked.txt'), 'hidden edit\n');
+    expect(runGit(root, ['status', '--porcelain=v1'])).toBe('');
+    expect(cleanGitBuildIdentity(root)).toBeNull();
+    runGit(root, ['update-index', clear, 'tracked.txt']);
+    await writeFile(join(root, 'tracked.txt'), 'tracked\n');
+    expect(cleanGitBuildIdentity(root)).toBe(revision);
   });
 
   it('ignores redirected Git environment and rejects a nested source root', async () => {

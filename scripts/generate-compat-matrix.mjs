@@ -23,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { buildOperationAlignedWinLossSummary } from '../benchmarks/comparison-schema.mjs';
+import { countTestDefinitions } from './count-test-definitions.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -3885,9 +3886,7 @@ function scanTestFiles() {
   let totalTests = 0;
   for (const file of testFiles) {
     const content = readFileSync(file, 'utf-8');
-    const itCount = (content.match(/\bit\s*\(/g) || []).length;
-    const testCount = (content.match(/\btest\s*\(/g) || []).length;
-    const count = itCount + testCount;
+    const count = countTestDefinitions(content);
     testCounts[file.replace(ROOT + '\\', '').replace(ROOT + '/', '').replace(/\\/g, '/')] = count;
     totalTests += count;
   }
