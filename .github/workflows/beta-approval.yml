@@ -1,0 +1,23 @@
+name: Review beta publication request
+run-name: Review ${{ github.ref_name }}
+
+on:
+  push:
+    branches: ['codex/beta-approval/*']
+
+permissions: {}
+
+jobs:
+  review:
+    name: Owner review for one beta request
+    if: github.repository == 'valerypopoff/ndarx' && github.actor == 'valerypopoff' && github.event.created && !github.event.deleted && github.run_attempt == 1
+    environment: beta-publication-review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Record the reviewed request without registry credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^codex/beta-approval/[a-f0-9]{64}$ ]]
+          printf 'Reviewed request %s at %s\n' "$GITHUB_REF_NAME" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

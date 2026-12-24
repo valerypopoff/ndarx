@@ -27,13 +27,10 @@ export function checkBeta(root) {
   }
   const readme = text('README.md');
   const [intro, checkout] = readme.split('## Try it from this checkout');
-  assert.match(intro,/Unpublished beta candidate/);
-  assert.match(intro,/feedback\.mjs verify native/);
-  const [local, future] = checkout.split('## Install and run');
-  assert.match(local,/npm run recipes -- rank/);
-  assert.doesNotMatch(intro + local,/npm install --save-exact ndarx@/);
-  assert.ok(future.includes('npm install --save-exact ndarx@'+beta));
-  assert.match(future,/Only after publication/);
+  assert.match(checkout, /npm run recipes -- rank/);
+  assert.ok(intro.includes('npm install --save-exact ndarx@' + beta + '\n'));
+  assert.match(intro, /showRuntime/);
+  assert.doesNotMatch(readme, /unpublished|only after publication|publication remains on hold|unavailable today|1074a92|6909566/i);
   assertReleaseDocumentation({version:beta,changelog:text('CHANGELOG.md'),limitations:text('docs/beta.md')});
   // The alpha path and its OIDC successor must never accept this rehearsal.
   assert.throws(() => publishAuthorityForVersion(beta), /No publication authority/);

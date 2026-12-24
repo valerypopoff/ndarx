@@ -16,12 +16,12 @@ test('recipe links and API names match the runnable TypeScript sources', async (
   assert.deepEqual(files.sort(), Object.keys(recipes).map(name => name + '.ts').sort());
   const readme = await readFile(join(repositoryRoot, 'README.md'), 'utf8');
   const reference = await readFile(join(repositoryRoot, 'docs/api-reference.md'), 'utf8');
-  assert.ok(readme.includes('https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/docs/getting-started.md#install-the-beta'));
+  assert.ok(readme.includes('https://github.com/valerypopoff/ndarx/blob/9dfb18d9ca3d6daf3f0d3afdfb7d8936e1c24c35/docs/api-reference.md'));
   for (const [name, { api, builds, kitUrl }] of Object.entries(recipes)) {
     const pinned = 'https://github.com/valerypopoff/ndarx/blob/690956664f38c9fe81a90d8aee1d7a212d612041/';
     const expected = ['camera', 'embeddings'].includes(name) ? null : pinned + `examples/recipes/${name}.ts`;
     assert.equal(kitUrl, expected);
-    const candidate = 'https://github.com/valerypopoff/ndarx/blob/1074a92a415c58ad56cc55f4303846663829f334/';
+    const candidate = 'https://github.com/valerypopoff/ndarx/blob/9dfb18d9ca3d6daf3f0d3afdfb7d8936e1c24c35/';
     assert.ok(readme.includes(`(${candidate}examples/recipes/${name}.ts)`), name);
     const row = reference.split('\n').find(line => line.includes(`(../examples/recipes/${name}.ts)`));
     assert.ok(row.includes(builds) && row.includes(expected ?? '| None |'), name);

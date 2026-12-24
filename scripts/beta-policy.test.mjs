@@ -91,8 +91,10 @@ test('beta rehearsal stays on a test branch without publishing authority', () =>
   assert.match(signing, /environment: beta-attestation-rehearsal\n    permissions:\n      contents: read\n      id-token: write\n      attestations: write\n/);
   assert.doesNotMatch(signing, /checkout@|npm |node |uses: \.\//);
   // Pin all privileged steps, including subject validation, for explicit review.
-  assert.equal(createHash('sha256').update(signing).digest('hex'), 'cc2b58be64a975302e6b5f71da7e04988cd458aa8b7268f89d2b34fa37a7ec25');
+  assert.equal(createHash('sha256').update(signing).digest('hex'), '3a500ce7032436500dc4bc3f0f7d6e06743dd80c261fd066353c0a78b07d810e');
+  assert.equal(signing.match(/subject-name: 'pkg:npm\//g)?.length, 8);
   assert.match(verification, /gh attestation verify/);
+  assert.match(verification, /--digest-alg sha512/);
   assert.match(verification, /--source-digest "\$GITHUB_SHA" --source-ref "\$GITHUB_REF" --deny-self-hosted-runners/);
   assert.equal(workflow.match(/npm run release:pack /g)?.length, 1);
   assert.match(workflow, /node scripts\/check-beta\.mjs results "\$GITHUB_SHA" "\$DIGEST"/);

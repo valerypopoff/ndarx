@@ -2485,3 +2485,24 @@ the signed bundle, workflow, source revision and ref on GitHub-hosted runners.
 Retain beta-archives, beta-reports, beta-provenance and beta-attestation-checks.
 This exercise grants no npm approval. Never reuse an older candidate receipt.
 Run `npm run beta:check` before dispatch. Review every privileged step before updating the signing job digest pinned in the policy test.
+
+### Final beta archive signing
+
+The protected job signs the archive set and one SHA-512 statement per
+package, using the exact package URL and prerelease version required by
+the npm CLI. Keep beta-package-checks alongside the other four artifacts.
+The read-only verifier checks both formats against the same commit.
+The owner approval covers signing only. The release operator must obtain
+a separate, fresh approval before staging. No registry credential belongs
+in this workflow. The npm README links to the matching API and recipe
+sources in the immutable parent revision. Run the policy and link checks
+before changing the package and retest the installed examples afterwards.
+
+The separate beta-approval workflow records a decision only for a new
+`codex/beta-approval/<request-sha256>` branch at the exact signed commit.
+It never checks out code or receives publishing permissions. Require
+the owner on the `beta-publication-review` environment, disable bypass
+and allow only that branch pattern. Compare the request digest with
+the private operator record before approval. A missing or unprotected
+environment, replay, rerun or changed commit invalidates the request.
+Do not create a request branch during qualification or a publication hold.
