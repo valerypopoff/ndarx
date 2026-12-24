@@ -1,0 +1,63 @@
+name: Verify retained beta proofs
+on:
+  push:
+    branches: [codex/verify-beta-51592246283]
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+jobs:
+  verify-provenance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch only the two pinned artifacts from the signed run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for name in beta-archives beta-provenance; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51592246283/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"$name\") | .id")
+            [[ "$id" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
+          done
+          echo '6791f3997387fb0650789eaa483ca71a024bebc9a7ad8cbc6bf46040ae5f6e1b  beta-archives.zip' | sha256sum -c -
+          echo 'cab50e05cdba00c80ba3ab1cacda2d6bb8a1e6cdd0aab32366766208d714346b  beta-provenance.zip' | sha256sum -c -
+          unzip -q beta-archives.zip -d archives
+          unzip -q beta-provenance.zip
+      - name: Require trusted GitHub provenance for each archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files=(archives/*.tgz)
+          test "${#files[@]}" = 8
+          mkdir verified package-checks
+          for f in "${files[@]}"; do
+            gh attestation verify "$f" --bundle provenance.jsonl --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/beta.yml" \
+              --source-digest "6b47d1039790c930a9c7f848e2b7b8369a0f096e" --source-ref "refs/heads/codex/beta-attest" --deny-self-hosted-runners \
+              --predicate-type https://slsa.dev/provenance/v1 --format json > "verified/${f##*/}.json"
+            name=$(basename -- "$f" -0.1.0-beta.1.tgz)
+            cp "$name.sigstore" "$name.json"
+            gh attestation verify "$f" --digest-alg sha512 --bundle "$name.json" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/beta.yml" \
+              --source-digest "6b47d1039790c930a9c7f848e2b7b8369a0f096e" --source-ref "refs/heads/codex/beta-attest" --deny-self-hosted-runners \
+              --predicate-type https://slsa.dev/provenance/v1 --format json > "package-checks/$name.json"
+            jq -e --arg id "pkg:npm/$name@0.1.0-beta.1" --arg hash "$(sha512sum "$f" | cut -d' ' -f1)" \
+              'length == 1 and .[0].verificationResult.statement.subject == [{name:$id,digest:{sha512:$hash}}]' "package-checks/$name.json" >/dev/null
+            echo "Verified ${f##*/}" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: beta-attestation-checks
+          path: verified/
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: beta-package-checks
+          path: package-checks/
+          if-no-files-found: error
+          retention-days: 30

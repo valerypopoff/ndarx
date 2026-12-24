@@ -2506,3 +2506,5 @@ and allow only that branch pattern. Compare the request digest with
 the private operator record before approval. A missing or unprotected
 environment, replay, rerun or changed commit invalidates the request.
 Do not create a request branch during qualification or a publication hold.
+
+GitHub CLI requires a JSON filename for each npm bundle. Verify byte-identical copies with the .json suffix. The retained verification workflow checks the original two ZIP hashes and the original signed source without rebuilding or signing.
