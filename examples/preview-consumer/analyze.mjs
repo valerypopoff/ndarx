@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setImmediate } from 'node:timers/promises';
@@ -209,11 +210,38 @@ export function referenceStatistics(values, rows) {
   return { means, anchors, residualMeans, deviations, correlation };
 }
 
-// One Float32 block occupies 1 MiB for the eight CSV channels. Keep
-// normalization and cross products in the requested precision.
-const blockRows = 32_768;
+const workspaceThreshold = 32_768;
+// Limit each Float32 block to 512 KiB where repeated 1 MiB arrays caused
+// RSS spikes. The original path has a lower peak on a single allowed CPU.
+const compactBlocks = process.platform === 'linux' && process.arch === 'x64'
+  && process.versions.node.startsWith('24.') && availableParallelism() > 1;
+const blockRows = compactBlocks ? 16_384 : workspaceThreshold;
+
+function packStatistics(values, rows) {
+  // Write the eight contiguous channel vectors in one scan. This avoids
+  // importing the whole row-major file just to transpose it once.
+  assert.equal(width, 8);
+  const out = new Float32Array(values.length);
+  for (let i = 0, k = 0; i < rows; i++, k += width) {
+    out[i] = values[k];
+    out[rows + i] = values[k + 1];
+    out[2 * rows + i] = values[k + 2];
+    out[3 * rows + i] = values[k + 3];
+    out[4 * rows + i] = values[k + 4];
+    out[5 * rows + i] = values[k + 5];
+    out[6 * rows + i] = values[k + 6];
+    out[7 * rows + i] = values[k + 7];
+  }
+  return out;
+}
 
 function blockedCorrelation(ops, typed, values, rows, means, scales) {
+  if (compactBlocks && ops.withFloat32Scope) {
+    // Older preview packages expose the scope without the fused operation.
+    const gram = ops.withFloat32Scope(s => s.standardizedGram?.(
+      values, ops.toTypedArray(means), ops.toTypedArray(scales)));
+    if (gram) return typed(ops.divide(typed(ops.fromFloat32Array(gram, [width, width])), rows));
+  }
   let sum;
   for (let start = 0; start < rows; start += blockRows) {
     const count = Math.min(blockRows, rows - start);
@@ -257,6 +285,18 @@ function calculate(ndarx, values, rows, { units, origins, moments }, reference, 
   if (lines) {
     stagesMs.inputCopy = 0;
     if (single) stagesMs.statisticsCopy = 0;
+  } else if (workspace && single && compactBlocks) {
+    const packed = timed('statisticsCopy', () => packStatistics(values, rows));
+    try {
+      lines = timed('inputCopy', () => typed(from(packed, [width, rows])));
+      workspace.lines = lines;
+      // Each view shares the statistics input. A whole-vector mean uses
+      // the dense Float32 pairwise kernel instead of strided axis reads.
+      workspace.channels = columns.map((_, j) => typed(lines.getItem(`${j},:`)));
+    } finally {
+      // The import owns its copy. Release only this private scratch buffer.
+      packed.buffer.transfer(0);
+    }
   } else {
     samples = timed('inputCopy', () => typed(from(values, [rows, width])));
     // Retain only the contiguous statistics input across native iterations.
@@ -265,7 +305,14 @@ function calculate(ndarx, values, rows, { units, origins, moments }, reference, 
     if (workspace) workspace.lines = lines;
   }
   const axis = single ? 1 : 0;
-  const columnMeans = timed('mean', () => scope ? scope.meanAlong(lines, axis) : typed(ndarx.mean(lines, { axis })));
+  const columnMeans = timed('mean', () => {
+    if (scope) return scope.meanAlong(lines, axis);
+    if (workspace?.channels) {
+      const means = Float32Array.from(workspace.channels, channel => ndarx.mean(channel));
+      return typed(from(means, [width]));
+    }
+    return typed(ndarx.mean(lines, { axis }));
+  });
   const columnScales = timed('std', () => scope ? scope.stdAlong(lines, axis) : typed(ndarx.std(lines, { axis })));
   const deviations = exportValues(columnScales);
   assert.ok(deviations.every(scale => Number.isFinite(scale) && scale > 0), 'invalid population scale');
@@ -417,7 +464,7 @@ export async function analyzeCsv(input, iterations = 3, expectedTier, { dtype = 
   const runs = [];
   let result;
   const withScope = ndarx.tier === 'wasm' && (dtype === 'float32' ? ndarx.withFloat32Scope : ndarx.withFloat64Scope);
-  const workspace = ndarx.tier === 'native' && iterations > 1 && rows > blockRows ? {} : undefined;
+  const workspace = ndarx.tier === 'native' && iterations > 1 && rows > workspaceThreshold ? {} : undefined;
   for (let iteration = 0; iteration < iterations; iteration += 1) {
     const numericStarted = performance.now();
     const run = scope => calculate(ndarx, values, rows, transform, reference, trace, iteration + 1, scope, workspace);

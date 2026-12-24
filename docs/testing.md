@@ -1354,6 +1354,276 @@ and from 27.62–28.63 to 24.44–27.35 ms on Node 22. These are local
 diagnostics. The earlier byte projection still passed 1,000 frames on
 both majors. See local `target/dense` and `target/lifetime` for receipts.
 
+### Linux Node 24 Float32 CSV worker
+
+The original loaded 137.65 MiB increase stopped by pass 5. The standalone
+worker held a full native row-major import while copying its transpose and
+created three 1 MiB matrices per full correlation block. A diagnostic
+65,536-row block increased measured growth to 152.16 MiB. Retaining the
+full native input and slicing views reached 214.12 MiB. These results show
+sensitivity to allocation size and lifetime. They do not establish a leak
+or identify a particular allocator as the cause.
+
+For repeated native Float32 jobs above 32,768 rows on Linux x64 Node 24
+with multiple CPUs available, the initial fix packed the statistics vectors
+once, detached the private packing buffer immediately after copying it
+and used 16,384-row correlation blocks. A 22,528-row trial reached 123.20 MiB
+growth under load. On a single allowed CPU the smaller blocks raised peak
+RSS in long runs, so that case keeps the previous implementation.
+
+Reproduce with the signed `6b47d10` packages on Ubuntu x64 under WSL.
+Compare the original and checkout consumers with the same million-row
+telemetry file and default allocator and GC. Run
+`node run-worker.mjs telemetry.csv 10 native --dtype float32` on Node
+24.22.3 alongside Node 22 and 26 native CSV workers and the ordinary Node
+26 Wasm soak below. Alternate the order of the two consumers in fresh
+processes. Check RSS after yield on pass 10 minus pass 3 against 128 MiB
+and peak sampled RSS against 1 GiB. A zero process exit alone does not
+check growth. Retain the per-pass numerical oracle and check all channels
+at the 32,768-row threshold and with a one-row tail.
+
+The initial memory fix was measured in eight loaded pairs against the
+original worker, before the channel mean optimization below.
+Times are milliseconds. The p95 uses nearest rank. With eight whole
+jobs per variant the upper endpoint is the observed maximum.
+
+| Node 24 loaded | Original | Updated |
+| --- | ---: | ---: |
+| Largest pass 3–10 increase (MiB) | 92.12 | 31.55 |
+| Median / maximum sampled peak (MiB) | 395.84 / 476.16 | 348.37 / 401.77 |
+| Job median / maximum | 1506 / 1630 | 1472 / 1552 |
+| Numerical p95 including setup | 127.84 | 85.04 |
+| Passes 2–10 median / mean / p95 | 41.47 / 45.44 / 67.86 | 42.93 / 44.60 / 61.45 |
+
+The original limit breach did not recur in the paired controls. The
+updated worker traded a slower warm median for lower mean and tail times
+under this load. In four unrestricted 100-pass diagnostic pairs with
+only the iteration cap raised, the same compact path had warm median
+31.70 vs 31.79 ms and p95 40.51 vs 39.55 ms. Maximum growth from pass
+3 to 100 fell from 34.36 to 3.64 MiB. These timings vary with contention.
+Do not infer universal latency gains. Means and scales matched exactly.
+Correlation changed by at most 3.58e-7 from regrouping the products.
+Both used at most 13.83% of the numerical error budget.
+
+Local reports in `target/linux24-csv-check` use `checkbase` and
+`checkcurrent` for the final comparison, `singleoldlong` and `singlelonger`
+for the unrestricted diagnostic. The earlier 12 loaded pairs also passed
+on the compact path with at most 32.07 MiB growth. All 33 CSV tests passed
+on each backend on Node 22, 24 and 26 and on pinned Node 24 native.
+
+#### Warm channel reductions
+
+On the compact path, each row of the packed statistics input is one
+contiguous channel. The native whole-vector Float32 mean uses the dense
+pairwise sum. The axis reduction uses indexed reads. Keep eight shared
+views for the file and recompute the means on every iteration. Caching
+all imported correlation blocks instead raised peak RSS in local trials.
+
+For the three-way comparison, rotate the original worker, memory fix
+and dense means through the same four-worker load for nine rounds.
+Use fresh processes on each run. Preserve the materialized input,
+conditioning and independent numerical reference. Check warm latency
+on passes 2–10 separately from all passes and whole-job elapsed time.
+
+| Loaded timing, ms | Original | Memory fix | Dense means |
+| --- | ---: | ---: | ---: |
+| Warm channel means, median | 10.28 | 9.09 | 2.46 |
+| Warm numerical pass, median | 42.82 | 42.80 | 36.07 |
+| Whole job, median | 1549 | 1525 | 1447 |
+| Warm numerical pass, p95 | 61.23 | 58.11 | 52.26 |
+
+The three-way run did not reproduce the earlier 3.5% gap between the
+two controls. The updated worker beat both. Four additional alternating
+100-pass pairs with only the iteration cap raised reduced warm median
+from 33.50 to 28.71 ms and p95 from 41.54 to 39.20 ms. The largest
+pass 3–100 RSS increase fell from 3.98 to 3.07 MiB.
+
+Ten more alternating pairs showed sensitivity to contention. Across
+the 19 sequential comparisons warm median fell from 43.24 to 36.70 ms,
+but warm p95 rose from 60.83 to 63.32 ms. Whole-job median fell from
+1,504 to 1,487 ms and the slowest job increased from 1,882 to 1,915 ms.
+
+To compare the same periods of load, run both Node 24 workers together.
+Swap CPU sets 2–4 and 8–10 each round, with the Node 22 CSV worker on
+5,11–13 and Node 26 Wasm soak on 0–1,6–7. This changes the background
+workload from the earlier protocol. Across 16 simultaneous pairs:
+
+| Metric | Memory fix | Dense means |
+| --- | ---: | ---: |
+| Warm median / p95 (ms) | 42.91 / 62.48 | 35.28 / 53.76 |
+| First pass median / maximum (ms) | 90.82 / 117.27 | 88.13 / 123.71 |
+| All passes p95 (ms) | 89.30 | 87.62 |
+| Whole job median / maximum (ms) | 1502 / 2026 | 1432 / 1946 |
+| Sampled peak RSS median / maximum (MiB) | 371.80 / 416.09 | 317.06 / 380.65 |
+| Maximum pass 3–10 growth (MiB) | 98.77 | 65.74 |
+
+The speedup held across schedules. Tail latency did not improve in
+every schedule. All channel statistics, correlations, top pairs and
+error metrics matched the memory fix exactly. See local reports in
+`target/linux24-csv-warm` including `summary.json` and `concurrent.json`.
+
+#### Sequential Float32 variance and correlation
+
+Large contiguous Float32 variance and standard deviation now borrow
+aligned slices. The squared deviations are computed inside the same
+128-element leaves as dense sums. Keep the shifted center, 8,192-element
+blocks, irregular tail, degrees of freedom and scaled standard deviation
+fallback. Smaller, unaligned and strided inputs retain indexed reads.
+No array of deviations is materialized.
+
+For a matched native comparison, build `ndarx-node` twice with
+`cargo build --locked --release -p ndarx-node` on Ubuntu x64 under WSL
+using Rust 1.95. Use `6b47d10` for the control and change only
+`accumulation.rs`, `float32.rs` and `stats.rs` in the core crate for
+the candidate. In separate copies of the installed consumer, substitute
+the respective `libndarx_node.so` for `ndarx.linux-x64-gnu.node`.
+These development binaries have no signed build identity. Retain the
+signed packages unchanged for the other three background processes.
+
+Run the four-worker protocol above with one Node 24 job at a time.
+Rotate all six orders twice for the axis means control, dense means
+control and dense means with the new variance path. Across 12 jobs
+each, warm median / nearest-rank p95 was 40.92 / 57.83, 33.72 / 56.04
+and 26.95 / 45.50 ms respectively. The last two still had individual
+RSS growth failures of 175.83 and 158.55 MiB. An unrestricted trial
+caching the native correlation inputs instead reached a median peak
+of 364 MiB, so the worker continues to import blocks on demand.
+
+Two worker experiments were discarded. Relying on GC to release the
+packing array reduced median peak RSS, but one of 20 jobs grew by
+177.34 MiB. Yielding every eight blocks added scheduling delays and
+warm p95 reached 142.71 ms across six jobs under heavy load. Keep
+the original worker, default allocator and GC, and all growth checks.
+
+Adding eight alternating pairs under heavier contention brought the
+dense means comparison to 20 jobs per build (180 warm samples each).
+In 16 pairs the new build had a lower warm median. Results for all
+20 pairs include the slowest processes. Host load varied substantially.
+
+| Linux Node 24.22.3, one million rows | Control | Dense variance |
+| --- | ---: | ---: |
+| Warm calculation median / p95 (ms) | 42.54 / 90.87 | 38.60 / 77.22 |
+| Warm standard deviation median / p95 (ms) | 12.94 / 24.37 | 5.98 / 15.38 |
+| First pass median (ms) | 95.41 | 86.31 |
+| All passes p95 (ms) | 119.87 | 117.50 |
+| Whole job median (ms) | 1555.47 | 1512.13 |
+| Sampled peak RSS median / maximum (MiB) | 319.64 / 471.41 | 319.76 / 472.19 |
+| Pass 3–10 growth above 128 MiB | 1 of 20 | 1 of 20 |
+
+Treat the intermittent growth as unresolved. Both builds matched the
+signed reference's statistics, correlation matrix, top pairs and error
+metrics exactly. Local reports in `target/linux24-csv-tail/summary.json`
+use `racecontrol` and `racecandidate` for these jobs.
+
+Four alternating 100-pass pairs without competing workers (only the
+iteration limit raised) had warm median / p95 of 29.42 / 38.25 ms
+before and 25.43 / 36.02 ms after the Rust change. Maximum pass 3–100
+growth fell from 4.20 to 3.01 MiB. A separate Node 24 comparison checked
+1,080 variance and standard deviation outputs byte for byte across
+whole arrays, axes, transposes, offset slices, extreme scales, nonfinite
+inputs and both population and sample statistics.
+
+#### Bounded correlation scratch
+
+Use the [scoped Float32 operation](development.md#scoped-float32-computation)
+on the compact Linux x64 Node 24 worker path. Previously, 62 blocks
+per million-row pass each created an imported array, a centered array
+and a normalized array. The three sets of eight-channel Float32 arrays
+total 96,000,000 bytes per pass, even though the worker only needs the
+current block. Native wrappers can survive until finalization.
+
+Compare two local release-mode builds with dense variance enabled.
+Use the previous JS and native pair for the control. For the new pair
+compile TypeScript and rebuild the native addon with the standardized
+Gram kernel. Keep the same input, channel means, scales, 16,384-row
+product order, partial block, Float32 additions and final division.
+The new native normalization buffer is at most 512 KiB for eight
+channels. This excludes matrix multiplication's internal scratch.
+No forced GC, heap limit or allocator setting is needed.
+
+For an allocation trace only, build the native addon with
+`--features benchmark-diagnostics`. Compare the differences in
+`wrapperRegistrations` and `bytesRegistered` from
+`__ndarxNativeMemorySnapshot()` immediately before and after
+`blockCorrelation` for each worker. These counters measure native
+array wrappers and their charged backing stores, not total RSS.
+Run timing and RSS measurements separately without diagnostics.
+
+On each of ten diagnostic passes, native registrations fell from 372
+wrappers and 96,074,752 bytes to two wrappers and 512 bytes. The latter
+are the imported 8×8 sum and its division result. The native scratch
+and returned typed array are outside these counters.
+
+On Linux x64 Node 24.22.3 under WSL, alternate 12 fresh pairs with
+the three background processes above. Then run four unrestricted
+100-pass pairs without background jobs, changing only the iteration cap.
+Keep every pass in the numerical checks. Pool warm passes starting
+at pass 2 and use nearest-rank p95. Times are specific to this host load.
+
+| Million rows × eight channels | Previous | Scoped Gram |
+| --- | ---: | ---: |
+| Loaded correlation median / p95 (ms) | 42.17 / 82.40 | 10.65 / 17.69 |
+| Loaded warm calculation median / p95 (ms) | 59.05 / 98.03 | 22.35 / 36.48 |
+| Loaded whole job median (ms) | 2726 | 2118 |
+| Loaded maximum sampled RSS (MiB) | 384.95 | 289.81 |
+| Maximum growth from pass 3 to 10 (MiB) | 66.26 | 0.00 |
+| Unrestricted warm median / p95 (ms) | 31.95 / 56.03 | 14.86 / 24.41 |
+| Unrestricted maximum sampled RSS (MiB) | 476.92 | 288.32 |
+| Maximum growth from pass 3 to 100 (MiB) | 160.33 | 2.82 |
+
+The second long control reproduced the step increase on passes 4–5.
+All optimized jobs passed the unchanged 128 MiB growth and 1 GiB peak
+checks. The statistics, correlation matrix, strongest pairs and errors
+matched the reference exactly. No pass used more than 13.83% of the
+numerical budget. Local reports in `target/linux24-csv-gram/summary.json`
+label the previous dense variance build `candidate` and the new one
+`gram`. These are local development measurements only.
+
+### Linux memory follow-up for a42e7eb
+
+On Ubuntu x64 under WSL, repeat the ordinary Wasm soak on Node 26.15.1
+and the native million-row CSV worker with `10 native --dtype float32`
+on Node 22.22.2, 24.22.3 and 26.15.1. For each command run twice
+unrestricted, twice pinned to CPU 4 and three times alongside the other
+three commands. Start fresh processes with default allocation and GC.
+Keep the 1 GiB ceiling and 128 MiB growth limit per process.
+
+| Fresh controls | Passed | Largest growth | Largest peak |
+| --- | ---: | ---: | ---: |
+| Wasm composition, batches 20 to 100 | 7/7 | 62.44 MiB | 503.28 MiB OS |
+| Native Float32 CSV, passes 3 to 10 | 21/21 | 32.07 MiB | 393.70 MiB sampled |
+
+Preserve the larger observations from the original qualification.
+In `wasm26-extra-4.log`, RSS rose 123.09 MiB from a low batch 20.
+Node's ArrayBuffer counter rose 122.07 MiB, equivalent to two full
+inputs. Batch 10 was already within 2 MiB of batch 100. These counters
+can overlap. Their changes alone cannot identify which buffers survived.
+
+For diagnosis, cycle the same schedule ten times in one worker, keeping
+the three event-loop turns per batch. The 1,000-batch OS peaks were
+517.30 MiB ordinarily and 514.89 MiB with tracing. Neither rose after
+batch 750. Sampled Wasm linear memory stepped from 77.81 to 138.88 MiB
+at batch 230 and stayed there. A separate 400-batch trace still saw
+123.85 MiB growth within a 100-batch window. Reusing one input per shape
+in a diagnostic copy reduced the 400-batch peak from 511 to 465 MiB
+but left 61 MiB swings. All 80 results per batch were exact.
+
+The original Node 22 and 24 CSV outliers grew 112.77 and 116.42 MiB.
+Both added less than 1 MiB from pass 5 to 10. Reparse the same file
+30 times in one worker, with ten passes per job, to check for accumulation.
+Default OS peaks reached 574.59, 641.29 and 575.53 MiB on Node 22, 24
+and 26. The largest increase in the high-water mark over jobs 21–30 was
+0.26 MiB. A separate process per version with
+`MALLOC_MMAP_THRESHOLD_=131072` peaked at 417.31, 491.32 and 430.92 MiB.
+This indicates allocator sensitivity. Keep production defaults unchanged.
+CSV outputs matched across workers and used at most 13.83% of the error
+budget. Concurrent runs provide no speed comparison.
+
+Where retained, `python -X utf8 target/qmem-p0/audit.py` checks the 28
+controls and 14 diagnostics against their saved summary. Keep the original
+near-limit cases in future qualification. The observed plateaus cannot
+guarantee that every short run will pass.
+
 ### Node 26 CSV memory
 
 22 December 2026, Windows x64 26.8.1 and Ubuntu x64 under WSL2 26.15.1.

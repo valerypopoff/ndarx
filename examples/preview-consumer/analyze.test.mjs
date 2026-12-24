@@ -331,10 +331,47 @@ test('installed CSV worker preserves Float32 through normalization and enforces 
   const path = fixture(t, lines.slice(0, -1).join('\n'));
   const report = await run(path, tier === 'native' ? '2' : '1', '--dtype', 'float32');
   if (tier === 'native') {
-    // 100,000 rows leave 1,696 in the last block. Check the cached pass too.
+    // Check a partial final block and the cached statistics input.
     assert.equal(report.runs[1].stagesMs.inputCopy, 0);
     assert.equal(report.runs[1].stagesMs.statisticsCopy, 0);
     assert.ok(report.runs.every(run => run.stagesMs.blockCorrelation >= 0 && run.maximumBudgetFraction < 1));
+
+    // Distinct channels catch packing mistakes. The last observation is a
+    // one-row block and materially changes every mean and cross product.
+    const boundary = [header];
+    const last = 32_768;
+    for (let i = 0; i <= last; i++) {
+      const value = i === last ? 128 : (i % 2 ? 1 : -1);
+      boundary.push([i, ...columns.map((_, j) => (16 + value) * (j + 1))].join(','));
+    }
+    const exact = await run(fixture(t, boundary.slice(0, 32_769).join('\n')), '2', '--dtype', 'float32');
+    assert.ok(exact.runs.every(r => !Object.hasOwn(r.stagesMs, 'blockCorrelation')));
+    const tail = await run(fixture(t, boundary.join('\n')), '2', '--dtype', 'float32');
+    assert.equal(tail.inputBytes, (last + 1) * 8 * 4);
+    assert.equal(tail.runs[1].stagesMs.statisticsCopy, 0);
+    assert.ok(tail.runs.every(r => r.stagesMs.blockCorrelation >= 0 && r.maximumBudgetFraction < 1));
+    for (const [j, stats] of tail.statistics.entries()) {
+      const expected = (16 + 128 / (last + 1)) * (j + 1);
+      assert.ok(Math.abs(stats.mean - expected) <= expected * 2 ** -23);
+      assert.ok(tail.correlationMatrix[j].every(v => Math.abs(v - 1) < 1.1e-5));
+    }
+
+    // A single pass uses axis reductions. Require identical Float32
+    // statistics from the cached channel views, including a partial
+    // pairwise reduction block, cancellation and shifted channels.
+    const mixed = [header];
+    for (let i = 0; i < 32_899; i++) {
+      const cells = columns.map((_, j) => {
+        const sample = (i * (j + 1) % 257) - 128;
+        return j % 2 ? 1e6 + sample / 8 : sample * 2 ** (j - 4);
+      });
+      mixed.push([i, ...cells].join(','));
+    }
+    const mixedPath = fixture(t, mixed.join('\n'));
+    const once = await run(mixedPath, '1', '--dtype', 'float32');
+    const repeated = await run(mixedPath, '3', '--dtype', 'float32');
+    assert.deepEqual(repeated.statistics, once.statistics);
+    assert.ok(repeated.runs.every(r => r.maximumBudgetFraction < 1));
   }
   assert.equal(report.runtime.tier, tier);
   assert.equal(report.runtime.wasmFlavor, wasmTierFlavor);

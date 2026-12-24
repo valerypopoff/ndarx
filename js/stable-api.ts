@@ -37,6 +37,7 @@ import {
   refillScopedMatrix,
   nativeVectorAdd,
   nativeAddInto,
+  nativeStandardizedGram,
   nativeReadRows, nativeCopyInto,
   wasmCopyInto,
   hasRowMask,
@@ -4942,7 +4943,36 @@ function selectTriples(input: Float32Array, aligned: Float32Array, low: number[]
 }
 
 type Float32Operand = ScopedFloat32 | number;
+function standardizedGram(data: Float32Array, means: Float32Array, scales: Float32Array): Float32Array {
+  const width = intrinsicTypedArrayLength(means);
+  const rows = intrinsicTypedArrayLength(data) / width;
+  if (width < 1 || width > 64 || !Number.isInteger(rows) || rows < 1 || intrinsicTypedArrayLength(scales) !== width) {
+    throw new RangeError('expected nonempty rows and matching means and scales for 1 to 64 columns');
+  }
+  const x = selectionView(data, rows, width);
+  const center = selectionView(means, 1, width);
+  const divisor = selectionView(scales, 1, width);
+  if (nativeStandardizedGram) return nativeStandardizedGram(x, center, divisor);
+
+  // Finish each block in its own scope so Wasm can release its temporaries.
+  let total: Float32Array | undefined;
+  for (let start = 0; start < rows; start += 16_384) {
+    const count = Math.min(rows - start, 16_384);
+    const product = withFloat32Scope(s => {
+      const block = s.from(x.subarray(start * width, (start + count) * width), [count, width]);
+      const z = s.divide(s.subtract(block, s.from(center, [width])), s.from(divisor, [width]));
+      return s.read(s.matmul(s.transpose(z), z));
+    });
+    if (!total) total = product;
+    else for (let i = 0; i < total.length; i++) total[i] += product[i];
+  }
+  return total!;
+}
+
 export interface Float32Scope extends ScopedOperations<ScopedFloat32> {
+  /** Owned row-major Z.T @ Z for nonempty row-major input with 1–64 columns.
+   * Z = (data - means) / scales. Divide by the row count for population correlation. */
+  standardizedGram(data: Float32Array, means: Float32Array, scales: Float32Array): Float32Array;
   /** Keep finite rows within inclusive bounds. Null requires only finiteness.
    * Optional separate Float32 buffers hold one aligned value per row and all
    * rows times columns.length packed values. Consume the returned prefix before reuse. */
@@ -4971,6 +5001,11 @@ export function withFloat32Scope<T>(
     const binary = (op: typeof add) => (a: ScopedFloat32, b: Float32Operand) =>
       register(typeof b === 'number' ? op(resolve(a), b) : op(resolve(a), resolve(b)));
     const scope: Float32Scope = {
+      standardizedGram(data, means, scales) {
+        check();
+        requireCallArity('standardizedGram', arguments.length, 3);
+        return standardizedGram(data, means, scales);
+      },
       selectRows(data, ranges, columns, alignedColumn, destination) {
         check();
         requireCallArity('selectRows', arguments.length, 4, 5);

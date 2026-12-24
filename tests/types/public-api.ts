@@ -92,6 +92,10 @@ const rawLength: number = norm(Float32Array.of(3, 4));
 norm(Float64Array.of(1), { axis: 0 });
 // @ts-expect-error floating vectors only
 rms(new Uint8Array(5));
+const gramSingle: Float32Array = withFloat32Scope(s =>
+  s.standardizedGram(Float32Array.of(2), Float32Array.of(1), Float32Array.of(1)));
+// @ts-expect-error Float32 channels only
+withFloat32Scope(s => s.standardizedGram(Float64Array.of(2), gramSingle, gramSingle));
 const selectedSingle: { aligned: Float32Array; selected: Float32Array } = withFloat32Scope(s =>
   s.selectRows(Float32Array.of(1, 2), [null, [1, 3]], [0], 1));
 selectFloat32Rows(Float32Array.of(2), [null], [0], 0, selectedSingle);

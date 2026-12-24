@@ -355,6 +355,11 @@ pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
     if a.dtype() == DType::Float32 {
         let buffer = a.read_buffer();
         let dense = a.is_c_contiguous() || a.is_f_contiguous();
+        if dense {
+            if let Some(result) = crate::float32::dense_variance(&buffer, a.offset(), size, ddof) {
+                return Ok(f64::from(result));
+            }
+        }
         return Ok(f64::from(crate::float32::variance(size, ddof, |i| {
             let at = if dense {
                 a.offset() + i * 4
@@ -1135,7 +1140,15 @@ pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxR
         let buffer = a.read_buffer();
         let stride = a.strides_bytes()[axis];
         for i in 0..count {
-            let base = axis_base(a, axis, i) as isize;
+            let base = axis_base(a, axis, i);
+            if stride == 4 {
+                if let Some(result) = crate::float32::dense_variance(&buffer, base, axis_len, ddof)
+                {
+                    output.extend_from_slice(&result.to_ne_bytes());
+                    continue;
+                }
+            }
+            let base = base as isize;
             let result = crate::float32::variance(axis_len, ddof, |k| {
                 crate::float32::read(&buffer, (base + k as isize * stride) as usize)
             });

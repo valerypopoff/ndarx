@@ -3,6 +3,55 @@ import * as np from '../../js/index.js';
 import * as loader from '../../js/loader.js';
 
 describe('Float32 scope', () => {
+  it('standardizedGram matches blocked Float32 products including a one-row tail', () => {
+    for (const [rows, width] of [[1, 64], [17, 1], [16384, 3], [32769, 8]]) {
+      const x = new Float32Array(rows * width + 2).subarray(1, -1);
+      const center = Float32Array.from({ length: width }, (_, j) => 1e6 + j);
+      const scales = Float32Array.from(center, (_, j) => 3 + j);
+      for (let i = 0; i < x.length; i++) x[i] = 1e6 + (i % 53) / 8;
+      x[x.length - 1] += 512;
+      const before = x.slice();
+      const expected = new Float32Array(width * width);
+      for (let start = 0; start < rows; start += 16384) {
+        const count = Math.min(rows - start, 16384);
+        const values = x.subarray(start * width, (start + count) * width);
+        const product = np.withFloat32Scope(s => {
+          const a = s.from(values, [count, width]);
+          const z = s.divide(s.subtract(a, s.from(center, [width])), s.from(scales, [width]));
+          return s.read(s.matmul(s.transpose(z), z));
+        });
+        // Preserve signed zero on the first product, as in the CSV worker.
+        if (!start) expected.set(product);
+        else for (let j = 0; j < expected.length; j++) expected[j] += product[j];
+      }
+      Object.defineProperties(x, { length: { value: 0 }, buffer: { value: null }, byteOffset: { value: 0 } });
+      const run = () => np.withFloat32Scope(s => s.standardizedGram(x, center, scales));
+      const result = run();
+      run().fill(0);
+      expect(x.slice()).toEqual(before);
+      x.fill(0);
+      expect(result).toEqual(expected);
+    }
+  });
+
+  it('standardizedGram validates dimensions, dtype and scope lifetime', () => {
+    const x = Float32Array.of(1, 3);
+    const shared = new Float32Array(new SharedArrayBuffer(8)).fill(2);
+    let expired!: () => Float32Array;
+    np.withFloat32Scope(s => {
+      expired = () => s.standardizedGram(x, x, x);
+      expect(s.standardizedGram(shared, x, x)).toEqual(Float32Array.of(1, -1/3, -1/3, Math.fround(-1/3) ** 2));
+      for (const bad of [new Float32Array(), new Float32Array(3), new Float64Array(2) as any]) {
+        expect(() => s.standardizedGram(bad, x, x)).toThrow();
+        expect(() => s.standardizedGram(x, bad, x)).toThrow();
+        expect(() => s.standardizedGram(x, x, bad)).toThrow();
+      }
+      const wide = new Float32Array(65);
+      expect(() => s.standardizedGram(wide, wide, wide)).toThrow();
+    });
+    expect(expired).toThrow();
+  });
+
   it('selectFloat32Rows preserves signed zero, offsets, isolation and scoped results', () => {
     const input = Float32Array.of(7, -0, 0.8, 2, NaN, 3, 1, 7).subarray(1, 7);
     const ranges = [null, [0.8, 1]] as const;

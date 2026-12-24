@@ -570,7 +570,7 @@
       "numpy": "NumPy array composition analogue",
       "family": "construction",
       "status": "intentional analogue",
-      "scope": "Run synchronous Float32 arithmetic, reductions, slicing and mask selection. transpose reverses the axes as a scoped view. Scoped argsort accepts a column key for stable row ranking. selectRows can reuse separate non-shared aligned and packed buffers sized for all rows. Export independent results with read or keep. Private Wasm arrays and masks are released on exit.",
+      "scope": "Run synchronous Float32 arithmetic, reductions, slicing and mask selection. transpose reverses the axes as a scoped view. Scoped argsort accepts a column key for stable row ranking. selectRows can reuse separate non-shared aligned and packed buffers sized for all rows. standardizedGram returns the sum of standardized cross products for 1–64 interleaved channels. Export independent results with read or keep. Private Wasm arrays and masks are released on exit.",
       "support": {
         "arguments": ["compute"],
         "dtypes": ["float32"],

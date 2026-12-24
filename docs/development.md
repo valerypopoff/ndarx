@@ -1476,6 +1476,17 @@ For a nonempty rectangular view, checking its element count against
 the byte cap also bounds both dimensions. Shared input, empty views
 and invalid shapes go through the general importer.
 
+- `standardizedGram(data, means, scales)` accepts three Float32Arrays.
+  Supply nonempty interleaved rows and one mean and scale per channel
+  (1–64 channels). It returns an independent row-major Float32Array
+  containing `Z.T @ Z`, where `Z = (data - means) / scales`. For population
+  correlation, supply population standard deviations and divide once by
+  the row count. Check for zero or nonfinite scales first if you need
+  finite results. The operation preserves ordinary Float32 division.
+  Native code reuses one block of at most 16,384 rows within the call.
+  Wasm and older native adapters use scoped operations per block.
+  See the [CSV comparison](testing.md#bounded-correlation-scratch).
+
 - `selectRows(data, ranges, columns, alignedColumn)` reads interleaved
   Float32 rows synchronously. Supply one inclusive finite [min, max]
   pair per column or `null` for finiteness alone. Bounds round to Float32.

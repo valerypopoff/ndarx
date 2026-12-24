@@ -64,6 +64,17 @@ fn totals<const F: usize, const N: usize>(
     Ok(sum.to_vec())
 }
 
+#[napi(js_name = "standardizedGramF32")]
+pub fn standardized_gram_f32(
+    data: Float32Array,
+    means: Float32Array,
+    scales: Float32Array,
+) -> Result<Float32Array> {
+    ndarx_core::blas::standardized_gram_f32(&data, &means, &scales)
+        .map(Float32Array::from)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 #[napi(js_name = "centeredProduct")]
 pub fn centered_product(
     data: &crate::NdArray,

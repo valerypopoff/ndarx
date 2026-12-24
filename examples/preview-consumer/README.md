@@ -75,7 +75,17 @@ For repeated native jobs above 32,768 rows the worker keeps one statistics
 input per file. Later passes report zero copy time for that input. Float64
 uses `corrcoef` directly. Float32 normalizes blocks of up to 32,768 rows,
 sums their cross products and divides once by the total number of rows.
-`blockCorrelation` includes block imports, normalization and matrix products.
+On Linux x64 Node 24 with multiple CPUs available, repeated native Float32
+jobs above the same threshold pack the eight channel vectors directly before
+import and process 16,384 rows per correlation block (512 KiB per array).
+The worker releases its private packing buffer after import. It retains
+eight views of the packed array so each mean can use a contiguous vector
+reduction. The views share storage and every pass recomputes all eight
+means. The parser input stays available for normalization.
+`blockCorrelation` includes normalization and matrix products. On this
+Linux Node 24 path, newer builds use `withFloat32Scope` and
+`standardizedGram` to reuse one native normalization buffer. Older
+packages import, center and scale each block separately.
 Every pass recalculates the statistics and correlations. Block boundaries
 can change the last bits of a Float32 result.
 

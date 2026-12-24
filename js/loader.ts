@@ -301,6 +301,9 @@ export const nativeCopyInto = bindingTier === 'native' && stableBackendMethods.h
 export const wasmCopyInto = bindingTier === 'wasm' && stableBackendMethods.has('toF64TypedArrayInto');
 export const wasmFinitePair = bindingTier === 'wasm' && stableBackendMethods.has('finiteColumnPair');
 export const nativeAddInto = bindingTier === 'native' && stableBackendMethods.has('addIntoF64');
+export const nativeStandardizedGram = bindingTier === 'native' && typeof binding.standardizedGramF32 === 'function'
+  ? binding.standardizedGramF32 as (data: Float32Array, means: Float32Array, scales: Float32Array) => Float32Array
+  : undefined;
 // Older addons and Wasm use the JS projection tree.
 export const nativeProjectionSums = bindingTier === 'native' && typeof binding.projectionSquareSums === 'function'
   ? binding.projectionSquareSums as (data: Float64Array, means: Float64Array, weights: Float64Array) => number[]

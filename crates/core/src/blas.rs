@@ -300,6 +300,52 @@ fn sgemm_dense(
     }
 }
 
+/// Compute Z.T @ Z in the same order as the blocked Float32 consumer.
+/// Scratch belongs to this call, independent of JS wrapper finalization.
+pub fn standardized_gram_f32(data: &[f32], means: &[f32], scales: &[f32]) -> NdarxResult<Vec<f32>> {
+    let width = means.len();
+    if !(1..=64).contains(&width)
+        || scales.len() != width
+        || data.is_empty()
+        || !data.len().is_multiple_of(width)
+    {
+        return Err(NdarxError::ValueError(
+            "invalid standardized Gram dimensions".into(),
+        ));
+    }
+    let block = 16_384 * width;
+    let mut z = crate::shape::try_vec_with_capacity::<f32>(
+        data.len().min(block),
+        "standardized Gram scratch",
+    )?;
+    z.resize(data.len().min(block), 0.);
+    let mut total = vec![0.; width * width];
+    let mut product = vec![0.; width * width];
+    for (i, values) in data.chunks(block).enumerate() {
+        let z = &mut z[..values.len()];
+        for (out, row) in z.chunks_exact_mut(width).zip(values.chunks_exact(width)) {
+            for j in 0..width {
+                out[j] = (row[j] - means[j]) / scales[j];
+            }
+        }
+        sgemm_dense(
+            z,
+            z,
+            &mut product,
+            [width, values.len() / width, width],
+            [true, false],
+        );
+        if i == 0 {
+            total.copy_from_slice(&product);
+        } else {
+            for (sum, value) in total.iter_mut().zip(&product) {
+                *sum += value;
+            }
+        }
+    }
+    Ok(total)
+}
+
 fn dense_f32_span(bytes: &[u8]) -> NdarxResult<std::borrow::Cow<'_, [f32]>> {
     if let Ok(values) = bytemuck::try_cast_slice(bytes) {
         return Ok(std::borrow::Cow::Borrowed(values));
@@ -355,6 +401,20 @@ fn matmul_2d_2d_f32(a: &NdArray, b: &NdArray, dimensions: [usize; 3]) -> NdarxRe
 #[allow(clippy::unwrap_used)]
 mod dense_layout_tests {
     use super::*;
+
+    #[test]
+    fn standardized_gram_validates_shapes_and_accumulates_the_final_row() {
+        for (len, width, scales) in [(0, 1, 1), (1, 0, 0), (3, 2, 2), (2, 2, 1), (65, 65, 65)] {
+            assert!(
+                standardized_gram_f32(&vec![0.; len], &vec![0.; width], &vec![1.; scales]).is_err()
+            );
+        }
+        let mut rows = [3., 2.].repeat(32_768);
+        rows.extend([7., -6.]);
+        // Standardized rows are [1, 2] followed by a single [3, -2].
+        let gram = standardized_gram_f32(&rows, &[1., -2.], &[2., 2.]).unwrap();
+        assert_eq!(gram, [32_777., 65_530., 65_530., 131_076.]);
+    }
 
     #[test]
     fn dense_rank2_matmul_preserves_all_c_f_orientations() {

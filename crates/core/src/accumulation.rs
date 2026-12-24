@@ -83,21 +83,27 @@ pub(crate) fn pair<T: Float>(count: usize, start: usize, value: &mut impl FnMut(
 /// slice for each leaf so the eight lanes need no per-element bounds checks.
 /// Retain the exact split tree, including for the irregular final buffer.
 pub(crate) fn sum_dense<T: Float>(values: &[T]) -> T {
+    sum_dense_by(values, |x| x)
+}
+
+// Apply pointwise operations inside each leaf, preserving both the original
+// reduction tree and the irregular tail without a temporary array.
+pub(crate) fn sum_dense_by<T: Float>(values: &[T], map: impl Fn(T) -> T + Copy) -> T {
     const { assert!(BLOCK >= 128 && BLOCK.is_power_of_two()) };
-    fn tree<T: Float>(leaves: &[[T; 128]]) -> T {
+    fn tree<T: Float>(leaves: &[[T; 128]], map: impl Fn(T) -> T + Copy) -> T {
         if let [values] = leaves {
-            return leaf(128, 0, &mut |i| values[i]);
+            return leaf(128, 0, &mut |i| map(values[i]));
         }
         let (left, right) = leaves.split_at(leaves.len() / 2);
-        tree(left) + tree(right)
+        tree(left, map) + tree(right, map)
     }
     let (blocks, tail) = values.as_chunks::<BLOCK>();
     let mut total = T::zero();
     for block in blocks {
-        total = total + tree(block.as_chunks::<128>().0);
+        total = total + tree(block.as_chunks::<128>().0, map);
     }
     if !tail.is_empty() {
-        total = total + pair(tail.len(), 0, &mut |i| tail[i]);
+        total = total + pair(tail.len(), 0, &mut |i| map(tail[i]));
     }
     total
 }

@@ -1,8 +1,8 @@
 //! Internal Float32 traversal and accumulation. No array-sized staging buffers.
 
-use crate::accumulation::squared_deviations;
 #[cfg(test)]
 use crate::accumulation::sum;
+use crate::accumulation::{shifted_center, squared_deviations, sum_dense, sum_dense_by, BLOCK};
 #[cfg(test)]
 use crate::ndarray::NdArray;
 
@@ -13,6 +13,26 @@ pub(crate) fn read(bytes: &[u8], offset: usize) -> f32 {
 
 pub(crate) fn variance(count: usize, ddof: usize, value: impl Fn(usize) -> f32) -> f32 {
     squared_deviations(count, count as f32, value) / count.saturating_sub(ddof) as f32
+}
+
+pub(crate) fn dense_variance(
+    bytes: &[u8],
+    offset: usize,
+    count: usize,
+    ddof: usize,
+) -> Option<f32> {
+    if count < BLOCK {
+        return None;
+    }
+    let end = offset.checked_add(count.checked_mul(4)?)?;
+    let values: &[f32] = bytemuck::try_cast_slice(bytes.get(offset..end)?).ok()?;
+    let (origin, center) = shifted_center(count, false, &|i| values[i])
+        .unwrap_or_else(|| (0.0, sum_dense(values) / count as f32));
+    let total = sum_dense_by(values, |value| {
+        let d = (value - origin) - center;
+        d * d
+    });
+    Some(total / count.saturating_sub(ddof) as f32)
 }
 
 #[cfg(test)]
@@ -26,6 +46,31 @@ mod tests {
         DType,
     };
     use std::sync::Arc;
+
+    #[test]
+    fn dense_variance_matches_indexed_rounding_and_rejects_unsuitable_spans() {
+        for n in [BLOCK, BLOCK + 1, 2 * BLOCK + 129] {
+            let mut v = vec![f32::NAN; n + 1];
+            for (offset, scale) in [(0., 1.), (0., 1e-30), (0., 1e30), (1e8, 16.)] {
+                for (i, x) in v[1..].iter_mut().enumerate() {
+                    *x = offset + scale * (((i * 7919 % 101) as f32 - 48.) / 37.);
+                }
+                for ddof in [0, 1, n] {
+                    let expected = variance(n, ddof, |i| v[i + 1]);
+                    let actual = dense_variance(bytemuck::cast_slice(&v), 4, n, ddof).unwrap();
+                    assert!(
+                        actual.to_bits() == expected.to_bits()
+                            || (actual.is_nan() && expected.is_nan())
+                    );
+                }
+            }
+            let bytes = bytemuck::cast_slice(&v);
+            assert!(dense_variance(bytes, 0, n, 0).unwrap().is_nan());
+            for (offset, size) in [(1, n), (8, n), (0, BLOCK - 1), (4, usize::MAX)] {
+                assert_eq!(dense_variance(bytes, offset, size, 0), None);
+            }
+        }
+    }
 
     #[test]
     fn reduction_precision_and_strided_variance_preserve_f32_rounding() {
